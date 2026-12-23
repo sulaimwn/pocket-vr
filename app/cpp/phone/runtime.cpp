@@ -21,6 +21,8 @@ namespace flat::phone {
 [[clang::no_destroy]] std::recursive_mutex g_lock;
 [[clang::no_destroy]] std::shared_ptr<Instance> g_instance;
 [[clang::no_destroy]] std::shared_ptr<Session> g_session;
+std::atomic<int> g_playing{};
+int g_sessions{};
 namespace {
 using Lock = std::unique_lock<std::recursive_mutex>;
 constexpr XrSystemId kSystem = 1;
@@ -120,6 +122,7 @@ void Session::update() {
     if (state == XR_SESSION_STATE_SYNCHRONIZED) change(XR_SESSION_STATE_STOPPING);
   }
 }
+int playing() { return g_playing; }
 void set_visible(bool visible) {
   Lock lock(g_lock);
   g_visible = visible;
@@ -448,6 +451,7 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
   session->instance = instance;
   session->handle = add_object(session);
   g_session = session;
+  g_playing = ++g_sessions;
   *out = to_handle<XrSession>(session->handle);
   session->change(XR_SESSION_STATE_IDLE);
   session->update();
@@ -468,6 +472,7 @@ API destroy_session(XrSession handle) {
     return event.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED;
   });
   g_session.reset();
+  g_playing = 0;
   session->begun.notify_all();
   // The last frame may still be drawing on another thread.
   lock.unlock();

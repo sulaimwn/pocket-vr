@@ -2,28 +2,38 @@
 
 Opens standalone VR games you already have on an ordinary Android phone: one
 full-screen view, with touch controls in place of the headset and controllers.
-A game opens inside this app. Nothing is changed or installed.
+A game opens inside this app. Its file is not changed and nothing is installed.
 
-This is the test app for the first question: can a game open inside another app
-with public Android calls only?
-
-- `app/java`: importing (`Importer`), the container (`GameFactory`, `GameContext`,
-  `GamePackages`, `ScreenMaker`, which writes a child class for any game's start screen), the phone's screen and controls (`Phone*`).
+- `app/java`: the library (`MainActivity`, `LibraryView`, `Importer`), the container that opens a
+  game, and the phone's screen and controls (`Phone*`).
 - `app/cpp/phone`: the headset a phone stands in for, an OpenXR runtime that is its own loader.
-- `demo`: our own small VR scene. `tests/open_test.py` opens games on an emulator.
+- `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
+  `tests/open_test.py` opens these and real games on an emulator.
 - `tools/build.sh`: builds `out/flatplay.apk` and the demo games.
 
-Rules: no hooks, no hidden Android calls, no faked answers about ownership or other
-apps, no Meta libraries, no game downloads.
+How a game opens, in the `:game` process:
+
+1. `GameFactory` gives Android a class loader with the game's classes first and ours second.
+2. Android makes screens, services and the application by the names in this app's manifest, which
+   keeps numbered places for them (`Parts`). It gets the game's own classes instead, as children
+   that `ClassMaker` writes on the phone (`Children`; `Unlocker` for classes marked final).
+3. Those children call `Shell`, which gives each a `GameContext`: the game's own name, resources,
+   folders and parts. Android's own classes, asking the same context, hear this app's name.
+4. `PhoneScreen` leaves the game's Android screens as they are until it begins to play in VR, and
+   then shows the picture and the controls over the one that does.
+
+Rules: only public Android calls, no hidden ones; no faked answers about ownership or other apps;
+no Meta libraries; no game downloads.
 
 What the game is told, and only the game's own process: that it runs on a headset, as
-any emulator tells its games (`LabApplication.standIn` sets the device maker, which
+any emulator tells its games (`Shell.standIn` sets the device maker, which
 Unity's Oculus plugin asks for before it starts; the runtime's name says it is for
 Meta Quest and Oculus games). Android, stores and servers are told nothing of the kind,
 and a game that asks Meta whether it was bought gets no answer from us.
 Writing that field stops working for apps that target Android 17 (API 37).
 
-One exception to "no hooks", in the test build only (`FLAT_LAB`): `app/cpp/phone/game_gles.cpp`
-answers two graphics set-up calls of games made from Meta's native samples (QuakeQuest)
-in place of the driver, on phones whose driver lacks what those games look for.
-Also in the test build only: all-files access, and orders from the tests (`MainActivity.orders`).
+`LAB=0 tools/build.sh` leaves out what an app store may not take: access to all files, which some
+games need for their levels; `app/cpp/phone/game_gles.cpp`, which answers two graphics set-up calls
+of games made from Meta's native samples in place of the driver, on phones whose driver lacks what
+those games look for; and the orders the tests give (`MainActivity.orders`), which only a computer
+connected over adb may use anyway.

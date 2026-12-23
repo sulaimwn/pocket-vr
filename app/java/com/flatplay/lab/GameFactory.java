@@ -3,6 +3,7 @@ package com.flatplay.lab;
 import android.app.Activity;
 import android.app.AppComponentFactory;
 import android.app.Application;
+import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 
@@ -13,8 +14,9 @@ import dalvik.system.PathClassLoader;
 
 /**
  * Opens a game inside this app. In the :game process Android asks this factory
- * for the app's class loader and gets one that holds the game's classes first
- * and ours second, and then for the start screen, where it gets the game's own.
+ * for the app's class loader and gets one that holds the game's classes first and
+ * ours second. Then it asks for the application, for screens and for services, by
+ * the names in this app's manifest, and gets the game's own (Parts, ClassMaker).
  * All of it is public API (AppComponentFactory, Android 9 and 10).
  *
  * This class comes from Android's first loader, so what it keeps in static
@@ -32,32 +34,67 @@ public final class GameFactory extends AppComponentFactory {
         game = Game.selected(data);
         if (game == null) return ours;
         Report.step("opening " + game.label + " (" + game.name + ")");
-        StringBuilder classes = new StringBuilder(game.apk().getPath()).append(File.pathSeparator).append(app.sourceDir);
+        StringBuilder classes = new StringBuilder();
         try {
-            classes.insert(0, ScreenMaker.file(game).getPath() + File.pathSeparator);
-        } catch (IOException e) {
-            Report.failure("no start screen", e);
+            Children.prepare(game);  // done already when it was opened from the library
+            for (File file : Children.files(game)) classes.append(file.getPath()).append(File.pathSeparator);
+        } catch (IOException | RuntimeException e) {
+            Report.failure("the game's parts cannot be prepared", e);
         }
+        classes.append(game.apk().getPath()).append(File.pathSeparator).append(app.sourceDir);
         if (app.splitSourceDirs != null)
             for (String split : app.splitSourceDirs) classes.append(File.pathSeparator).append(split);
         String libraries = game.libraries().getPath() + File.pathSeparator + app.nativeLibraryDir;
         // Its parent holds Android's classes alone. With our own loader as the
-        // parent, our screens would be found where the game's classes are not.
+        // parent, our classes would be found where the game's are not.
         return new PathClassLoader(classes.toString(), libraries, ClassLoader.getSystemClassLoader().getParent());
+    }
+
+    @Override
+    public Application instantiateApplication(ClassLoader loader, String name)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+        if (game == null) return super.instantiateApplication(loader, name);
+        String wrong = Children.wrong(game, game.application);
+        if (wrong == null) {
+            try {
+                return super.instantiateApplication(loader, ClassMaker.child(game.application));
+            } catch (ReflectiveOperationException | LinkageError e) {
+                wrong = e.toString();
+            }
+        }
+        Report.step("the game's own application " + game.application + " is left out: " + wrong);
+        return super.instantiateApplication(loader, ClassMaker.child(Game.PLAIN));
     }
 
     @Override
     public Activity instantiateActivity(ClassLoader loader, String name, Intent intent)
             throws InstantiationException, IllegalAccessException, ClassNotFoundException {
-        if (game != null && name.equals("com.flatplay.lab.GameActivity")) {
-            String wrong = Screens.cannotOpen(loader, game.screen);
+        String type = game == null ? null : Parts.screenAt(game, name);
+        if (type != null) {
+            String wrong = Children.wrong(game, type);
             try {
-                if (wrong == null) return super.instantiateActivity(loader, ScreenMaker.name(game.screen), intent);
+                if (wrong == null) return super.instantiateActivity(loader, ClassMaker.child(type), intent);
             } catch (ClassNotFoundException | LinkageError e) {
                 wrong = e.toString();
             }
-            Report.step("no way to open this game: " + wrong);
+            Report.step((name.equals(Parts.START) ? "no way to open this game: " : "no way to open screen ") + type + ": " + wrong);
         }
-        return super.instantiateActivity(loader, name, intent);
+        // GameActivity's own class says so on the screen.
+        return super.instantiateActivity(loader, name.startsWith(Parts.SCREEN) ? Parts.START : name, intent);
+    }
+
+    @Override
+    public Service instantiateService(ClassLoader loader, String name, Intent intent)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+        String type = game == null ? null : Parts.serviceAt(game, name);
+        if (type != null) {
+            Report.step("service " + type + " is being made");
+            try {
+                return super.instantiateService(loader, ClassMaker.child(type), intent);
+            } catch (ClassNotFoundException | LinkageError e) {
+                Report.step("no way to start service " + type + ": " + e);
+            }
+        }
+        return super.instantiateService(loader, name.startsWith(Parts.SERVICE) ? Parts.SERVICE : name, intent);
     }
 }

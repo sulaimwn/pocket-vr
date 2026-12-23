@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -16,10 +17,12 @@ import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.format.DateUtils;
 import android.util.Log;
 import android.view.WindowInsets;
@@ -42,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** The library: the player's games, adding one, playing, and what went wrong. */
 public final class MainActivity extends Activity {
-    private static final int PICK = 1, MICROPHONE = 2;
+    private static final int PICK = 1, ANSWER = 2;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     // One thing at a time, also when Android makes this screen anew meanwhile.
@@ -113,7 +116,7 @@ public final class MainActivity extends Activity {
     private final Runnable redraw = () -> { if (!busy) show(); };
 
     // For the tests: --es add <file, or demo> and --es open <package>. They come by another
-    // name of this screen, which only the test build has and only a computer over adb may use.
+    // name of this screen, which a store build leaves out and only a computer over adb may use.
     private void orders(Intent intent) {
         if (intent.getComponent() == null || !intent.getComponent().getClassName().equals("com.flatplay.lab.Orders")) return;
         String file = intent.getStringExtra("add"), open = intent.getStringExtra("open");
@@ -188,7 +191,6 @@ public final class MainActivity extends Activity {
         StringBuilder about = new StringBuilder(game.name).append("\n").append(game.size() >> 20).append(" MB on this phone");
         if (game.played() != 0) about.append("\nLast played ").append(DateUtils.getRelativeTimeSpanString(game.played()));
         if (game.prepared) about.append("\nA copy made by the older app");
-        if (game.starter != null) about.append("\n\nIt has start-up code of its own that FlatPlay doesn't run yet, so it may not open.");
         new AlertDialog.Builder(this).setTitle(game.label).setMessage(about).setPositiveButton("Play", (dialog, which) -> open(game, true))
                 .setNeutralButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
                         .setMessage("Its copy in FlatPlay and everything it saved here are deleted. Your own file stays.")
@@ -280,6 +282,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ANSWER) next();
         Uri file = data == null ? null : data.getData();
         if (request != PICK || result != RESULT_OK || file == null) return;
         long size = 0;
@@ -302,6 +305,7 @@ public final class MainActivity extends Activity {
             Game selected = Game.selected(getDataDir());
             if (selected != null && selected.name.equals(game.name)) stopGame();
             Importer.delete(game.home);
+            getSharedPreferences("asked", 0).edit().remove(game.name).apply();
             File outside = getExternalFilesDir(null);
             if (outside != null) Importer.delete(new File(outside, "games/" + game.name));
             String[] kept = new File(getDataDir(), "shared_prefs").list();
@@ -331,40 +335,109 @@ public final class MainActivity extends Activity {
             stopGame();
             String wrong = "";
             try {
+                Children.prepare(game.complete ? game : Importer.complete(getApplicationContext(), game));
                 Game.select(getDataDir(), game);
+            } catch (Importer.Refused e) {
+                wrong = e.getMessage();
             } catch (IOException e) {
                 wrong = "The game could not be opened: " + e.getMessage();
             }
             final String told = wrong;
-            boolean microphone = ask && wantsMicrophone(game);
+            // Asked for here, not in the middle of the game, which would stop for it.
+            List<String> wanted = ask ? wanted(game) : new ArrayList<>();
             MAIN.post(() -> {
                 busy = false;
                 tell(told);
-                if (!told.isEmpty() || shown == null) return;
-                // Asked for here, not in the middle of the game, which would stop for it.
-                if (microphone) shown.requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MICROPHONE);
-                else shown.start();
+                if (told.isEmpty() && shown != null) shown.ask(game, wanted);
             });
         }, "open").start();
     }
 
-    private void resume() { startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+    // Its first screen may be gone by now: whichever is there comes back.
+    private void resume() {
+        for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) {
+            Intent first = task.getTaskInfo().baseIntent;
+            if (first.getComponent() == null || !first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) continue;
+            task.moveToFront();
+            return;
+        }
+        startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
 
     private void start() {
         startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
     }
 
+    // --- What a game needs and this app was not allowed yet --------------------------------
+    private static Game waiting;  // for the answers
+    private static List<String> questions = new ArrayList<>();
+
+    private void ask(Game game, List<String> wanted) {
+        waiting = game;
+        questions = wanted;
+        next();
+    }
+
+    /** The next question, then the game, whatever the answers were. */
+    private void next() {
+        if (waiting == null) return;
+        if (questions.isEmpty()) {
+            waiting = null;
+            start();
+            return;
+        }
+        String question = questions.remove(0);
+        if (question.equals(Manifest.permission.RECORD_AUDIO)) {
+            requestPermissions(new String[] {question}, ANSWER);  // without it the game has no voice chat
+            return;
+        }
+        String name = waiting.label;
+        new AlertDialog.Builder(this).setTitle("Files on your phone")
+                .setMessage(name + " asks to use files on your phone. Some games keep their levels or saves there and stop without them; others do fine.\n\n"
+                        + "To allow it, switch on \"All files access\" for FlatPlay on the next screen. It counts for every game you open in FlatPlay.")
+                .setPositiveButton("Next", (dialog, which) -> {
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", getPackageName(), null)), ANSWER);
+                    } catch (ActivityNotFoundException e) {
+                        next();
+                    }
+                })
+                .setNegativeButton("Not now", (dialog, which) -> next()).setCancelable(false).show();
+    }
+
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
-        if (request == MICROPHONE) start();  // without it the game has no voice chat
+        if (request == ANSWER) next();
     }
 
-    private boolean wantsMicrophone(Game game) {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return false;
+    /** Each is asked once for a game; Android itself remembers a no about the microphone. */
+    private List<String> wanted(Game game) {
+        List<String> wanted = new ArrayList<>();
         PackageInfo about = getPackageManager().getPackageArchiveInfo(game.apk().getPath(), PackageManager.GET_PERMISSIONS);
-        return about != null && about.requestedPermissions != null
-                && Arrays.asList(about.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO);
+        if (about == null || about.requestedPermissions == null) return wanted;
+        List<String> asks = Arrays.asList(about.requestedPermissions);
+        if (asks.contains(Manifest.permission.RECORD_AUDIO) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            wanted.add(Manifest.permission.RECORD_AUDIO);
+        // Unity's games name the older permission whether or not they use it, and have a folder of their own.
+        boolean files = asks.contains(FILES) || asks.contains(Manifest.permission.WRITE_EXTERNAL_STORAGE) && about.applicationInfo.targetSdkVersion < 30
+                && !new File(game.libraries(), "libunity.so").exists();
+        if (files && canAskForFiles() && !Environment.isExternalStorageManager()
+                && getSharedPreferences("asked", 0).getBoolean(game.name, true)) {
+            getSharedPreferences("asked", 0).edit().putBoolean(game.name, false).apply();
+            wanted.add(FILES);
+        }
+        return wanted;
+    }
+
+    private static final String FILES = "android.permission.MANAGE_EXTERNAL_STORAGE";
+    private boolean canAskForFiles() {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        try {
+            return Arrays.asList(getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions).contains(FILES);
+        } catch (PackageManager.NameNotFoundException never) {
+            return false;
+        }
     }
 
     /** Ends the game's process and waits until it is gone. Not on the main thread. */

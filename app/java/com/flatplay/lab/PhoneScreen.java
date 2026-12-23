@@ -30,15 +30,19 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
- * Shows the opened game: a window over the game's activity
- * with the picture the phone runtime draws and the touch controls, the phone's
- * gyroscope and a gamepad's input. The game's own window stays behind it,
- * focused, as the game expects.
+ * Shows the opened game. Its own Android screens (a set-up, a question) are seen
+ * and touched as they are. Once it plays in VR, a window over the screen that does
+ * holds the picture the phone runtime draws and the touch controls, and the phone's
+ * gyroscope and a gamepad's input go to the game. The game's own window stays behind
+ * it, focused, as the game expects.
  */
 final class PhoneScreen implements Application.ActivityLifecycleCallbacks, SurfaceHolder.Callback, SensorEventListener,
         Choreographer.FrameCallback, PhoneControls.Host {
@@ -47,9 +51,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private final Context context;
     private final PhoneSettings settings;
     private final SensorManager sensors;
-    private Activity activity;       // the one the window is over
-    private FrameLayout root;
-    private View waiting;            // the words shown until the game's first picture
+    private Activity front;          // the game's screen the player sees
+    private Activity activity;       // the one our window is over
+    private FrameLayout root;        // our window
+    private View words;              // shown until the game's first picture, before VR in a window of their own
+    private Activity wordsOver;
     private PhoneControls controls;
     private View menu;
     private Surface picture;
@@ -90,10 +96,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     }
 
     @Override
-    public void onActivityResumed(final Activity a) {
+    public void onActivityResumed(Activity a) {
+        front = a;
         PhoneRuntime.visible(true);
         wrapInput(a);
-        attachWhenReady(a, 0);
         takeBack(a);
         gyroTime = 0;
         if (firstAt != 0) {  // the time away does not count
@@ -109,22 +115,87 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         Choreographer.getInstance().postFrameCallback(this);
     }
 
-    // The activity's window gets its token a little after it resumes.
-    private void attachWhenReady(final Activity a, final int tries) {
-        final View decor = a.getWindow().getDecorView();
-        if (a.isFinishing() || a.isDestroyed()) return;
-        IBinder token = decor.getWindowToken();
-        if (token == null) {
-            if (tries < 200) decor.postDelayed(() -> attachWhenReady(a, tries + 1), 25);
-            return;
-        }
-        if (activity == a && root != null) return;
-        detach();
+    // The game's screen that plays in VR is the one in front when that began. What it
+    // opens over it later (a page, a question) is seen as it is.
+    private Activity player;
+    private int session;
+    private void watch() {
+        int now = PhoneRuntime.playing();
+        if (now == 0 || now == session && player != null && !player.isFinishing() && !player.isDestroyed()) return;
+        session = now;
+        player = front;
+    }
+
+    // Looks again until it is done: a screen's window gets its token a little after it
+    // resumes, and VR begins when the game likes.
+    private void show() {
+        Activity a = front;
+        if (a == null || a == activity || a.isFinishing() || a.isDestroyed()) return;
+        IBinder token = a.getWindow().getDecorView().getWindowToken();
+        if (token == null) return;
         try {
-            attach(a, token);
+            if (a == player) {
+                detach();
+                attach(a, token);
+            } else if (wordsOver != a && PhoneRuntime.pictures() == 0) {
+                dropWords();
+                words = words(a);
+                WindowManager.LayoutParams params = params(token);
+                params.width = params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+                params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                params.y = Math.round(40 * a.getResources().getDisplayMetrics().density);
+                a.getWindowManager().addView(words, params);
+                wordsOver = a;
+            }
         } catch (RuntimeException e) {
             Log.w("FlatPhone", "Could not show the game's picture", e);
         }
+    }
+
+    private static View words(Activity a) {
+        TextView words = new TextView(a);
+        words.setText("Starting the game...\nThis can take a minute.");
+        words.setTextColor(0xffc0c0c0);
+        words.setTextSize(16);
+        words.setGravity(Gravity.CENTER);
+        int edge = Math.round(12 * a.getResources().getDisplayMetrics().density);
+        words.setPadding(2 * edge, edge, 2 * edge, edge);
+        words.setBackgroundColor(0x99000000);
+        return words;
+    }
+
+    private void dropWords() {
+        if (wordsOver != null) remove(wordsOver, words);
+        wordsOver = null;
+        words = null;
+    }
+
+    private static void remove(Activity a, View window) {
+        try {
+            a.getWindowManager().removeViewImmediate(window);
+        } catch (RuntimeException ignored) {
+            // Its activity took it away.
+        }
+    }
+
+    // A window of ours that belongs to the game's own.
+    private static WindowManager.LayoutParams params(IBinder token) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT);
+        params.token = token;
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.setTitle("FlatPlay");
+        params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (Build.VERSION.SDK_INT >= 30) params.setFitInsetsTypes(0);
+        return params;
     }
 
     private void attach(Activity a, IBinder token) {
@@ -139,46 +210,23 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         controls = new PhoneControls(a, settings, this);
         root.addView(view);
         root.addView(controls);
+        dropWords();
         if (PhoneRuntime.pictures() == 0) {
-            android.widget.TextView words = new android.widget.TextView(a);
-            words.setText("Starting the game...\nThis can take a minute.");
-            words.setTextColor(0xffc0c0c0);
-            words.setTextSize(18);
-            words.setGravity(Gravity.CENTER);
-            waiting = words;
-            root.addView(waiting, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+            words = words(a);
+            root.addView(words, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         }
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_FULLSCREEN
-                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-                PixelFormat.TRANSLUCENT);
-        params.token = token;
-        params.gravity = Gravity.TOP | Gravity.START;
-        params.setTitle("FlatPlay");
-        if (Build.VERSION.SDK_INT >= 30)
-            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-        else if (Build.VERSION.SDK_INT >= 28)
-            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        if (Build.VERSION.SDK_INT >= 30) params.setFitInsetsTypes(0);
         hideBars(root);
         hideBars(a.getWindow().getDecorView());
-        a.getWindowManager().addView(root, params);
+        a.getWindowManager().addView(root, params(token));
         activity = a;
+        Report.step("the game plays in VR");
     }
 
     private void detach() {
         if (root == null) return;
         closeMenu();
-        try {
-            activity.getWindowManager().removeViewImmediate(root);
-        } catch (RuntimeException ignored) {
-            // Its activity took it away.
-        }
+        remove(activity, root);
         root = null;
         controls = null;
         activity = null;
@@ -192,7 +240,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     }
 
     // For the report: when the first picture came, and how many a second there are after a while.
-    private long looked, firstAt;
+    private final long started = System.nanoTime();
+    private long watched, looked, firstAt, touched;
     private int firstCount, noted;
     private void note(long time) {
         int count = PhoneRuntime.pictures();
@@ -200,7 +249,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             firstAt = time;
             firstCount = count;
             Report.step("the game's picture is on the screen");
-            if (waiting != null) waiting.setVisibility(View.GONE);
+            if (words != null) words.setVisibility(View.GONE);
         }
         double seconds = (time - firstAt) * 1e-9;
         if (firstAt == 0 || seconds < (noted == 0 ? 15 : 60 * noted) || noted > 5) return;
@@ -227,7 +276,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
     @Override
     public void onActivityPaused(Activity a) {
-        if (activity != null && activity != a) return;  // another activity of the game took over
+        if (front != a) return;  // another of the game's screens took over
+        front = null;
         if (controls != null) controls.letGo();
         for (int i = 0; i < PhoneRuntime.BUTTONS; i++) PhoneRuntime.button(PhoneRuntime.GAMEPAD, i, 0);
         padX = padY = 0;
@@ -239,26 +289,39 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityDestroyed(Activity a) {
         if (a == activity) detach();
-        back = null;
+        if (a == wordsOver) dropWords();
+        if (a == player) player = null;
+        backs.remove(a);
         // A game that leaves for good often keeps its threads. The next one needs a process of its own.
         if (--alive > 0 || !a.isFinishing()) return;
-        if (!quitting) Report.step(PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
-        end();
+        end(false);
     }
 
-    private int alive;
-    private boolean quitting;
-    private void end() {
-        Running.end(GameContext.current().getBaseContext().getDataDir());  // this app's folder, not the game's
+    // Its first screen may go once another is there, and is then gone as noHistory says.
+    @Override
+    public void onActivityStopped(Activity a) {
+        ActivityInfo info = GameContext.screen(GameContext.game().screen);
+        if (alive > 1 && info != null && (info.flags & ActivityInfo.FLAG_NO_HISTORY) != 0 && Parts.START.equals(place(a))) a.finish();
+    }
+    private static String place(Activity a) { return a.getComponentName().getClassName(); }
+
+    private volatile int alive;
+    private void end(boolean asked) {
         // Not from this thread, which the game can hold up.
         new Thread(() -> {
-            android.os.SystemClock.sleep(1500);
+            // It may only be on its way from one screen to the next.
+            for (int i = 0; i < 10 && !asked; i++) {
+                android.os.SystemClock.sleep(100);
+                if (alive > 0) return;
+            }
+            if (!asked) Report.step(PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
+            Running.end(GameContext.current().getBaseContext().getDataDir());  // this app's folder, not the game's
+            android.os.SystemClock.sleep(asked ? 1500 : 500);
             android.os.Process.killProcess(android.os.Process.myPid());
         }, "flat-quit").start();
     }
 
     @Override public void onActivityStarted(Activity a) {}
-    @Override public void onActivityStopped(Activity a) {}
     @Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
 
     @Override
@@ -316,9 +379,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (game == null || Proxy.isProxyClass(game.getClass())) return;
         window.setCallback((Window.Callback) Proxy.newProxyInstance(PhoneScreen.class.getClassLoader(),
                 new Class<?>[] {Window.Callback.class}, (proxy, method, arguments) -> {
-                    if (method.getName().equals("dispatchKeyEvent") && onKey((KeyEvent) arguments[0])) return true;
-                    if (method.getName().equals("dispatchGenericMotionEvent")
+                    if (a == activity && method.getName().equals("dispatchKeyEvent") && onKey((KeyEvent) arguments[0])) return true;
+                    if (a == activity && method.getName().equals("dispatchGenericMotionEvent")
                             && onPadMotion((MotionEvent) arguments[0])) return true;
+                    if (method.getName().equals("dispatchTouchEvent")) touched = System.nanoTime();
                     try {
                         return method.invoke(game, arguments);
                     } catch (InvocationTargetException e) {
@@ -327,17 +391,17 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 }));
     }
 
-    // Android 16 no longer sends Back as a key to apps made for it.
-    private Object back;
-
+    // Android 16 no longer sends Back as a key to apps made for it, but the game is older.
+    private final Set<Activity> backs = new HashSet<>();
     private void takeBack(Activity a) {
-        if (Build.VERSION.SDK_INT < 33 || back != null) return;
-        android.window.OnBackInvokedCallback taken = () -> {
-            if (menu == null) openMenu();
+        if (Build.VERSION.SDK_INT < 33 || !backs.add(a)) return;
+        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, () -> {
+            if (a != activity) {
+                a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
+                a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
+            } else if (menu == null) openMenu();
             else closeMenu();
-        };
-        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, taken);
-        back = taken;
+        });
     }
 
     private static int padButton(int key) {
@@ -417,7 +481,17 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         padTime = time;
         // Slow near the middle, 150 degrees a second at the edge.
         float speed = 2.6f * settings.lookSpeed * dt;
-        if (time - looked > 500_000_000L) {
+        if (time - watched > 100_000_000L) {
+            watched = time;
+            watch();
+            show();
+            // Someone at work in the game's own screen does not need them, nor does a game that stays flat.
+            if (wordsOver != null) {
+                long now = System.nanoTime();
+                words.setVisibility(touched != 0 && now - touched < 8_000_000_000L || now - started > 90_000_000_000L ? View.GONE : View.VISIBLE);
+            }
+        }
+        if (activity == front && time - looked > 500_000_000L) {
             looked = time;
             keepBarsHidden();
             note(time);
@@ -452,8 +526,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             public void quit() {
                 Activity a = activity;
                 // A game may never leave its activity: end it as swiping it away would.
-                quitting = true;
-                end();
+                end(true);
                 closeMenu();
                 if (a != null) a.finishAndRemoveTask();
             }

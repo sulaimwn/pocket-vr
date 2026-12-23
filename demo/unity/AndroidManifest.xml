@@ -1,20 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A game for tests/open_test.py that starts the way Unity's games do, and checks
-     what their Java side counts on. All of it is ours; only the name of the start screen is Unity's. -->
+<!-- A game for tests/open_test.py with what games are made of (an application class, a provider,
+     several screens, a service) and Unity's kind of main screen, which checks all they count on.
+     All of it is ours; only the name of that screen is Unity's. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.flatplay.demo.unity"
     android:versionCode="7" android:versionName="7.0">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <application android:label="@string/app_name" android:theme="@style/Look">
+    <application android:name=".Start" android:label="@string/app_name" android:theme="@style/Look">
         <meta-data android:name="demo.word" android:value="seven" />
         <activity android:name="com.unity3d.player.UnityPlayerActivity" android:exported="true"
             android:screenOrientation="landscape" android:launchMode="singleTask">
             <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+        </activity>
+        <activity android:name=".Splash" android:exported="true" android:noHistory="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".Answer" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service android:name=".Helper" />
+        <provider android:name=".Before" android:authorities="com.flatplay.demo.unity.before" android:exported="false" />
     </application>
 </manifest>

@@ -69,6 +69,7 @@ NATIVE(void, poke)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().poke(x, y); }
 NATIVE(void, pull)(JNIEnv*, jclass, jint hand, jfloat across, jfloat up) { rig().pull(hand, across, up); }
 NATIVE(void, let)(JNIEnv*, jclass, jint hand) { rig().let(hand); }
 NATIVE(void, tap)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().tap(x, y); }
+NATIVE(jint, playing)(JNIEnv*, jclass) { return playing(); }
 NATIVE(jint, pictures)(JNIEnv*, jclass) { return jint(screen().pictures.load(std::memory_order_relaxed)); }
 NATIVE(void, recenter)(JNIEnv*, jclass) { rig().recenter(); }
 NATIVE(void, set)(JNIEnv*, jclass, jint setting, jfloat value) {

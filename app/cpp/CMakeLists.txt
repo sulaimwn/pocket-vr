@@ -28,7 +28,7 @@ add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/layer.vert.inc ${ma
 target_include_directories(openxr_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${made})
 target_include_directories(openxr_loader SYSTEM PRIVATE ${OPENXR_INCLUDE})
 target_link_libraries(openxr_loader PRIVATE android log EGL GLESv3 vulkan)
-option(FLAT_LAB "What only the test build does (game_gles.cpp)" OFF)
+option(FLAT_LAB "What an app store build leaves out (game_gles.cpp)" OFF)
 target_compile_definitions(openxr_loader PRIVATE FLAT_LAB=$<BOOL:${FLAT_LAB}>)
 target_link_options(openxr_loader PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/phone/exports.map)
 

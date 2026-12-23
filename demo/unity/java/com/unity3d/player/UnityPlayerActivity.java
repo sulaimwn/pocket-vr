@@ -8,9 +8,11 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.media.AudioAttributes;
@@ -19,6 +21,7 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.IBinder;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
@@ -27,8 +30,13 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.TextView;
 
+import com.flatplay.demo.unity.Answer;
+import com.flatplay.demo.unity.Helper;
+import com.flatplay.demo.unity.Start;
+
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.Arrays;
 import java.util.Locale;
 
 /** Our own stand-in for a Unity game's start screen: it checks what such games count on. */
@@ -58,6 +66,12 @@ public class UnityPlayerActivity extends Activity {
         String name = "com.flatplay.demo.unity";
         PackageManager packages = getPackageManager();
         check("its own name", () -> getPackageName().equals(name) && getApplicationContext().getPackageName().equals(name));
+        check("its own application", () -> getApplication() instanceof Start && getApplicationContext() == getApplication());
+        check("its start-up in order", () -> Start.ORDER.equals(Arrays.asList("attached as " + name, "provider of Start", "created")));
+        check("what its first screen sent", () -> getIntent().getStringExtra("from") != null
+                && getIntent().getComponent().equals(new ComponentName(name, UnityPlayerActivity.class.getName())));
+        check("the way to its other screens", () -> packages.resolveActivity(new Intent(this, Answer.class), 0) != null
+                && packages.getLaunchIntentForPackage(name).getComponent().getShortClassName().equals(".Splash"));
         check("a headset's maker", () -> Build.MANUFACTURER.toLowerCase(Locale.ENGLISH).contains("oculus"));
         check("an application", () -> getApplicationContext() instanceof Application);
         check("its version", () -> packages.getPackageInfo(name, 0).versionCode == 7);
@@ -96,8 +110,13 @@ public class UnityPlayerActivity extends Activity {
             BroadcastReceiver receiver = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {} };
             registerReceiver(receiver, new IntentFilter("com.flatplay.demo.SOMETHING"));
             unregisterReceiver(receiver);
+            registerReceiver(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { heard = true; } },
+                    new IntentFilter("com.flatplay.demo.ITSELF"), name + ".OWN", null);
+            sendBroadcast(new Intent("com.flatplay.demo.ITSELF").setPackage(getPackageName()));
             return true;
         });
+        check("files, asked the old way", () -> checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") == PackageManager.PERMISSION_GRANTED
+                && packages.checkPermission("android.permission.READ_EXTERNAL_STORAGE", name) == PackageManager.PERMISSION_GRANTED);
         check("an intent for later", () -> PendingIntent.getActivity(this, 1, new Intent(this, UnityPlayerActivity.class), PendingIntent.FLAG_IMMUTABLE) != null);
         check("notifications", () -> {
             getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("n", "n", NotificationManager.IMPORTANCE_LOW));
@@ -114,6 +133,9 @@ public class UnityPlayerActivity extends Activity {
             new AlertDialog.Builder(this).setMessage("a question").setPositiveButton("yes", null).show().dismiss();
             return true;
         });
+        check("a service", () -> startService(new Intent(this, Helper.class).putExtra("n", 3)) != null
+                && bindService(new Intent(this, Helper.class), line, BIND_AUTO_CREATE));
+        startActivityForResult(new Intent(this, Answer.class).putExtra("question", 6), 77);
         setContentView(words != null ? words : new View(this));
         check("a permission question", () -> {
             getFragmentManager().beginTransaction().add(0, new Asks()).commit();
@@ -134,7 +156,25 @@ public class UnityPlayerActivity extends Activity {
         }
     }
 
+    private final ServiceConnection line = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName service, IBinder binder) {
+            helper = service.getClassName() + ": " + ((Helper.Line) binder).word();
+            unbindService(this);
+        }
+        @Override public void onServiceDisconnected(ComponentName service) {}
+    };
+    private String helper;
+    private int answer;
+    private boolean heard;
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == 77 && data != null) answer = data.getIntExtra("answer", 0);
+    }
+
     private void done(boolean microphone) {
+        check("its service at work, which says " + helper, () -> "com.flatplay.demo.unity.Helper: from the game, 3, true".equals(helper));
+        check("its service stopped by itself", () -> Helper.stopped);
+        check("a message to itself", () -> heard);
+        check("another screen's answer", () -> answer == 7);
         String told = held + " checks held, " + failed + " failed, microphone " + (microphone ? "allowed" : "refused");
         Log.i("FlatDemo", told);
         if (words != null) words.setText(told);

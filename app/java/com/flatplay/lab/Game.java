@@ -4,7 +4,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * One imported game: an unchanged copy of its APK, its libraries unpacked, and
@@ -13,12 +18,17 @@ import java.util.Properties;
  */
 final class Game {
     static final String PROCESS = ":game";
+    static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
+    private static final String DETAILS = "2";              // a new number when more is kept about a game
 
     final File home;             // <app data>/files/games/<package>
     final String name;           // the game's package
     final String label;
     final String screen;         // the activity it starts with
-    final String starter;        // its own application class, which is not run yet; null for none
+    final String application;    // its own application class, or PLAIN
+    final List<String> screens;  // its other screens, the likeliest first
+    final List<String> services;
+    final boolean complete;      // false when it was added by a version that kept less about it
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
 
     private Game(File home, Properties about) {
@@ -26,8 +36,23 @@ final class Game {
         name = about.getProperty("package");
         label = about.getProperty("label", name);
         screen = about.getProperty("screen");
-        starter = about.getProperty("starter");
+        application = about.getProperty("application", PLAIN);
+        screens = list(about.getProperty("screens", ""));
+        services = list(about.getProperty("services", ""));
+        complete = DETAILS.equals(about.getProperty("details"));
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
+    }
+
+    private static List<String> list(String names) { return names.isEmpty() ? Collections.emptyList() : Arrays.asList(names.split(",")); }
+
+    /** All parts of it that Android makes: its application, screens and services. */
+    Set<String> all() {
+        Set<String> all = new LinkedHashSet<>();
+        all.add(application);
+        all.add(screen);
+        all.addAll(screens);
+        all.addAll(services);
+        return all;
     }
 
     File apk() { return new File(home, "game.apk"); }
@@ -42,12 +67,16 @@ final class Game {
         return about.getProperty("package") == null || !new File(home, "game.apk").isFile() ? null : new Game(home, about);
     }
 
-    static void write(File home, String name, String label, String screen, String starter, boolean prepared) throws IOException {
+    static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
+            boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
         about.setProperty("screen", screen);
-        if (starter != null) about.setProperty("starter", starter);
+        about.setProperty("application", application == null ? PLAIN : application);
+        about.setProperty("screens", String.join(",", screens));
+        about.setProperty("services", String.join(",", services));
+        about.setProperty("details", DETAILS);
         about.setProperty("prepared", Boolean.toString(prepared));
         store(new File(home, "about"), about);
     }

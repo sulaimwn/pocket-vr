@@ -25,11 +25,11 @@ for kind in gles vulkan; do
 done
 
 # The one that starts as Unity's games do. Its library is only there so that it has one.
-W=$OUT/demo-unity; rm -rf "$W"; mkdir -p "$W"/{classes,dex,lib/arm64-v8a}
-javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find demo/unity/java -name '*.java')
-"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
+W=$OUT/demo-unity; rm -rf "$W"; mkdir -p "$W"/{classes,dex,made,lib/arm64-v8a}
 "$BT/aapt2" compile --dir demo/unity/res -o "$W/res.zip"
-"$BT/aapt2" link -I "$JAR" --manifest demo/unity/AndroidManifest.xml -o "$W/u.apk" "$W/res.zip"
+"$BT/aapt2" link -I "$JAR" --manifest demo/unity/AndroidManifest.xml --java "$W/made" -o "$W/u.apk" "$W/res.zip"
+javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find demo/unity/java "$W/made" -name '*.java')
+"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
 "$STRIP" -o "$W/lib/arm64-v8a/libphonegame.so" "$OUT/native/demo-gles/libphonegame.so"
 (cd "$W/dex" && zip -q ../u.apk classes.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-unity.apk"
 
@@ -41,7 +41,7 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find ap
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; "$STRIP" -o "$W/lib/arm64-v8a/libopenxr_loader.so" "$OUT/native/libopenxr_loader.so"
 MANIFEST=app/AndroidManifest.xml
-if [ "${LAB:-1}" = 1 ]; then # the test build may also do what a store build may not
+if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (README)
   sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
 BUILD=${GITHUB_RUN_NUMBER:-1}
 "$BT/aapt2" link -I "$JAR" --manifest "$MANIFEST" --replace-version --version-code "$BUILD" --version-name "0.1.$BUILD" -A "$W/assets" -o "$W/u.apk" "$W/res.zip"

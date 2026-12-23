@@ -1,7 +1,9 @@
 package com.flatplay.lab;
 
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
@@ -19,8 +21,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.ZipEntry;
@@ -137,12 +141,45 @@ final class Importer {
         }
     }
 
+    private static PackageInfo read(PackageManager packages, File apk) throws Refused {
+        PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES | PackageManager.GET_META_DATA);
+        if (info == null || info.applicationInfo == null) throw new Refused("This is not a game file Android can read.");
+        info.applicationInfo.sourceDir = info.applicationInfo.publicSourceDir = apk.getPath();
+        return info;
+    }
+
+    private static void describe(PackageManager packages, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
+        CharSequence label = packages.getApplicationLabel(info.applicationInfo);
+        Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
+                parts(info.activities, screen), parts(info.services, null), prepared);
+    }
+
+    /** For a game that was added by an older version of this app: what that did not keep. */
+    static Game complete(Context context, Game game) throws IOException, Refused {
+        describe(context.getPackageManager(), read(context.getPackageManager(), game.apk()), game.home, game.screen, game.prepared);
+        return Game.read(game.home);
+    }
+
+    // This app has places for so many (Parts): the game's own come before those of the libraries in it.
+    private static final String[] LIBRARIES_OF_OTHERS = {"com.google.", "com.android.", "android", "com.facebook.", "com.unity3d.services.", "com.unity3d.ads.",
+            "com.applovin.", "com.ironsource.", "com.vungle.", "com.chartboost.", "com.amazon.", "com.onesignal."};
+    private static List<String> parts(ComponentInfo[] all, String without) {
+        List<String> own = new ArrayList<>(), others = new ArrayList<>();
+        if (all != null) for (ComponentInfo part : all) {
+            if (part instanceof ActivityInfo && ((ActivityInfo) part).targetActivity != null) continue;  // another name for one of the others
+            if (part.name.equals(without) || own.contains(part.name) || others.contains(part.name)) continue;
+            boolean library = false;
+            for (String other : LIBRARIES_OF_OTHERS) library |= part.name.startsWith(other);
+            (library ? others : own).add(part.name);
+        }
+        own.addAll(others);
+        return own;
+    }
+
     private static String look(Context context, File folder, File apk) throws IOException, Refused {
         PackageManager packages = context.getPackageManager();
-        PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA);
-        if (info == null || info.applicationInfo == null) throw new Refused("This is not a game file Android can read.");
+        PackageInfo info = read(packages, apk);
         ApplicationInfo app = info.applicationInfo;
-        app.sourceDir = app.publicSourceDir = apk.getPath();
 
         Manifest manifest;
         try {
@@ -181,11 +218,7 @@ final class Importer {
                 }
                 file.setReadOnly();
             }
-            CharSequence label = packages.getApplicationLabel(app);
-            // Two that do nothing a game would miss.
-            String starter = prepared || app.className == null || app.className.equals("android.app.Application")
-                    || app.className.endsWith(".multidex.MultiDexApplication") ? null : app.className;
-            Game.write(folder, info.packageName, label.length() == 0 ? info.packageName : label.toString(), manifest.screen, starter, prepared);
+            describe(packages, info, folder, manifest.screen, prepared);
             Icons.keep(packages, app, folder);
         }
         return info.packageName;
@@ -208,8 +241,8 @@ final class Importer {
         }
 
         private boolean read(XmlResourceParser xml, String wanted) throws IOException, XmlPullParserException {
-            String activity = null, first = null;
-            boolean main = false, starts = false;
+            String activity = null, immersive = null, first = null;
+            boolean main = false, launcher = false, vr = false;
             for (int event = xml.getEventType(); event != XmlPullParser.END_DOCUMENT; event = xml.next()) {
                 String tag = xml.getName();
                 if (event == XmlPullParser.START_TAG) {
@@ -226,32 +259,33 @@ final class Importer {
                             }
                             break;
                         case "activity":
-                            activity = full(wanted, name);
-                            break;
                         case "activity-alias":
-                            activity = full(wanted, xml.getAttributeValue(ANDROID, "targetActivity"));
+                            activity = full(wanted, tag.equals("activity") ? name : xml.getAttributeValue(ANDROID, "targetActivity"));
+                            if (!xml.getAttributeBooleanValue(ANDROID, "enabled", true)) activity = null;
                             break;
                         case "intent-filter":
-                            main = starts = false;
+                            main = launcher = vr = false;
                             break;
                         case "action":
                             main |= "android.intent.action.MAIN".equals(name);
                             break;
                         case "category":
-                            starts |= "android.intent.category.LAUNCHER".equals(name) || "com.oculus.intent.category.VR".equals(name);
+                            launcher |= "android.intent.category.LAUNCHER".equals(name);
+                            vr |= "com.oculus.intent.category.VR".equals(name);
                             break;
                         default:
                             break;
                     }
                 } else if (event == XmlPullParser.END_TAG && activity != null) {
                     if (tag.equals("intent-filter") && main) {
-                        if (starts && screen == null) screen = activity;
+                        if (launcher && screen == null) screen = activity;
+                        if (vr && immersive == null) immersive = activity;
                         if (first == null) first = activity;
                     }
                     if (tag.equals("activity") || tag.equals("activity-alias")) activity = null;
                 }
             }
-            if (screen == null) screen = first;
+            if (screen == null) screen = immersive != null ? immersive : first;
             return true;
         }
 

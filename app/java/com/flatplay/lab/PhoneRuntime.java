@@ -66,6 +66,8 @@ final class PhoneRuntime {
     static native void let(int hand);
     static native void tap(float x, float y);
     static native void recenter();
+    /** The number of the game's VR session, which begins with 1; 0 while there is none. */
+    static native int playing();
     /** How many pictures of the game the screen has shown. */
     static native int pictures();
     static native void set(int setting, float value);

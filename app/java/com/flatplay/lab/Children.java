@@ -1,0 +1,164 @@
+package com.flatplay.lab;
+
+import android.app.Activity;
+import android.app.Application;
+import android.app.Service;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import dalvik.system.PathClassLoader;
+
+/** Has ClassMaker write the child classes a game needs, and keeps them beside it. */
+final class Children {
+    private static final String VERSION = "1", LIST = "children", CLASSES = "children.dex", OPENED = "opened-";
+
+    private Children() {}
+
+    /**
+     * Looks at the game's classes, without running any of them, and writes what is
+     * missing. Reads the whole class file: not on the main thread.
+     */
+    static void prepare(Game game) throws IOException {
+        if (VERSION.equals(load(game).getProperty("version"))) return;
+        for (File old : game.home.listFiles((folder, name) -> name.equals(LIST) || name.equals(CLASSES) || name.startsWith(OPENED))) old.delete();
+        ClassLoader loader = new PathClassLoader(game.apk().getPath(), ClassLoader.getSystemClassLoader().getParent());
+        ClassMaker maker = new ClassMaker();
+        Map<String, Set<String>> locked = new HashMap<>();
+        Properties list = new Properties();
+        for (String type : game.all()) {
+            Set<String> fixed = new HashSet<>();
+            String wrong = look(loader, type, type.equals(game.application) ? Application.class : game.services.contains(type) ? Service.class : Activity.class,
+                    locked, fixed);
+            if (wrong != null) {
+                list.setProperty("not." + type, wrong);
+                continue;
+            }
+            if (type.equals(game.application)) maker.application(type, fixed);
+            else if (game.services.contains(type)) maker.service(type, fixed);
+            else maker.screen(type, fixed);
+        }
+        if (!game.application.equals(Game.PLAIN)) maker.application(Game.PLAIN, Collections.emptySet());  // in case the game's own does not work out
+
+        StringBuilder files = new StringBuilder(CLASSES);
+        store(new File(game.home, CLASSES), maker.write());
+        if (!locked.isEmpty()) {
+            try (ZipFile apk = new ZipFile(game.apk())) {
+                for (ZipEntry entry : Collections.list(apk.entries())) {
+                    if (!entry.getName().matches("classes\\d*\\.dex")) continue;
+                    byte[] opened = Unlocker.unlock(read(apk.getInputStream(entry), (int) entry.getSize()), locked);
+                    if (opened == null) continue;
+                    store(new File(game.home, OPENED + entry.getName()), opened);
+                    files.append(File.pathSeparator).append(OPENED).append(entry.getName());
+                }
+            }
+        }
+        list.setProperty("files", files.toString());
+        list.setProperty("version", VERSION);
+        File fresh = new File(game.home, LIST + ".new");
+        try (FileOutputStream out = new FileOutputStream(fresh)) {
+            list.store(out, null);
+        }
+        if (!fresh.renameTo(new File(game.home, LIST))) throw new IOException("the game's parts cannot be stored");
+    }
+
+    /** The class files to put before the game's own. */
+    static List<File> files(Game game) {
+        List<File> files = new ArrayList<>();
+        for (String name : load(game).getProperty("files", "").split(File.pathSeparator)) if (!name.isEmpty()) files.add(new File(game.home, name));
+        return files;
+    }
+
+    /** Why a part of the game cannot be opened; null when it can. */
+    static String wrong(Game game, String type) { return load(game).getProperty("not." + type); }
+
+    /** Null when `type` can have a child. `locked` gathers what has to be unlocked first, `fixed` what a child must leave alone. */
+    private static String look(ClassLoader loader, String name, Class<?> kind, Map<String, Set<String>> locked, Set<String> fixed) {
+        Class<?> type;
+        try {
+            type = Class.forName(name, false, loader);
+        } catch (ClassNotFoundException | LinkageError e) {
+            return "it is not in the game (" + e + ")";
+        }
+        if (!kind.isAssignableFrom(type)) return "it is no " + kind.getSimpleName();
+        if (Modifier.isAbstract(type.getModifiers())) return "it is only half a class";
+        try {
+            if (Modifier.isPrivate(type.getDeclaredConstructor().getModifiers())) return "it does not let itself be made";
+        } catch (NoSuchMethodException e) {
+            return "it cannot be made without more details";
+        } catch (LinkageError unknown) {
+            // Something in it is only on a headset. It may still work.
+        }
+        if (Modifier.isFinal(type.getModifiers())) locked.computeIfAbsent(name, n -> new HashSet<>());
+        for (Class<?> c = type; c != null && c.getClassLoader() == loader; c = c.getSuperclass()) {
+            Method[] methods;
+            try {
+                methods = c.getDeclaredMethods();
+            } catch (LinkageError unknown) {
+                continue;
+            }
+            for (Method m : methods) {
+                if (!Modifier.isFinal(m.getModifiers())) continue;
+                switch (m.getName()) {
+                    case "attachBaseContext":
+                    case "onCreate":  // without these a game sees nothing of itself
+                        locked.computeIfAbsent(c.getName(), n -> new HashSet<>()).add(m.getName());
+                        break;
+                    case "onNewIntent":
+                    case "setRequestedOrientation":
+                    case "startActivityForResult":
+                        fixed.add(m.getName());
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Properties load(Game game) {
+        Properties p = new Properties();
+        try (FileInputStream in = new FileInputStream(new File(game.home, LIST))) {
+            p.load(in);
+        } catch (IOException ignored) {
+            // Not prepared yet.
+        }
+        return p;
+    }
+
+    private static byte[] read(InputStream in, int size) throws IOException {
+        byte[] all = new byte[size];
+        try (InputStream from = in) {
+            for (int at = 0, n; at < size; at += n) {
+                n = from.read(all, at, size - at);
+                if (n < 0) throw new IOException("the game's file ends too soon");
+            }
+        }
+        return all;
+    }
+
+    // Android 14 loads only code that nobody can write to any more.
+    private static void store(File file, byte[] content) throws IOException {
+        file.delete();
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(content);
+        }
+        if (!file.setReadOnly()) throw new IOException("the game's parts cannot be stored");
+    }
+}

@@ -3,21 +3,29 @@
     android:versionCode="1" android:versionName="0.1">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
 
-    <!-- A game can only get what this app may do. -->
+    <!-- A game can only do what this app may do, and many stop when Android refuses them something. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
 
     <application android:name=".LabApplication" android:label="FlatPlay (test)" android:icon="@mipmap/icon"
         android:appComponentFactory="com.flatplay.lab.GameFactory"
         android:appCategory="game" android:allowBackup="false" android:largeHeap="true"
-        android:extractNativeLibs="true" android:hardwareAccelerated="true"
-        android:theme="@style/Library">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+        android:extractNativeLibs="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"
+        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:theme="@style/Library"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -26,12 +34,66 @@
         </activity>
         <provider android:name=".ReportProvider" android:authorities="com.flatplay.lab.report"
             android:exported="false" android:grantUriPermissions="true" />
-        <!-- The opened game's own start screen takes this one's place (GameFactory). -->
-        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
-            android:launchMode="singleTask" android:taskAffinity="com.flatplay.lab.game"
-            android:screenOrientation="sensorLandscape" android:enableOnBackInvokedCallback="true"
-            android:supportsPictureInPicture="true"
-            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+
+        <!-- Places for the opened game's own screens and services, whose classes come instead of these (Parts, GameFactory). -->
+        <activity android:name=".GameActivity" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false" android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen0" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen1" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen2" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen3" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen4" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen5" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen6" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen7" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen8" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen9" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen10" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen11" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen12" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen13" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen14" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <activity android:name=".GameScreen15" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
+        <service android:name=".GameService0" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService1" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService2" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService3" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService4" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService5" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService6" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
+        <service android:name=".GameService7" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback" />
     </application>
 </manifest>

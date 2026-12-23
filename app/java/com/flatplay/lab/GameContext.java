@@ -1,15 +1,17 @@
 package com.flatplay.lab;
 
 import android.annotation.TargetApi;
-import android.app.Application;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
@@ -19,7 +21,10 @@ import android.database.DatabaseErrorHandler;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
+import android.os.IBinder;
+import android.os.Process;
 import android.view.Display;
 import android.view.LayoutInflater;
 
@@ -27,12 +32,17 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 
 /**
  * What a game learns about itself: its own name, APK, libraries, pictures and
- * texts, and folders of its own for what it saves. Everything else is
- * Android's answer to this app, which is what the game runs as. It makes no
- * claims about other apps and answers no signature or ownership question.
+ * texts, folders of its own for what it saves, and the way to its other screens
+ * and its services. Everything else is Android's answer to this app, which is what
+ * the game runs as. It makes no claims about other apps or about ownership.
  */
 final class GameContext extends ContextWrapper {
     private static Game game;
@@ -40,15 +50,16 @@ final class GameContext extends ContextWrapper {
     private static Resources resources;
     private static PackageManager packages;
     private static GameContext current;
-    private static GameApplication application;
+    private static String ours;
 
     private GameContext(Context base) { super(base); }
 
-    /** Reads the game once, from the base of this process's application. */
-    static void open(Context base, Game opened) throws PackageManager.NameNotFoundException {
+    /** Reads the game once, from the base of this process's application, and returns what its application sees. */
+    static Context open(Context base, Game opened) throws PackageManager.NameNotFoundException {
         PackageManager real = base.getPackageManager();
-        PackageInfo info = real.getPackageArchiveInfo(opened.apk().getPath(), PackageManager.GET_ACTIVITIES
-                | PackageManager.GET_META_DATA | PackageManager.GET_PROVIDERS | PackageManager.GET_PERMISSIONS);
+        PackageInfo info = real.getPackageArchiveInfo(opened.apk().getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES
+                | PackageManager.GET_RECEIVERS | PackageManager.GET_PROVIDERS | PackageManager.GET_META_DATA | PackageManager.GET_PERMISSIONS
+                | PackageManager.GET_CONFIGURATIONS);
         if (info == null || info.applicationInfo == null)
             throw new PackageManager.NameNotFoundException("the game's manifest cannot be read");
         ApplicationInfo app = info.applicationInfo;
@@ -58,7 +69,8 @@ final class GameContext extends ContextWrapper {
         app.uid = base.getApplicationInfo().uid;
         app.processName = info.packageName;
         app.enabled = true;
-        if (info.activities != null) for (ActivityInfo a : info.activities) a.applicationInfo = app;
+        for (ComponentInfo[] all : new ComponentInfo[][] {info.activities, info.services, info.receivers, info.providers})
+            if (all != null) for (ComponentInfo c : all) c.applicationInfo = app;
         // Unity's own switch: without the microphone it says there is none, instead
         // of stopping the game to ask again each time one is looked for.
         if (base.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -66,64 +78,154 @@ final class GameContext extends ContextWrapper {
             app.metaData.putBoolean("unityplayer.SkipPermissionsDialog", true);
         }
         resources = real.getResourcesForApplication(app);
-        game = opened;
         about = info;
-        packages = new GamePackages(real, info, base.getPackageName());
+        ours = base.getPackageName();
+        packages = new GamePackages(real, info, ours);
+        game = opened;
+        return current = new GameContext(base);
     }
 
     static Context wrap(Context base) { return game == null || base instanceof GameContext ? base : new GameContext(base); }
 
-    /** The application the game sees, beside the one Android knows. */
-    static GameApplication application(Application android, Context base) {
-        current = new GameContext(base);
-        return application = new GameApplication(android, current);
-    }
-
+    /** What the game's application sees. */
     static GameContext current() { return current; }
 
     static PackageInfo about() { return about; }
 
     static Game game() { return game; }
 
-    int theme() {
-        ActivityInfo screen = screenInfo();
-        return screen != null && screen.theme != 0 ? screen.theme : about.applicationInfo.theme;
-    }
-
-    static ActivityInfo screenInfo() {
+    /** What the game's manifest says about one of its screens, by the name of its class; null for a stranger. */
+    static ActivityInfo screen(String type) {
         if (about.activities != null)
-            for (ActivityInfo a : about.activities) if (a.name.equals(game.screen)) return a;
+            for (ActivityInfo a : about.activities) if (a.name.equals(type) || type.equals(a.targetActivity)) return a;
         return null;
     }
 
+    // --- The game's calls for its own screens and services -------------------------------
+    // Android knows none of them, only the places this app's manifest keeps (Parts).
+    private static boolean isGame(ComponentName to) {
+        return to != null && (to.getPackageName().equals(about.packageName) || to.getPackageName().equals(ours));
+    }
+
+    static Intent toScreen(Intent intent) {
+        if (intent == null || game == null) return intent;
+        ComponentName to = intent.getComponent();
+        // "This app, from the start", as games ask when they want to be started again.
+        if (to == null && about.packageName.equals(intent.getPackage()) && Intent.ACTION_MAIN.equals(intent.getAction()))
+            to = new ComponentName(about.packageName, game.screen);
+        if (!isGame(to)) return intent;
+        ActivityInfo info = screen(ClassMaker.parent(to.getClassName()));
+        if (info == null) return intent;
+        String type = info.targetActivity != null ? info.targetActivity : info.name, place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
+        if (place == null || wrong != null) {
+            Report.step("screen " + type + " cannot be opened: " + (wrong != null ? wrong : "there are too many"));
+            return intent;
+        }
+        Intent out = new Intent(intent).setPackage(null).setComponent(new ComponentName(ours, place));
+        if (info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP) out.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        else if (info.launchMode != ActivityInfo.LAUNCH_MULTIPLE) out.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if ((info.flags & ActivityInfo.FLAG_NO_HISTORY) != 0) out.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
+        return out;
+    }
+
+    private static Intent toService(Intent intent) {
+        if (intent == null || !isGame(intent.getComponent())) return intent;
+        String type = ClassMaker.parent(intent.getComponent().getClassName()), place = Parts.placeOfService(game, type), wrong = Children.wrong(game, type);
+        if (place == null || wrong != null) {
+            Report.step("service " + type + " cannot be started" + (wrong != null ? ": " + wrong : ""));
+            return intent;
+        }
+        return new Intent(intent).setPackage(null).setComponent(new ComponentName(ours, place));
+    }
+
+    /** An intent that came to one of this app's places, as the game sent it. */
+    static Intent received(Intent intent) {
+        if (intent == null || game == null || intent.getComponent() == null || !intent.getComponent().getPackageName().equals(ours)) return intent;
+        String place = intent.getComponent().getClassName(), type = Parts.screenAt(game, place);
+        if (type == null) type = Parts.serviceAt(game, place);
+        if (type == null) return intent;
+        Intent out = new Intent(intent).setComponent(new ComponentName(about.packageName, type));
+        // The library's own call for the game: a launcher's would say this.
+        if (place.equals(Parts.START) && out.getAction() == null) out.setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        return out;
+    }
+
+    @Override public void startActivity(Intent intent) { super.startActivity(toScreen(intent)); }
+    @Override public void startActivity(Intent intent, Bundle options) { super.startActivity(toScreen(intent), options); }
+    @Override public void startActivities(Intent[] intents) { startActivities(intents, null); }
+    @Override public void startActivities(Intent[] intents, Bundle options) {
+        Intent[] all = new Intent[intents.length];
+        for (int i = 0; i < all.length; i++) all[i] = toScreen(intents[i]);
+        super.startActivities(all, options);
+    }
+    private static ComponentName started(Intent asked, ComponentName place) { return place == null || !isGame(asked.getComponent()) ? place : asked.getComponent(); }
+    @Override public ComponentName startService(Intent service) { return started(service, super.startService(toService(service))); }
+    @Override public ComponentName startForegroundService(Intent service) { return started(service, super.startForegroundService(toService(service))); }
+    @Override public boolean stopService(Intent service) { return super.stopService(toService(service)); }
+    @Override public boolean bindService(Intent service, ServiceConnection to, int flags) { return super.bindService(toService(service), line(to), flags); }
+    @Override public boolean bindService(Intent service, int flags, Executor executor, ServiceConnection to) {
+        return super.bindService(toService(service), flags, executor, line(to));
+    }
+    @TargetApi(34) @Override public boolean bindService(Intent service, ServiceConnection to, BindServiceFlags flags) {
+        return super.bindService(toService(service), line(to), flags);
+    }
+    @TargetApi(34) @Override public boolean bindService(Intent service, BindServiceFlags flags, Executor executor, ServiceConnection to) {
+        return super.bindService(toService(service), flags, executor, line(to));
+    }
+    @Override public void unbindService(ServiceConnection from) {
+        ServiceConnection line = LINES.remove(from);
+        super.unbindService(line != null ? line : from);
+    }
+
+    // The game's end of a line to a service, which is told the service's own name.
+    private static final Map<ServiceConnection, ServiceConnection> LINES = Collections.synchronizedMap(new IdentityHashMap<>());
+    private static ServiceConnection line(ServiceConnection to) {
+        return LINES.computeIfAbsent(to, game -> new ServiceConnection() {
+            private ComponentName own(ComponentName place) {
+                String type = place.getPackageName().equals(ours) ? Parts.serviceAt(GameContext.game, place.getClassName()) : null;
+                return type != null ? new ComponentName(about.packageName, type) : place;
+            }
+            @Override public void onServiceConnected(ComponentName place, IBinder binder) { game.onServiceConnected(own(place), binder); }
+            @Override public void onServiceDisconnected(ComponentName place) { game.onServiceDisconnected(own(place)); }
+            @Override public void onBindingDied(ComponentName place) { game.onBindingDied(own(place)); }
+            @Override public void onNullBinding(ComponentName place) { game.onNullBinding(own(place)); }
+        });
+    }
+
     // --- Who asks ----------------------------------------------------------------------
-    // Android's own classes also ask a game's context for these two, to pass them on to
-    // Android, which knows this app only by its real name.
-    private static String asker() {
+    // The game's context is also asked by Android's own classes, which pass the answer on
+    // to Android, and Android knows this app only by its real name.
+    private static final ClassLoader ANDROID = ClassLoader.getSystemClassLoader().getParent();
+    private static final Map<String, Boolean> ANDROIDS = new ConcurrentHashMap<>();
+
+    private static boolean androidAsks() {
         for (StackTraceElement f : new Throwable().getStackTrace()) {
             String type = f.getClassName();
-            if (!type.startsWith("com.flatplay.lab.Game") && !type.startsWith("com.flatplay.lab.Screens")
-                    && !type.equals("android.content.ContextWrapper")) return type;
+            // Those that only pass the question on. A name is made by the game for its own parts, and by Android's Service for the place it is in.
+            if (type.startsWith("com.flatplay.lab.Game") || type.startsWith("com.flatplay.lab.Shell") || type.equals("android.content.ContextWrapper")
+                    || type.equals("android.content.ComponentName")
+                    || type.startsWith("java.") || type.startsWith("jdk.") || type.startsWith("sun.") || type.startsWith("dalvik.") || type.startsWith("libcore."))
+                continue;
+            // The game's native code speaks through the first; the others name the game's own parts and files.
+            if (type.equals("android.app.NativeActivity") || type.equals("android.content.Intent") || type.startsWith("android.preference.")) return false;
+            return ANDROIDS.computeIfAbsent(type, name -> {
+                try {
+                    Class.forName(name, false, ANDROID);
+                    return true;
+                } catch (ClassNotFoundException | LinkageError theGames) {
+                    return false;
+                }
+            });
         }
-        return "";
+        return false;
     }
 
     // --- The game itself -------------------------------------------------------------
-    @Override public String getPackageName() {
-        String asker = asker();
-        return asker.equals("android.app.PendingIntent") || asker.equals("android.app.NotificationManager")
-                ? super.getPackageName() : about.packageName;
-    }
-    @Override public Context getApplicationContext() {
-        return application != null ? application : super.getApplicationContext();
-    }
+    @Override public String getPackageName() { return androidAsks() ? super.getPackageName() : about.packageName; }
     @Override public ApplicationInfo getApplicationInfo() { return about.applicationInfo; }
     @Override public String getPackageCodePath() { return game.apk().getPath(); }
     @Override public String getPackageResourcePath() { return game.apk().getPath(); }
-    @Override public PackageManager getPackageManager() {
-        String asker = asker();  // a permission question comes from android.app.Activity; NativeActivity reads the game's details
-        return asker.startsWith("android.app.") && !asker.equals("android.app.NativeActivity") ? super.getPackageManager() : packages;
-    }
+    @Override public PackageManager getPackageManager() { return androidAsks() ? super.getPackageManager() : packages; }
     @Override public Resources getResources() { return resources; }
     @Override public AssetManager getAssets() { return resources.getAssets(); }
     // The look goes with the resources: words and pictures in a layout are found through it.
@@ -145,13 +247,36 @@ final class GameContext extends ContextWrapper {
 
     // Android 14 wants newer apps to say who may send them messages. It lets an older
     // game off when installed; here it goes by this app's age, so the same is said for it.
-    private static boolean older() { return Build.VERSION.SDK_INT >= 33 && about.applicationInfo.targetSdkVersion < 34; }
     @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) {
-        return r != null && older() ? super.registerReceiver(r, f, RECEIVER_EXPORTED) : super.registerReceiver(r, f);
+        return r != null && Build.VERSION.SDK_INT >= 33 ? super.registerReceiver(r, f, RECEIVER_EXPORTED) : super.registerReceiver(r, f);
     }
     @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String permission, Handler h) {
-        return r != null && older() ? super.registerReceiver(r, f, permission, h, RECEIVER_EXPORTED)
-                : super.registerReceiver(r, f, permission, h);
+        // Libraries keep others out with a permission of the game's own, which Android does not know.
+        String known = isOwn(permission) ? null : permission;
+        return r != null && Build.VERSION.SDK_INT >= 33 ? super.registerReceiver(r, f, known, h, RECEIVER_EXPORTED)
+                : super.registerReceiver(r, f, known, h);
+    }
+    // To the game itself is to this app.
+    private static Intent toItself(Intent message) { return about.packageName.equals(message.getPackage()) ? new Intent(message).setPackage(ours) : message; }
+    @Override public void sendBroadcast(Intent message) { super.sendBroadcast(toItself(message)); }
+    @Override public void sendBroadcast(Intent message, String permission) { super.sendBroadcast(toItself(message), isOwn(permission) ? null : permission); }
+    @Override public void sendOrderedBroadcast(Intent message, String permission) { super.sendOrderedBroadcast(toItself(message), isOwn(permission) ? null : permission); }
+    @Override public void sendOrderedBroadcast(Intent message, String permission, BroadcastReceiver last, Handler h, int code, String data, Bundle extras) {
+        super.sendOrderedBroadcast(toItself(message), isOwn(permission) ? null : permission, last, h, code, data, extras);
+    }
+
+    // --- What it may do ----------------------------------------------------------------
+    private static boolean isOwn(String permission) { return permission != null && permission.startsWith(about.packageName + "."); }
+    /** Android's answer is about this app. It knows nothing of the game's own permissions, and gives files under a newer one than older games ask for. */
+    static int allowed(String permission, int answer) {
+        boolean files = android.Manifest.permission.READ_EXTERNAL_STORAGE.equals(permission) || android.Manifest.permission.WRITE_EXTERNAL_STORAGE.equals(permission);
+        return isOwn(permission) || files && Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? PackageManager.PERMISSION_GRANTED : answer;
+    }
+    @Override public int checkSelfPermission(String permission) { return allowed(permission, super.checkSelfPermission(permission)); }
+    @Override public int checkCallingOrSelfPermission(String permission) { return allowed(permission, super.checkCallingOrSelfPermission(permission)); }
+    @Override public int checkPermission(String permission, int pid, int uid) {
+        int answer = super.checkPermission(permission, pid, uid);
+        return uid == Process.myUid() ? allowed(permission, answer) : answer;
     }
 
     // --- Its folders -----------------------------------------------------------------

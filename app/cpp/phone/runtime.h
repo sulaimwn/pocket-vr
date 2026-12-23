@@ -121,6 +121,7 @@ extern std::shared_ptr<Session> g_session;
 
 // The activity shows the game (JNI).
 void set_visible(bool visible);
+int playing();  // the number of the game's VR session, which begins with 1; 0 while there is none
 // The size of the eye images recommended to the game.
 void set_view_size(std::uint32_t width, std::uint32_t height);
 void set_vibrate(void (*vibrate)(int milliseconds, int strength));  // strength 1 to 255; 0 ms stops
