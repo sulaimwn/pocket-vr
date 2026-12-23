@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Opens games inside the test app on a running emulator and looks at the screen.
 
-  open_test.py flatplay.apk out/ [--demo demo-gles.apk] [--quake quakequest.apk]
+  open_test.py flatplay.apk out/ [--demo demo-gles.apk] [--unity demo-unity.apk] [--quake quakequest.apk]
+  open_test.py flatplay.apk out/ --game any.apk
 
 A demo passes when its coloured squares are where the player should see them,
 its picture is back after leaving, and nothing the app's own code did used a
@@ -145,14 +146,39 @@ def quake(apk):
     if "player entered the game" not in sh("cat /sdcard/QuakeQuest/id1/qconsole.log"): bad.append("quake: no game was started")
 
 
+def game(apk):
+    """Any game: does it reach the screen, does it live on, and what do its first minutes look like?"""
+    stick, a, trigger, menu = "168 559", "1374 612", "1455 331", "941 63"
+    press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
+    sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
+    orders(add=push(apk), open="it")
+    over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
+    ended = lambda: not sh(f"pidof {APP}:game").strip()
+    if not until(r"FlatPhone.*session state 5|" + over, 240) or "session state 5" not in log():
+        picture("1-stuck"); keep("game")
+        return bad.append("it did not start its VR session")
+    time.sleep(15); picture("1-start")
+    for i, (what, do) in enumerate((("waited", lambda: time.sleep(20)), ("pressed-a", lambda: press(a)), ("pressed-a-again", lambda: press(a)),
+                                    ("trigger", lambda: press(trigger)), ("menu-button", lambda: press(menu)), ("a-third", lambda: press(a)),
+                                    ("stick-up", lambda: sh(f"input swipe {stick} 168 480 4000")), ("stick-right", lambda: sh(f"input swipe {stick} 247 559 3000"))), 2):
+        do(); time.sleep(6)
+        picture(f"{i}-{what}")
+        if ended():
+            bad.append(f"it ended after: {what}")
+            break
+    keep("game")
+    if not re.search("Showing the game on the screen", log()): bad.append("no picture reached the screen")
+
+
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
-p.add_argument("--unity", type=Path)
+p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
-demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
+if args.game: game(args.game)
+else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
 if args.unity: unity(args.unity)
 if args.quake: quake(args.quake)

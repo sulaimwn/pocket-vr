@@ -33,11 +33,10 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find de
 "$STRIP" -o "$W/lib/arm64-v8a/libphonegame.so" "$OUT/native/demo-gles/libphonegame.so"
 (cd "$W/dex" && zip -q ../u.apk classes.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-unity.apk"
 
-W=$OUT/app; rm -rf "$W"; mkdir -p "$W"/{stubs,classes,dex,made,assets,lib/arm64-v8a}
+W=$OUT/app; rm -rf "$W"; mkdir -p "$W"/{classes,dex,made,assets,lib/arm64-v8a}
 java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
-javac -nowarn -source 17 -target 17 -cp "$JAR" -d "$W/stubs" $(find stubs -name '*.java') 2>&1 | grep -v "^warning\|^Note\|^[0-9]* warning" || true
-javac -Xlint:-options -source 17 -target 17 -cp "$JAR:$W/stubs" -d "$W/classes" $(find app/java -name '*.java') "$W/made/PassingPackages.java"
-"$BT/d8" --release --min-api 29 --lib "$JAR" --classpath "$W/stubs" --output "$W/dex" $(find "$W/classes" -name '*.class')
+javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find app/java -name '*.java') "$W/made/PassingPackages.java"
+"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; "$STRIP" -o "$W/lib/arm64-v8a/libopenxr_loader.so" "$OUT/native/libopenxr_loader.so"
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # the test build may also do what a store build may not

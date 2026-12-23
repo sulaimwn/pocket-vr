@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 
 import java.io.File;
+import java.io.IOException;
 
 import dalvik.system.PathClassLoader;
 
@@ -32,6 +33,11 @@ public final class GameFactory extends AppComponentFactory {
         if (game == null) return ours;
         Report.step("opening " + game.label + " (" + game.name + ")");
         StringBuilder classes = new StringBuilder(game.apk().getPath()).append(File.pathSeparator).append(app.sourceDir);
+        try {
+            classes.insert(0, ScreenMaker.file(game).getPath() + File.pathSeparator);
+        } catch (IOException e) {
+            Report.failure("no start screen", e);
+        }
         if (app.splitSourceDirs != null)
             for (String split : app.splitSourceDirs) classes.append(File.pathSeparator).append(split);
         String libraries = game.libraries().getPath() + File.pathSeparator + app.nativeLibraryDir;
@@ -44,9 +50,13 @@ public final class GameFactory extends AppComponentFactory {
     public Activity instantiateActivity(ClassLoader loader, String name, Intent intent)
             throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         if (game != null && name.equals("com.flatplay.lab.GameActivity")) {
-            String screen = Screens.forScreen(loader, game.screen);
-            if (screen != null) return super.instantiateActivity(loader, screen, intent);
-            Report.step("no way yet to open a game that starts with " + game.screen);
+            String wrong = Screens.cannotOpen(loader, game.screen);
+            try {
+                if (wrong == null) return super.instantiateActivity(loader, ScreenMaker.name(game.screen), intent);
+            } catch (ClassNotFoundException | LinkageError e) {
+                wrong = e.toString();
+            }
+            Report.step("no way to open this game: " + wrong);
         }
         return super.instantiateActivity(loader, name, intent);
     }
