@@ -86,6 +86,7 @@ def demo(source, package, name):
         keep(name)
         return bad.append(f"{name}: it did not run")
     squares(name)
+    adb("logcat", "-c")  # a game may have been away for a moment while it started
     sh("input keyevent KEYCODE_HOME")
     left = time.monotonic()
     if until(r"FlatDemo.*state 6", 60): print(f"{name}: left after {time.monotonic() - left:.0f}s")
@@ -115,9 +116,15 @@ def tap(what):
 
 
 def tap_text(what):
-    sh("uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
-    found = re.search(r'text="' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
-    if not found: return False
+    end = time.monotonic() + 30
+    while True:
+        sh("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
+        found = re.search(r'text="' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
+        if found: break
+        if time.monotonic() > end:
+            picture("no-" + what.replace(" ", "-").lower())
+            return False
+        time.sleep(1)
     x0, y0, x1, y1 = map(int, found.groups())
     sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}")
     return True
