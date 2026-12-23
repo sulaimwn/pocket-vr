@@ -42,7 +42,7 @@ def picture(name):
 
 def orders(**extras):
     adb("logcat", "-c")
-    sh(f"am start -n {APP}/.MainActivity " + " ".join(f"--es {k} '{v}'" for k, v in extras.items()))
+    sh(f"am start -n {APP}/.Orders " + " ".join(f"--es {k} '{v}'" for k, v in extras.items()))
 
 
 def push(file):

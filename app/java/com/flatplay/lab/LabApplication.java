@@ -44,10 +44,9 @@ public final class LabApplication extends Application {
         super.onCreate();
         if (game == null) return;
         standIn();
-        String own = GameContext.about().applicationInfo.className;
-        if (own != null) Report.step("not started: the game's own application " + own);
-        if (game.prepared) startProviders("org.venture_emu.game.");
-        else PhoneScreen.start(seen);
+        if (game.starter != null) Report.step("not started: the game's own application " + game.starter);
+        startProviders(game.prepared ? "org.venture_emu.game." : null);
+        if (!game.prepared) PhoneScreen.start(seen);
         Report.step("the phone's screen and controls are ready");
     }
 
@@ -69,7 +68,7 @@ public final class LabApplication extends Application {
         ProviderInfo[] all = GameContext.about().providers;
         if (all == null) return;
         for (ProviderInfo info : all) {
-            if (!info.name.startsWith(prefix)) {
+            if (prefix == null || !info.name.startsWith(prefix)) {
                 Report.step("left out: provider " + info.name);
                 continue;
             }

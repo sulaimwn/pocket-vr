@@ -18,6 +18,7 @@ final class Game {
     final String name;           // the game's package
     final String label;
     final String screen;         // the activity it starts with
+    final String starter;        // its own application class, which is not run yet; null for none
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
 
     private Game(File home, Properties about) {
@@ -25,6 +26,7 @@ final class Game {
         name = about.getProperty("package");
         label = about.getProperty("label", name);
         screen = about.getProperty("screen");
+        starter = about.getProperty("starter");
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
     }
 
@@ -40,11 +42,12 @@ final class Game {
         return about.getProperty("package") == null || !new File(home, "game.apk").isFile() ? null : new Game(home, about);
     }
 
-    static void write(File home, String name, String label, String screen, boolean prepared) throws IOException {
+    static void write(File home, String name, String label, String screen, String starter, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
         about.setProperty("screen", screen);
+        if (starter != null) about.setProperty("starter", starter);
         about.setProperty("prepared", Boolean.toString(prepared));
         store(new File(home, "about"), about);
     }

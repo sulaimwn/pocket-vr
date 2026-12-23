@@ -98,21 +98,13 @@ public final class MainActivity extends Activity {
 
     private final Runnable redraw = () -> { if (!busy) show(news); };
 
-    // For the tests, in the test build only: --es add <file, or demo> and --es open <package>.
+    // For the tests: --es add <file, or demo> and --es open <package>. They come by another
+    // name of this screen, which only the test build has and only a computer over adb may use.
     private void orders(Intent intent) {
-        if (!lab()) return;
+        if (intent.getComponent() == null || !intent.getComponent().getClassName().equals("com.flatplay.lab.Orders")) return;
         String file = intent.getStringExtra("add"), open = intent.getStringExtra("open");
         if (file != null) add(() -> file.equals("demo") ? getAssets().open("demo.apk") : new FileInputStream(file), 0, open != null);
         else if (open != null && !open.contains("/") && !open.startsWith(".")) open(Game.read(new File(Game.all(getDataDir()), open)), false);
-    }
-
-    private boolean lab() {
-        try {
-            Bundle about = getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData;
-            return about != null && about.getBoolean("lab");
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
     }
 
     // --- The screen --------------------------------------------------------------------
@@ -136,6 +128,7 @@ public final class MainActivity extends Activity {
             if (game == null) continue;
             text(game.label, 20, true);
             text(game.name + (game.prepared ? " (copy from the older app)" : ""), 13, false);
+            if (game.starter != null) text("It has start-up code of its own that FlatPlay does not run yet, so it may not open.", 13, false);
             boolean on = playing != null && selected != null && selected.name.equals(game.name);
             if (on) button("Continue", v -> playing.moveToFront());
             button(on ? "Start again" : "Play", v -> open(game, true));
@@ -299,13 +292,18 @@ public final class MainActivity extends Activity {
 
     /** Ends the game's process and waits until it is gone. Not on the main thread. */
     private void stopGame() {
+        int noted = Running.now(getDataDir()), listed = listed();
+        if (noted == 0 && listed == 0) return;
+        if (noted != 0) Process.killProcess(noted);
+        if (listed != 0 && listed != noted) Process.killProcess(listed);
+        // Its name goes first, its last ties to Android go last: wait for both to be gone.
+        for (int i = 0; i < 100 && (listed() != 0 || noted != 0 && new File("/proc/" + noted).exists()); i++) SystemClock.sleep(50);
+    }
+
+    private int listed() {
         List<ActivityManager.RunningAppProcessInfo> running = getSystemService(ActivityManager.class).getRunningAppProcesses();
-        if (running != null) for (ActivityManager.RunningAppProcessInfo p : running)
-            if (p.processName.endsWith(Game.PROCESS)) Process.killProcess(p.pid);
-        int pid = Running.now(getDataDir());
-        if (pid != 0) Process.killProcess(pid);
-        for (int i = 0; i < 100 && Running.now(getDataDir()) != 0; i++) SystemClock.sleep(50);
-        if (pid != 0) SystemClock.sleep(200);  // Android hears of it a moment later
+        if (running != null) for (ActivityManager.RunningAppProcessInfo p : running) if (p.processName.endsWith(Game.PROCESS)) return p.pid;
+        return 0;
     }
 
     // --- The report --------------------------------------------------------------------

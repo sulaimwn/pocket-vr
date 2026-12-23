@@ -16,6 +16,14 @@ with public Android calls only?
 Rules: no hooks, no hidden Android calls, no faked answers about ownership or other
 apps, no Meta libraries, no game downloads.
 
-One exception to "no hooks" is left to settle before a release: `app/cpp/phone/game_gles.cpp`
+What the game is told, and only the game's own process: that it runs on a headset, as
+any emulator tells its games (`LabApplication.standIn` sets the device maker, which
+Unity's Oculus plugin asks for before it starts; the runtime's name says it is for
+Meta Quest and Oculus games). Android, stores and servers are told nothing of the kind,
+and a game that asks Meta whether it was bought gets no answer from us.
+Writing that field stops working for apps that target Android 17 (API 37).
+
+One exception to "no hooks", in the test build only (`FLAT_LAB`): `app/cpp/phone/game_gles.cpp`
 answers two graphics set-up calls of games made from Meta's native samples (QuakeQuest)
 in place of the driver, on phones whose driver lacks what those games look for.
+Also in the test build only: all-files access, and orders from the tests (`MainActivity.orders`).

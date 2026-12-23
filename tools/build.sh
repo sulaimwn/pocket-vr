@@ -41,9 +41,10 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR:$W/stubs" -d "$W/classes" 
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; "$STRIP" -o "$W/lib/arm64-v8a/libopenxr_loader.so" "$OUT/native/libopenxr_loader.so"
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # the test build may also do what a store build may not
-  sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".MainActivity"#<meta-data android:name="lab" android:value="true" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
+  sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
 BUILD=${GITHUB_RUN_NUMBER:-1}
 "$BT/aapt2" link -I "$JAR" --manifest "$MANIFEST" --replace-version --version-code "$BUILD" --version-name "0.1.$BUILD" -A "$W/assets" -o "$W/u.apk"
 (cd "$W/dex" && zip -q ../u.apk classes*.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/flatplay.apk"
-"$BT/apksigner" verify --print-certs "$OUT/flatplay.apk" | grep SHA-256
+CERT=$("$BT/apksigner" verify --print-certs "$OUT/flatplay.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1); echo "signed with $CERT"
+[ -z "${CI:-}" ] || [ "$CERT" = "$(tr -d '[:space:]' < tools/key.sha256)" ] || { echo "error: not the usual signing key"; exit 1; }
 ls -la "$OUT"/*.apk

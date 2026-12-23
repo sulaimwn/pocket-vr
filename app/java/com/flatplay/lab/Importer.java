@@ -161,7 +161,10 @@ final class Importer {
                 file.setReadOnly();
             }
             CharSequence label = packages.getApplicationLabel(app);
-            Game.write(folder, info.packageName, label.length() == 0 ? info.packageName : label.toString(), manifest.screen, prepared);
+            // Two that do nothing a game would miss.
+            String starter = prepared || app.className == null || app.className.equals("android.app.Application")
+                    || app.className.endsWith(".multidex.MultiDexApplication") ? null : app.className;
+            Game.write(folder, info.packageName, label.length() == 0 ? info.packageName : label.toString(), manifest.screen, starter, prepared);
         }
         return info.packageName;
     }
