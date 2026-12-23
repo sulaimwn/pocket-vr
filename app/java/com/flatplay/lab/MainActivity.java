@@ -6,7 +6,6 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.content.ClipData;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -121,7 +120,8 @@ public final class MainActivity extends Activity {
         message = text(news, 16, false);
         if (busy) return;
         Game selected = Game.selected(getDataDir());
-        ActivityManager.AppTask playing = playing();
+        int playing = Running.now(getDataDir());
+        Log.i("FlatPlay", "running: " + playing + ", last " + Running.last(getDataDir()));
         File[] homes = Game.all(getDataDir()).listFiles();
         if (homes != null) for (File home : homes) {
             Game game = home.getName().startsWith(".") ? null : Game.read(home);
@@ -129,8 +129,8 @@ public final class MainActivity extends Activity {
             text(game.label, 20, true);
             text(game.name + (game.prepared ? " (copy from the older app)" : ""), 13, false);
             if (game.starter != null) text("It has start-up code of its own that FlatPlay does not run yet, so it may not open.", 13, false);
-            boolean on = playing != null && selected != null && selected.name.equals(game.name);
-            if (on) button("Continue", v -> playing.moveToFront());
+            boolean on = playing != 0 && selected != null && selected.name.equals(game.name);
+            if (on) button("Continue", v -> startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
             button(on ? "Start again" : "Play", v -> open(game, true));
             button("Remove", v -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
                     .setMessage("Its copy in FlatPlay and everything it saved here are deleted. Your own file stays.")
@@ -276,24 +276,9 @@ public final class MainActivity extends Activity {
                 && Arrays.asList(about.requestedPermissions).contains(Manifest.permission.RECORD_AUDIO);
     }
 
-    private ActivityManager.AppTask playing() {
-        if (Running.now(getDataDir()) == 0) return null;
-        for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) {
-            ComponentName screen;
-            try {
-                screen = task.getTaskInfo().baseIntent.getComponent();
-            } catch (IllegalArgumentException gone) {
-                continue;
-            }
-            // By its name in the manifest: a leaving game takes its task away with it.
-            if (screen != null && screen.getClassName().equals("com.flatplay.lab.GameActivity")) return task;
-        }
-        return null;
-    }
-
     /** Ends the game's process and waits until it is gone. Not on the main thread. */
     private void stopGame() {
-        int noted = Running.now(getDataDir()), listed = listed();
+        int noted = Running.process(getDataDir()), listed = listed();
         if (noted == 0 && listed == 0) return;
         if (noted != 0) Process.killProcess(noted);
         if (listed != 0 && listed != noted) Process.killProcess(listed);

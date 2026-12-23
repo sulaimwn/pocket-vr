@@ -63,7 +63,7 @@ final class FullReport {
     @android.annotation.TargetApi(30)
     static ApplicationExitInfo end(Context context) {
         int pid = Running.last(context.getDataDir());
-        if (pid == 0 || Running.now(context.getDataDir()) != 0) return null;
+        if (pid == 0 || Running.process(context.getDataDir()) != 0) return null;
         for (ApplicationExitInfo end : context.getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(null, pid, 1))
             if (end.getProcessName().endsWith(Game.PROCESS)) return end;
         return null;

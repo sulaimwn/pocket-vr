@@ -248,7 +248,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
     private int alive;
     private boolean quitting;
-    private static void end() {
+    private void end() {
+        Running.end(GameContext.current().getBaseContext().getDataDir());  // this app's folder, not the game's
         // Not from this thread, which the game can hold up.
         new Thread(() -> {
             android.os.SystemClock.sleep(1500);

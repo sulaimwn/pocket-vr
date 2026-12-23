@@ -15,7 +15,19 @@ final class Running {
 
     private static File file(File appData) { return new File(appData, "files/game.pid"); }
 
+    private static File over(File appData) { return new File(appData, "files/game.over"); }
+
+    /** Its screen is gone; the process follows in a moment. */
+    static void end(File appData) {
+        try {
+            over(appData).createNewFile();
+        } catch (IOException ignored) {
+            // Then it counts as running until it is gone.
+        }
+    }
+
     static void begin(File appData) {
+        over(appData).delete();
         try {
             String self = new File("/proc/self").getCanonicalFile().getName();
             Files.write(file(appData).toPath(), self.getBytes(StandardCharsets.UTF_8));
@@ -33,8 +45,11 @@ final class Running {
         }
     }
 
-    /** The game's process now, 0 when it is gone. Numbers are used again, so its name must fit too. */
-    static int now(File appData) {
+    /** The process with a game to go back to, 0 for none. */
+    static int now(File appData) { return over(appData).exists() ? 0 : process(appData); }
+
+    /** The game's process, also while it is ending, 0 when it is gone. Numbers are used again, so its name must fit too. */
+    static int process(File appData) {
         int pid = last(appData);
         if (pid == 0) return 0;
         try {
