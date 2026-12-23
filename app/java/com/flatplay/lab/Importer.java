@@ -36,13 +36,16 @@ final class Importer {
 
     private Importer() {}
 
-    static Game add(Context context, InputStream source) throws IOException, Refused {
+    interface Progress { void at(long bytes); }
+
+    /** `replacing` is run before a game that is there already gives way to this copy. */
+    static Game add(Context context, InputStream source, Progress progress, Runnable replacing) throws IOException, Refused {
         File games = Game.all(context.getDataDir());
         games.mkdirs();
         BUSY.lock();
         try {
             finish(games);
-            return add(context, games, source);
+            return add(context, games, source, progress, replacing);
         } finally {
             BUSY.unlock();
         }
@@ -78,7 +81,8 @@ final class Importer {
         }
     }
 
-    private static Game add(Context context, File games, InputStream source) throws IOException, Refused {
+    private static Game add(Context context, File games, InputStream source, Progress progress, Runnable replacing)
+            throws IOException, Refused {
         // A new name each time: Android remembers a file's contents by where it is,
         // and would answer with the last game added.
         File incoming = new File(games, INCOMING + System.nanoTime());
@@ -86,7 +90,7 @@ final class Importer {
         try {
             File apk = new File(incoming, "game.apk");
             try (OutputStream out = new FileOutputStream(apk)) {
-                copy(source, out);
+                copy(source, out, progress);
             }
             String name = look(context, incoming, apk);
             apk.setReadOnly();
@@ -94,6 +98,7 @@ final class Importer {
             // A newer copy of a game keeps what it saved. Until the new copy is in
             // place the saves stay where they are.
             File before = new File(games, REPLACED + name);
+            if (home.exists()) replacing.run();
             if (home.exists() && !home.renameTo(before)) throw new IOException("the game's older copy is in use");
             if (!incoming.renameTo(home)) {
                 before.renameTo(home);
@@ -151,7 +156,7 @@ final class Importer {
                 if (!prepared && library.equals("libopenxr_loader.so")) continue;
                 File file = new File(libraries, library);
                 try (InputStream in = zip.getInputStream(zip.getEntry(LIBRARIES + library)); OutputStream out = new FileOutputStream(file)) {
-                    copy(in, out);
+                    copy(in, out, null);
                 }
                 file.setReadOnly();
             }
@@ -231,9 +236,14 @@ final class Importer {
         }
     }
 
-    static void copy(InputStream in, OutputStream out) throws IOException {
+    static void copy(InputStream in, OutputStream out, Progress progress) throws IOException {
         byte[] block = new byte[1 << 20];
-        for (int n = in.read(block); n >= 0; n = in.read(block)) out.write(block, 0, n);
+        long done = 0;
+        for (int n = in.read(block); n >= 0; n = in.read(block)) {
+            out.write(block, 0, n);
+            done += n;
+            if (progress != null) progress.at(done);
+        }
     }
 
     static void delete(File file) {

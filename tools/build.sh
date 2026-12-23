@@ -8,10 +8,12 @@ NDK=${ANDROID_NDK:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}
 XR_TAG=release-1.1.65; XR=$OUT/openxr
 [ -f "$XR/include/openxr/openxr.h" ] || { mkdir -p "$XR"; curl -fsSL "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/refs/tags/$XR_TAG" | tar xz --strip-components=1 -C "$XR"; }
 cmake -S app/cpp -B "$OUT/native" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DOPENXR_INCLUDE="$XR/include" > "$OUT/cmake.log" || { tail -30 "$OUT/cmake.log"; exit 1; }
+  -DFLAT_LAB=$([ "${LAB:-1}" = 1 ] && echo ON || echo OFF) -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DOPENXR_INCLUDE="$XR/include" > "$OUT/cmake.log" || { tail -30 "$OUT/cmake.log"; exit 1; }
 cmake --build "$OUT/native"
 STRIP=$(ls "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
 KEY=${FLATPLAY_KEY:-$HOME/.flatplay/dev.keystore}
+# Another key would make phones refuse the update, and removing the app first loses the games.
+[ -f "$KEY" ] || [ -z "${CI:-}" ] || { echo "no signing key"; exit 1; }
 [ -f "$KEY" ] || { mkdir -p "$(dirname "$KEY")"; keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias dev -keyalg RSA -validity 10000 -dname "CN=FlatPlay test" 2>/dev/null; }
 finish() { # unsigned.apk out.apk
   "$BT/zipalign" -f -P 16 4 "$1" "$1.aligned"; "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android --ks-key-alias dev --out "$2" "$1.aligned"; rm -f "$1" "$1.aligned" "$2.idsig"; }
@@ -22,6 +24,15 @@ for kind in gles vulkan; do
   "$BT/aapt2" link -I "$JAR" --manifest "$W/AndroidManifest.xml" -o "$W/u.apk"; (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-$kind.apk"
 done
 
+# The one that starts as Unity's games do. Its library is only there so that it has one.
+W=$OUT/demo-unity; rm -rf "$W"; mkdir -p "$W"/{classes,dex,lib/arm64-v8a}
+javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find demo/unity/java -name '*.java')
+"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
+"$BT/aapt2" compile --dir demo/unity/res -o "$W/res.zip"
+"$BT/aapt2" link -I "$JAR" --manifest demo/unity/AndroidManifest.xml -o "$W/u.apk" "$W/res.zip"
+"$STRIP" -o "$W/lib/arm64-v8a/libphonegame.so" "$OUT/native/demo-gles/libphonegame.so"
+(cd "$W/dex" && zip -q ../u.apk classes.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-unity.apk"
+
 W=$OUT/app; rm -rf "$W"; mkdir -p "$W"/{stubs,classes,dex,made,assets,lib/arm64-v8a}
 java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
 javac -nowarn -source 17 -target 17 -cp "$JAR" -d "$W/stubs" $(find stubs -name '*.java') 2>&1 | grep -v "^warning\|^Note\|^[0-9]* warning" || true
@@ -30,7 +41,9 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR:$W/stubs" -d "$W/classes" 
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; "$STRIP" -o "$W/lib/arm64-v8a/libopenxr_loader.so" "$OUT/native/libopenxr_loader.so"
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # the test build may also do what a store build may not
-  sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
-"$BT/aapt2" link -I "$JAR" --manifest "$MANIFEST" -A "$W/assets" -o "$W/u.apk"
+  sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".MainActivity"#<meta-data android:name="lab" android:value="true" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
+BUILD=${GITHUB_RUN_NUMBER:-1}
+"$BT/aapt2" link -I "$JAR" --manifest "$MANIFEST" --replace-version --version-code "$BUILD" --version-name "0.1.$BUILD" -A "$W/assets" -o "$W/u.apk"
 (cd "$W/dex" && zip -q ../u.apk classes*.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/flatplay.apk"
+"$BT/apksigner" verify --print-certs "$OUT/flatplay.apk" | grep SHA-256
 ls -la "$OUT"/*.apk

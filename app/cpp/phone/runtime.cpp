@@ -787,6 +787,17 @@ API release_image(XrSwapchain handle, const XrSwapchainImageReleaseInfo*) {
   return XR_SUCCESS;
 }
 
+// How a picture is to be smoothed. The phone's screen smooths them all; Meta's plugin
+// calls these for every panel, whether or not it found them.
+API update_swapchain(XrSwapchain handle, const XrSwapchainStateBaseHeaderFB* state) {
+  CHECK_SWAPCHAIN(handle);
+  return state ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE;
+}
+API swapchain_state(XrSwapchain handle, XrSwapchainStateBaseHeaderFB* state) {
+  CHECK_SWAPCHAIN(handle);
+  return state ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE;
+}
+
 // --- Extensions --------------------------------------------------------------------
 API time_from_timespec(XrInstance handle, const timespec* in, XrTime* out) {
   Lock lock(g_lock);
@@ -903,6 +914,8 @@ const Function kFunctions[]{
     {"xrAcquireSwapchainImage", plain(acquire_image)},
     {"xrWaitSwapchainImage", plain(wait_image)},
     {"xrReleaseSwapchainImage", plain(release_image)},
+    {"xrUpdateSwapchainFB", plain(update_swapchain)},
+    {"xrGetSwapchainStateFB", plain(swapchain_state)},
     {"xrConvertTimespecTimeToTimeKHR", plain(time_from_timespec)},
     {"xrConvertTimeToTimespecTimeKHR", plain(timespec_from_time)},
     {"xrEnumerateDisplayRefreshRatesFB", plain(refresh_rates)},

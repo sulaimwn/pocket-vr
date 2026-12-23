@@ -19,7 +19,9 @@ jobs:
           ls "$ANDROID_HOME/ndk"
       - name: Test key
         env: { KEY: "${{ secrets.FLATPLAY_KEY_BASE64 }}" }
-        run: if [ -n "$KEY" ]; then mkdir -p ~/.flatplay && echo "$KEY" | base64 -d > ~/.flatplay/dev.keystore; fi
+        run: |
+          [ -n "$KEY" ] || { echo "::error::FLATPLAY_KEY_BASE64 is not set"; exit 1; }
+          mkdir -p ~/.flatplay && echo "$KEY" | base64 -d > ~/.flatplay/dev.keystore
       - run: bash tools/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: out/*.apk, retention-days: 30 }
@@ -27,6 +29,9 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { android: [34, 36] }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -42,14 +47,14 @@ jobs:
           echo "b971cd3d34dcaceae549eba71355a047cbea8105beaf84886bff6b5156aae1fc  quake.apk" | sha256sum -c
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.android }}
           arch: x86_64
           target: google_apis
           disable-animations: true
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --quake quake.apk
+          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --unity apks/demo-unity.apk --quake quake.apk
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: seen, path: seen, retention-days: 14 }
+        with: { name: "seen-${{ matrix.android }}", path: seen, retention-days: 14 }

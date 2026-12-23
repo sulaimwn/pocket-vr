@@ -2,8 +2,11 @@ package com.flatplay.lab;
 
 import android.annotation.TargetApi;
 import android.app.Application;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
@@ -14,7 +17,9 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.database.DatabaseErrorHandler;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.view.Display;
 import android.view.LayoutInflater;
 
@@ -54,6 +59,12 @@ final class GameContext extends ContextWrapper {
         app.processName = info.packageName;
         app.enabled = true;
         if (info.activities != null) for (ActivityInfo a : info.activities) a.applicationInfo = app;
+        // Unity's own switch: without the microphone it says there is none, instead
+        // of stopping the game to ask again each time one is looked for.
+        if (base.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            if (app.metaData == null) app.metaData = new Bundle();
+            app.metaData.putBoolean("unityplayer.SkipPermissionsDialog", true);
+        }
         resources = real.getResourcesForApplication(app);
         game = opened;
         about = info;
@@ -85,15 +96,34 @@ final class GameContext extends ContextWrapper {
         return null;
     }
 
+    // --- Who asks ----------------------------------------------------------------------
+    // Android's own classes also ask a game's context for these two, to pass them on to
+    // Android, which knows this app only by its real name.
+    private static String asker() {
+        for (StackTraceElement f : new Throwable().getStackTrace()) {
+            String type = f.getClassName();
+            if (!type.startsWith("com.flatplay.lab.Game") && !type.startsWith("com.flatplay.lab.Screens")
+                    && !type.equals("android.content.ContextWrapper")) return type;
+        }
+        return "";
+    }
+
     // --- The game itself -------------------------------------------------------------
-    @Override public String getPackageName() { return about.packageName; }
+    @Override public String getPackageName() {
+        String asker = asker();
+        return asker.equals("android.app.PendingIntent") || asker.equals("android.app.NotificationManager")
+                ? super.getPackageName() : about.packageName;
+    }
     @Override public Context getApplicationContext() {
         return application != null ? application : super.getApplicationContext();
     }
     @Override public ApplicationInfo getApplicationInfo() { return about.applicationInfo; }
     @Override public String getPackageCodePath() { return game.apk().getPath(); }
     @Override public String getPackageResourcePath() { return game.apk().getPath(); }
-    @Override public PackageManager getPackageManager() { return packages; }
+    @Override public PackageManager getPackageManager() {
+        String asker = asker();  // a permission question comes from android.app.Activity; NativeActivity reads the game's details
+        return asker.startsWith("android.app.") && !asker.equals("android.app.NativeActivity") ? super.getPackageManager() : packages;
+    }
     @Override public Resources getResources() { return resources; }
     @Override public AssetManager getAssets() { return resources.getAssets(); }
     @Override public ClassLoader getClassLoader() { return GameContext.class.getClassLoader(); }
@@ -101,6 +131,17 @@ final class GameContext extends ContextWrapper {
     @Override public Object getSystemService(String name) {
         Object service = super.getSystemService(name);
         return LAYOUT_INFLATER_SERVICE.equals(name) ? ((LayoutInflater) service).cloneInContext(this) : service;
+    }
+
+    // Android 14 wants newer apps to say who may send them messages. It lets an older
+    // game off when installed; here it goes by this app's age, so the same is said for it.
+    private static boolean older() { return Build.VERSION.SDK_INT >= 33 && about.applicationInfo.targetSdkVersion < 34; }
+    @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) {
+        return r != null && older() ? super.registerReceiver(r, f, RECEIVER_EXPORTED) : super.registerReceiver(r, f);
+    }
+    @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String permission, Handler h) {
+        return r != null && older() ? super.registerReceiver(r, f, permission, h, RECEIVER_EXPORTED)
+                : super.registerReceiver(r, f, permission, h);
     }
 
     // --- Its folders -----------------------------------------------------------------

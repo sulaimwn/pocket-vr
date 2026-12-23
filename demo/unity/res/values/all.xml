@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FlatPlay demo unity</string>
+    <string name="word">from the game</string>
+    <color name="mark">#ff20c060</color>
+    <style name="Look" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/mark</item>
+    </style>
+</resources>

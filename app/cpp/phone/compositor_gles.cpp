@@ -367,6 +367,10 @@ std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLES
   }
   const EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
   context->context = eglCreateContext(binding.display, context->config, binding.context, version);
+  if (context->context == EGL_NO_CONTEXT) {  // a game that turned error checks off shares only with one that did too
+    const EGLint silent[]{EGL_CONTEXT_CLIENT_VERSION, 3, 0x31B3 /* EGL_CONTEXT_OPENGL_NO_ERROR_KHR */, EGL_TRUE, EGL_NONE};
+    context->context = eglCreateContext(binding.display, context->config, binding.context, silent);
+  }
   if (context->context == EGL_NO_CONTEXT) {
     PHONE_WARN("could not share the game's OpenGL ES context: 0x%x", eglGetError());
     return nullptr;

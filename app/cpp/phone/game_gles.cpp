@@ -20,7 +20,7 @@
 #include "phone/runtime.h"
 
 namespace flat::phone {
-#ifdef __LP64__  // 32-bit ARM's import tables have another shape
+#if defined(__LP64__) && FLAT_LAB  // 32-bit ARM's import tables have another shape
 namespace {
 EGLint attribute(EGLDisplay display, EGLConfig config, EGLint name) {
   EGLint value = 0;
@@ -157,7 +157,7 @@ int visit_library(dl_phdr_info* info, std::size_t, void* data) {
 #endif
 
 void adapt_game_gles(const char* folder) {
-#ifdef __LP64__
+#if defined(__LP64__) && FLAT_LAB
   // The linker names libraries by their real path, and /data/user/0 is another name for /data/data.
   std::array<char, PATH_MAX> real{};
   std::string directory = realpath(folder, real.data()) ? real.data() : folder;

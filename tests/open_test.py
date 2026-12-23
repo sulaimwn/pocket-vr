@@ -94,6 +94,33 @@ def demo(source, package, name):
     keep(name)
 
 
+def tap(what):
+    """Presses a button of Android's own by its name in the layout."""
+    end = time.monotonic() + 40
+    while time.monotonic() < end:
+        sh("uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
+        found = re.search(r'resource-id="[^"]*' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
+        if found:
+            x0, y0, x1, y1 = map(int, found.groups())
+            return sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}") or True
+        time.sleep(1)
+    return False
+
+
+def unity(apk):
+    """A game that starts as Unity's do: it checks its surroundings, then asks for the microphone itself."""
+    sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
+    file = push(apk)
+    for answer, button in (("refused", "permission_deny_button"), ("allowed", "permission_allow_foreground_only_button")):
+        orders(add=file, open="com.flatplay.demo.unity")
+        name = f"unity-{answer}"
+        if not until(r"REQUEST_PERMISSIONS|FATAL EXCEPTION.*\n.*Process: com.flatplay", 60): bad.append(f"{name}: it did not ask")
+        if not tap(button): bad.append(f"{name}: Android showed no question")
+        if not until(r"checks held, \d+ failed, microphone " + answer, 20): bad.append(f"{name}: it did not get its answer")
+        time.sleep(1); picture(name)
+        for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
+
+
 def quake(apk):
     d = int(re.search(r"(\d+)\s*$", sh("wm density")).group(1)) / 160
     w, h = 1560, 720
@@ -121,11 +148,13 @@ def quake(apk):
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
+p.add_argument("--unity", type=Path)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put global policy_control immersive.full=*")
 print(adb("install", "-r", str(args.app)).strip())
 demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
+if args.unity: unity(args.unity)
 if args.quake: quake(args.quake)
 orders(); time.sleep(3); picture("main-screen")
 (out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")

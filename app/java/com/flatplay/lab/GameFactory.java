@@ -27,6 +27,7 @@ public final class GameFactory extends AppComponentFactory {
         if (!Application.getProcessName().endsWith(Game.PROCESS)) return ours;
         File data = new File(app.dataDir);
         Report.begin(data);
+        Running.begin(data);
         game = Game.selected(data);
         if (game == null) return ours;
         Report.step("opening " + game.label + " (" + game.name + ")");

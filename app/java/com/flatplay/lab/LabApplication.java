@@ -4,8 +4,10 @@ import android.app.Application;
 import android.content.ContentProvider;
 import android.content.Context;
 import android.content.pm.ProviderInfo;
+import android.os.Build;
 
 import java.io.File;
+import java.lang.reflect.Field;
 
 /**
  * This app, as Android knows it: always under its own name, also in the :game
@@ -41,9 +43,24 @@ public final class LabApplication extends Application {
     public void onCreate() {
         super.onCreate();
         if (game == null) return;
+        standIn();
+        String own = GameContext.about().applicationInfo.className;
+        if (own != null) Report.step("not started: the game's own application " + own);
         if (game.prepared) startProviders("org.venture_emu.game.");
         else PhoneScreen.start(seen);
         Report.step("the phone's screen and controls are ready");
+    }
+
+    // The headset this app stands in for. Unity's Oculus plugin and others ask who made
+    // the device and close the game anywhere else. Only this process sees it.
+    private static void standIn() {
+        try {
+            Field maker = Build.class.getField("MANUFACTURER");
+            maker.setAccessible(true);
+            maker.set(null, "Oculus");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Report.failure("the game will see the phone's maker", e);
+        }
     }
 
     // Android starts the providers of installed apps only. A copy prepared by the
