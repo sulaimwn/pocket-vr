@@ -1,5 +1,8 @@
 package com.flatplay.lab;
 
+import android.system.ErrnoException;
+import android.system.Os;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -8,7 +11,6 @@ import java.nio.file.Files;
 /**
  * The process the game runs in, noted down by itself: Android's own list leaves
  * out a game that hangs, and says nothing about one that is still being ended.
- * Uses only java.* for GameFactory.
  */
 final class Running {
     private Running() {}
@@ -48,14 +50,15 @@ final class Running {
     /** The process with a game to go back to, 0 for none. */
     static int now(File appData) { return over(appData).exists() ? 0 : process(appData); }
 
-    /** The game's process, also while it is ending, 0 when it is gone. Numbers are used again, so its name must fit too. */
+    /** The game's process, also while it is ending, 0 when it is gone.
+     *  /proc does not tell: Android hides an app's processes from one another there. */
     static int process(File appData) {
         int pid = last(appData);
         if (pid == 0) return 0;
         try {
-            String name = new String(Files.readAllBytes(new File("/proc/" + pid + "/cmdline").toPath()), StandardCharsets.UTF_8);
-            return name.replace("\0", "").trim().endsWith(Game.PROCESS) ? pid : 0;
-        } catch (IOException e) {
+            Os.kill(pid, 0);  // sends nothing, only asks; other apps' processes answer no
+            return pid;
+        } catch (ErrnoException gone) {
             return 0;
         }
     }

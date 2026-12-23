@@ -121,7 +121,6 @@ public final class MainActivity extends Activity {
         if (busy) return;
         Game selected = Game.selected(getDataDir());
         int playing = Running.now(getDataDir());
-        Log.i("FlatPlay", "running: " + playing + ", last " + Running.last(getDataDir()));
         File[] homes = Game.all(getDataDir()).listFiles();
         if (homes != null) for (File home : homes) {
             Game game = home.getName().startsWith(".") ? null : Game.read(home);
@@ -283,7 +282,7 @@ public final class MainActivity extends Activity {
         if (noted != 0) Process.killProcess(noted);
         if (listed != 0 && listed != noted) Process.killProcess(listed);
         // Its name goes first, its last ties to Android go last: wait for both to be gone.
-        for (int i = 0; i < 100 && (listed() != 0 || noted != 0 && new File("/proc/" + noted).exists()); i++) SystemClock.sleep(50);
+        for (int i = 0; i < 100 && (listed() != 0 || Running.process(getDataDir()) != 0); i++) SystemClock.sleep(50);
     }
 
     private int listed() {
