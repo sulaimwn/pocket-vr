@@ -70,6 +70,17 @@ class BlindSurface {
   AImageReader* reader_ = nullptr;
 };
 
+// What Android draws on a surface, videos too, as plain colours: for games on Vulkan, whose device
+// was not made to read such pictures itself.
+class SurfacePixels {
+ public:
+  virtual ~SurfacePixels() = default;
+  virtual jobject surface() const = 0;
+  // Writes the picture when there is a new one: four bytes a point, the first row on top.
+  virtual bool read(void* rgba) = 0;
+};
+std::unique_ptr<SurfacePixels> make_surface_pixels(std::uint32_t width, std::uint32_t height);
+
 class Compositor {
  public:
   virtual ~Compositor() = default;
@@ -87,6 +98,7 @@ class Compositor {
 };
 // Each logs why and returns null when the binding cannot be used.
 std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding);
+std::span<const std::int64_t> gles_formats();
 // `left`: how the game leaves its images. OpenXR's leave them to be drawn on, the older system's to be sampled.
 std::unique_ptr<Compositor> make_vulkan_compositor(const XrGraphicsBindingVulkanKHR& binding,
                                                    VkImageLayout left = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);

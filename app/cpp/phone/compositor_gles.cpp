@@ -227,8 +227,9 @@ class GlesImages final : public Images {
     return source_ ? GL_TEXTURE_EXTERNAL_OES : cube_ ? GL_TEXTURE_CUBE_MAP : array_ ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
   }
   Kind kind() const { return source_ ? kSurfaceImage : cube_ ? kCubeImage : array_ ? kArrayImage : kFlatImage; }
-  // Nothing was drawn on it yet.
-  bool empty() const { return source_ && ASurfaceTexture_getTimestamp(source_) == 0; }
+  // Nothing was drawn on it yet: a video's first picture may have no time of its own, but is upside down.
+  bool empty() const { return source_ && time() == 0 && turn_[5] == 1; }
+  std::int64_t time() const { return ASurfaceTexture_getTimestamp(source_); }
   const float* turn() const { return turn_; }
   jobject surface() const { return surface_; }
   GLuint name(std::uint32_t index) const { return names_[index]; }
@@ -347,6 +348,8 @@ class GlesCompositor final : public Compositor {
       if (images.empty() || (!program.name && !link(program, images.kind()))) continue;
       glUseProgram(program.name);
       if (program.turn >= 0) glUniformMatrix4fv(program.turn, 1, GL_FALSE, images.turn());
+      // An emulator's OpenGL ES may take a surface of Android's for a flat texture, and what is bound as one for it.
+      if (images.kind() == kSurfaceImage) glBindTexture(GL_TEXTURE_2D, 0);
       glBindTexture(images.target(), images.name(draw.index));
       glUniform1f(program.layer, float(draw.layer));
       glUniform4fv(program.scale, 1, &draw.scale.r);
@@ -374,7 +377,6 @@ class GlesCompositor final : public Compositor {
     }
   }
 
- private:
   static bool link(Program& out, Kind kind) {
     const std::string head = std::string("#version 300 es\n") + kHeads[kind];
     const auto compile = [](GLenum type, const std::string& text) {
@@ -411,6 +413,8 @@ class GlesCompositor final : public Compositor {
     out.turn = glGetUniformLocation(out.name, "turn");
     return true;
   }
+
+ private:
   void drop_window() {
     if (surface_ != EGL_NO_SURFACE) eglDestroySurface(context_->display, surface_);
     surface_ = EGL_NO_SURFACE;
@@ -423,8 +427,111 @@ class GlesCompositor final : public Compositor {
   std::uint64_t generation_ = 0;
   bool fresh_ = false, warned_ = false, lost_ = false;
 };
+
+class GlesPixels final : public SurfacePixels {
+ public:
+  GlesPixels(std::shared_ptr<Context> context, std::uint32_t width, std::uint32_t height)
+      : context_(std::move(context)), images_(context_, width, height), width_(GLsizei(width)), height_(GLsizei(height)) {}
+  ~GlesPixels() override {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (!scope) return;
+    glDeleteProgram(program_.name);
+    glDeleteBuffers(1, &buffer_);
+    glDeleteVertexArrays(1, &vertices_);
+    glDeleteFramebuffers(1, &framebuffer_);
+    glDeleteTextures(1, &target_);
+  }
+  bool init() {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (!scope || !images_.surface() || !GlesCompositor::link(program_, kSurfaceImage)) return false;
+    // The framebuffer's first row is the lowest: the picture's top goes there.
+    const Vertex corners[]{{-1, -1, 0, 1, 0, 1}, {1, -1, 0, 1, 1, 1}, {-1, 1, 0, 1, 0, 0}, {1, 1, 0, 1, 1, 0}};
+    glGenVertexArrays(1, &vertices_);
+    glGenBuffers(1, &buffer_);
+    glBindVertexArray(vertices_);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, u)));
+    glGenTextures(1, &target_);
+    glBindTexture(GL_TEXTURE_2D, target_);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width_, height_);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &framebuffer_);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target_, 0);
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
+  }
+  jobject surface() const override { return images_.surface(); }
+  bool read(void* rgba) override {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (!scope) return false;
+    images_.wait(0);
+    if (images_.empty()) return false;
+    const auto time = images_.time();
+    if (time != 0 && time == std::exchange(seen_, time)) return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glViewport(0, 0, width_, height_);
+    glUseProgram(program_.name);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, images_.name(0));
+    glUniformMatrix4fv(program_.turn, 1, GL_FALSE, images_.turn());
+    glUniform4f(program_.scale, 1, 1, 1, 1);
+    glUniform4f(program_.bias, 0, 0, 0, 0);
+    glUniform1i(program_.encode, 0);
+    glUniform1i(program_.opaque, 0);
+    glUniform1i(program_.premultiplied, 1);
+    glBindVertexArray(vertices_);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glReadPixels(0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    return glGetError() == GL_NO_ERROR;
+  }
+
+ private:
+  std::shared_ptr<Context> context_;
+  GlesImages images_;
+  GLsizei width_, height_;
+  Program program_;
+  GLuint vertices_ = 0, buffer_ = 0, target_ = 0, framebuffer_ = 0;
+  std::int64_t seen_ = 0;
+};
+
+// An OpenGL ES context of our own, for all such surfaces of a game that has none.
+std::shared_ptr<Context> own_context() {
+  static std::mutex mutex;
+  static std::weak_ptr<Context> made;
+  std::lock_guard lock(mutex);
+  if (auto before = made.lock()) return before;
+  auto context = std::make_shared<Context>();
+  context->display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  const EGLint wanted[]{EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+                        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+  const EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}, size[]{EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+  EGLint count = 0;
+  if (!eglInitialize(context->display, nullptr, nullptr) || !eglChooseConfig(context->display, wanted, &context->config, 1, &count) || !count)
+    return nullptr;
+  context->context = eglCreateContext(context->display, context->config, EGL_NO_CONTEXT, version);
+  if (context->context == EGL_NO_CONTEXT) return nullptr;
+  context->idle = eglCreatePbufferSurface(context->display, context->config, size);
+  made = context;
+  return context;
+}
 }  // namespace
 
+std::unique_ptr<SurfacePixels> make_surface_pixels(std::uint32_t width, std::uint32_t height) {
+  auto context = own_context();
+  if (!context) return nullptr;
+  auto out = std::make_unique<GlesPixels>(std::move(context), width, height);
+  if (!out->init()) return nullptr;
+  return out;
+}
+
+std::span<const std::int64_t> gles_formats() { return kFormats; }
 std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding) {
   auto context = std::make_shared<Context>();
   context->display = binding.display;

@@ -1,5 +1,6 @@
 _ZNKSt10bad_typeid4whatEv
 _ZNKSt13bad_exception4whatEv
+_ZNKSt16bad_array_length4whatEv
 _ZNKSt20bad_array_new_length4whatEv
 _ZNKSt8bad_cast4whatEv
 _ZNKSt9bad_alloc4whatEv
@@ -12,7 +13,11 @@ _ZNSt10bad_typeidD2Ev
 _ZNSt13bad_exceptionD0Ev
 _ZNSt13bad_exceptionD1Ev
 _ZNSt13bad_exceptionD2Ev
+_ZNSt16bad_array_lengthC1Ev
+_ZNSt16bad_array_lengthC2Ev
+_ZNSt16bad_array_lengthD0Ev
 _ZNSt16bad_array_lengthD1Ev
+_ZNSt16bad_array_lengthD2Ev
 _ZNSt20bad_array_new_lengthC1Ev
 _ZNSt20bad_array_new_lengthC2Ev
 _ZNSt20bad_array_new_lengthD0Ev
@@ -198,6 +203,7 @@ _ZTSPx
 _ZTSPy
 _ZTSSt10bad_typeid
 _ZTSSt13bad_exception
+_ZTSSt16bad_array_length
 _ZTSSt20bad_array_new_length
 _ZTSSt8bad_cast
 _ZTSSt9bad_alloc

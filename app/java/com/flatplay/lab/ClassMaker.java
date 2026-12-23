@@ -62,7 +62,14 @@ final class ClassMaker {
                 0x406f, c.parents("startActivityForResult", "V", INTENT, "I", BUNDLE), 0x3210, 0x000e);
     }
 
-    void service(String type, Collection<String> locked) { begin(type).passes("attachBaseContext", CONTEXT, "wrap", locked); }
+    void service(String type, Collection<String> locked) {
+        Made c = begin(type);
+        c.passes("attachBaseContext", CONTEXT, "wrap", locked);
+        // Whatever the game answers: its own process may not come back for a service alone, without its screen
+        // (super.onStartCommand(i, a, b); return START_NOT_STICKY;).
+        c.says("onStartCommand", "I", new String[] {INTENT, "I", "I"}, locked,
+                0x406f, c.parents("onStartCommand", "I", INTENT, "I", "I"), 0x3210, 0x2012, 0x000f);
+    }
 
     void application(String type, Collection<String> locked) {
         Made c = begin(type);

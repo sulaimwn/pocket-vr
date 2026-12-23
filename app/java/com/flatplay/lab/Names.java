@@ -39,8 +39,7 @@ final class Names {
         // These stop a game that runs without a part of the headset's own system.
         if (libraries.contains("libgodot_ovrmobile.so") && !libraries.contains("libOVRMrcLib.so")) names.put("libOVRMrcLib.so", ABSENT);
         if (libraries.contains("libovravatarloader.so")) names.put("libovravatarloader.so", ABSENT);
-        for (String user : new String[] {"libInteractionSdk.so", "libovravatar2.so", "libovrbody.so"})
-            if (libraries.contains(user)) names.put("libossdk.oculus.so", ABSENT);
+        if (libraries.contains("libInteractionSdk.so")) names.put("libossdk.oculus.so", ABSENT);  // others go without
         return names;
     }
 

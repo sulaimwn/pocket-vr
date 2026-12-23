@@ -34,8 +34,6 @@ import android.widget.TextView;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
-import java.util.HashSet;
-import java.util.Set;
 
 /**
  * Shows the opened game. Its own Android screens (a set-up, a question) are seen
@@ -100,7 +98,6 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         front = a;
         PhoneRuntime.visible(true);
         wrapInput(a);
-        takeBack(a);
         gyroTime = 0;
         if (firstAt != 0) {  // the time away does not count
             firstAt = System.nanoTime();
@@ -299,7 +296,6 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (a == activity) detach();
         if (a == wordsOver) dropWords();
         if (a == player) player = null;
-        backs.remove(a);
         // A game that leaves for good often keeps its threads. The next one needs a process of its own.
         if (--alive > 0 || !a.isFinishing()) return;
         end(false);
@@ -399,20 +395,6 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                         throw e.getCause();
                     }
                 }));
-    }
-
-    // Android 16 no longer sends Back as a key to apps made for it, but the game is older.
-    private final Set<Activity> backs = new HashSet<>();
-    private void takeBack(Activity a) {
-        if (Build.VERSION.SDK_INT < 33 || !backs.add(a)) return;
-        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, () -> {
-            if (a != activity) {
-                // As a key, which some games read themselves, and else as Android's own way back.
-                a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
-                if (!a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))) a.onBackPressed();
-            } else if (menu == null) openMenu();
-            else closeMenu();
-        });
     }
 
     private static int padButton(int key) {

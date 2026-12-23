@@ -21,7 +21,11 @@ namespace flat::vrapi {
 struct Chain {
   std::shared_ptr<phone::Images> images;
   std::vector<std::uint64_t> names;  // of the game's API
-  std::map<int, std::shared_ptr<phone::Images>> given;  // the game's own textures, in place of ours
+  struct Given {
+    std::shared_ptr<phone::Images> images;
+    unsigned texture = 0;
+  };
+  std::map<int, Given> given;  // the game's own textures, in place of ours
   jobject surface = nullptr;         // Android's, which a video or a page is drawn on
   std::unique_ptr<phone::BlindSurface> blind;
   Sampler sampler{1, 1, 1, 1, {}, 1};
@@ -246,6 +250,7 @@ class Layers {
       if (layer) add(*layer);
   }
   std::vector<Draw> draws;
+  bool black = false;  // the system's own is behind everything
 
  private:
   static XrPosef normal(const XrPosef& pose) { return {normalized(pose.orientation), pose.position}; }
@@ -260,7 +265,7 @@ class Layers {
       draw_.bias.a = 1;
     }
     if (chain == reinterpret_cast<Chain*>(1)) {  // the system's own black
-      if (!draw_.blend && draws.empty()) return false;
+      if (!draw_.blend && draws.empty()) return black = true, false;
       auto& s = vr();
       if (!s.black) s.black = make_chain(s.vulkan ? VK_FORMAT_R8G8B8A8_UNORM : GL_RGBA8, 1, 1, 1, 1, 1, 1);
       chain = s.black, index = 0;
@@ -273,7 +278,7 @@ class Layers {
     }
     draw_.images = chain->images;
     draw_.index = std::uint32_t(index);
-    if (const auto own = chain->given.find(index); own != chain->given.end()) draw_.images = own->second, draw_.index = 0;
+    if (const auto own = chain->given.find(index); own != chain->given.end()) draw_.images = own->second.images, draw_.index = 0;
     return true;
   }
   void finish() {
@@ -415,10 +420,13 @@ std::int32_t submit(Mobile* mobile, Name index, std::span<const Layer* const> la
   auto& s = vr();
   std::vector<Draw> draws;
   std::shared_ptr<Compositor> compositor;
+  bool black = false;
   {
     Lock lock(g_lock);
     if (!valid(mobile)) return kInvalid;
-    draws = std::move(Layers(layers).draws);
+    Layers all(layers);
+    draws = std::move(all.draws);
+    black = all.black;
     compositor = s.compositor;
     s.begun = true;
     s.changed.notify_all();
@@ -433,7 +441,8 @@ std::int32_t submit(Mobile* mobile, Name index, std::span<const Layer* const> la
     draw.images->released(draw.index);  // the game's drawing comes first
     done.push_back(used);
   }
-  if (compositor && !draws.empty() && visible()) {
+  // Before a game's first picture, what the phone says about its start stays instead of the system's black.
+  if (compositor && (!draws.empty() || (black && screen().pictures > 0)) && visible()) {
     std::lock_guard drawing(s.drawing);
     compositor->present(draws);
   }
@@ -501,8 +510,14 @@ void shake_hand(int hand, float strength, std::int64_t duration) {
   auto& until = vr().shaking[hand];
   const auto now = now_ns();
   if (strength <= 0) {
-    if (until > now) vibrate(0, 0);
-    until = 0;
+    const bool shook = std::exchange(until, 0) > now;
+    // Both hands share the phone's motor: the other one goes on.
+    const int other = 1 - hand;
+    const auto left = vr().shaking[other] - now;
+    const auto as_before = vr().shaken[other];
+    lock.unlock();
+    if (shook && left > 0) shake(std::array{other}, left, as_before);
+    else if (shook) vibrate(0, 0);
     return;
   }
   // Some games say so every frame for as long as it lasts, some once.
@@ -759,8 +774,9 @@ VRAPI(int) vrapi_GetTextureSwapChainBufferFoveationVulkan(Chain*, int, VkImage* 
 VRAPI(void) vrapi_SetTextureSwapChainHandle(Chain* chain, int index, unsigned texture) {
   Lock lock(g_lock);
   if (!find(chain) || !texture || index < 0 || !vr().compositor) return;
-  chain->given[index] = vr().compositor->adopt(texture);
-  if (!chain->given[index]) chain->given.erase(index);
+  auto& now = chain->given[index];  // some games say it every frame
+  if (!now.images || now.texture != texture) now = {vr().compositor->adopt(texture), texture};
+  if (!now.images) chain->given.erase(index);
 }
 VRAPI(int) vrapi_GetTextureSwapChainSamplerState(Chain* chain, Sampler* out) {
   Lock lock(g_lock);
@@ -827,7 +843,7 @@ VRAPI(int) vrapi_GetSystemPropertyInt(const Java*, int property) {
     case 5: return square ? side : int(width);
     case 6: return square ? side : int(height);
     case 7:
-    case 8: return int(vrapi_GetSystemPropertyFloat(nullptr, property));
+    case 8: return int(std::ceil(vrapi_GetSystemPropertyFloat(nullptr, property)));  // a little too much leaves no edge
     case 12: return 256;  // the same question in earlier versions: some Quest
     case 16:
     case 17: return 1;    // turning and moving are followed
@@ -1109,7 +1125,7 @@ NONE(vrapi_BodyGetSkeleton) NONE(vrapi_BodyGetState) NONE(vrapi_BodyOverridePose
 NONE(vrapi_BodySetOffsetPoseInputs) NONE(vrapi_CaptureScalar) NONE(vrapi_CloseKeyboardOverlay)
 NONE(vrapi_CreateTextureSwapChainCrossProcess) NONE(vrapi_EndCaptureSection) NONE(vrapi_EnumerateSupportedTrackedObjectTypes)
 NONE(vrapi_EnumerateSupportedTrackedObjectTypes_V1) NONE(vrapi_GetCurrentInputState2) NONE(vrapi_GetFrameMetric)
-NONE(vrapi_GetPredictedTracking3) NONE(vrapi_SendTrexTestCommand) NONE(vrapi_SetAADTLutData)
+NONE(vrapi_GetBodyPose) NONE(vrapi_GetBodySkeleton) NONE(vrapi_GetPredictedTracking3) NONE(vrapi_SendTrexTestCommand) NONE(vrapi_SetAADTLutData)
 NONE(vrapi_SetAndroidSurfaceParameters) NONE(vrapi_SetHapticVibrationBufferChannel) NONE(vrapi_ShowKeyboardOverlay)
 NONE(vrapi_StartTrackingObjectType) NONE(vrapi_StartTrackingObjectType_V1) NONE(vrapi_StopTrackingObjectType)
 NONE(vrapi_StopTrackingObjectType_V1) NONE(vrapi_SubmitFrame2_temp) NONE(vrapi_UpdateHmdInfo)

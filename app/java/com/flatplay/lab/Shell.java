@@ -29,8 +29,10 @@ public final class Shell {
         Thread.UncaughtExceptionHandler android = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             // A rule for apps of this one's age, which older games' helpers break in the background: without them the game goes on.
-            if (thread != Looper.getMainLooper().getThread() && error instanceof IllegalArgumentException
-                    && String.valueOf(error.getMessage()).contains("one of FLAG_IMMUTABLE or FLAG_MUTABLE")) {
+            Throwable cause = error;
+            while (cause.getCause() != null) cause = cause.getCause();
+            if (thread != Looper.getMainLooper().getThread() && cause instanceof IllegalArgumentException
+                    && String.valueOf(cause.getMessage()).contains("one of FLAG_IMMUTABLE or FLAG_MUTABLE")) {
                 Report.failure("a helper of the game's gave up in " + thread.getName(), error);
                 return;
             }

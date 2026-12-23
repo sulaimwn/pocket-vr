@@ -118,7 +118,7 @@ def keep(name):
 # Where the demo's squares are, for eyes 1.6 m up and a 75 degree view.
 SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
            "orange panel": ((255, 149, 0), (0.9, 1.92, -3)), "flipped panel": ((255, 149, 0), (-0.9, 2.08, -3))}
-SURFACE = {"Android's surface": ((0, 200, 100), (0, 2.68, -3)), "its lower half": ((150, 0, 200), (0, 2.52, -3))}  # OpenGL ES's
+SURFACE = {"Android's surface": ((0, 200, 100), (0, 2.68, -3)), "its lower half": ((150, 0, 200), (0, 2.52, -3))}  # not the older system's
 SKY = {"the sky ahead": ((255, 149, 0), (0, 1.9, -1)), "its lower half": ((255, 0, 0), (0, 1.3, -1)), "its right side": ((0, 255, 255), (0.65, 2.1, -1))}
 CURVED = {"curved panel": ((255, 0, 255), (0, 2.8, -3)), "its lower half": ((0, 255, 255), (0, 2.6, -3))}  # only the older system's
 
@@ -128,7 +128,7 @@ def squares(name, wanted=None):
     if not at: return bad.append(f"{name}: the emulator gave no picture")
     if w <= h: return bad.append(f"{name}: the game is not on its side")
     half = h / 2 / math.tan(math.radians(37.5))
-    for what, (color, (x, y, z)) in (wanted or {**SQUARES, **(CURVED if "vrapi" in name else SURFACE if "gles" in name else {})}).items():
+    for what, (color, (x, y, z)) in (wanted or {**SQUARES, **(CURVED if "vrapi" in name else SURFACE)}).items():
         seen = at(w / 2 + x / -z * half, h / 2 - (y - 1.6) / -z * half)
         if any(abs(a - b) > 12 for a, b in zip(seen, color)): bad.append(f"{name}: {what} should be {color}, it is {seen}")
 

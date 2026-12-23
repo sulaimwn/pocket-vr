@@ -47,6 +47,7 @@ Handle to_handle(std::uint64_t value) {
 struct Instance : Object {
   std::uint64_t handle = 0;
   XrVersion api = 0;
+  std::string engine;
   std::set<std::string, std::less<>> extensions;
   std::vector<std::string> paths;  // XrPath n is paths[n - 1]
   std::unordered_map<std::string, XrPath> path_ids;

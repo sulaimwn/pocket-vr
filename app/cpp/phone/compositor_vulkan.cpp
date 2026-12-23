@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
+#include <optional>
 #include <utility>
 
 namespace flat::phone {
@@ -70,6 +72,55 @@ class VulkanImages final : public Images {
     for (auto view : views_) vkDestroyImageView(device_->device, view, nullptr);
     for (auto image : images_) vkDestroyImage(device_->device, image, nullptr);
     for (auto memory : memory_) vkFreeMemory(device_->device, memory, nullptr);
+    if (drawn_) vkDestroyBuffer(device_->device, drawn_, nullptr);
+    if (drawn_memory_) vkFreeMemory(device_->device, drawn_memory_, nullptr);
+  }
+  // An Android surface, whose pictures are copied into three images in turn: a frame that the GPU
+  // still draws keeps its own.
+  bool take(std::unique_ptr<SurfacePixels> pixels, std::uint32_t width, std::uint32_t height) {
+    pixels_ = std::move(pixels);
+    extent_ = {width, height, 1};
+    VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    buffer.size = bytes() * images_.size();
+    buffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    if (vkCreateBuffer(device_->device, &buffer, nullptr, &drawn_) != VK_SUCCESS) return false;
+    VkMemoryRequirements needs{};
+    vkGetBufferMemoryRequirements(device_->device, drawn_, &needs);
+    VkMemoryAllocateInfo memory{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    memory.allocationSize = needs.size;
+    memory.memoryTypeIndex = device_->memory_type(needs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    void* mapped = nullptr;
+    if (memory.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(device_->device, &memory, nullptr, &drawn_memory_) != VK_SUCCESS ||
+        vkBindBufferMemory(device_->device, drawn_, drawn_memory_, 0) != VK_SUCCESS ||
+        vkMapMemory(device_->device, drawn_memory_, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS)
+      return false;
+    mapped_ = static_cast<std::byte*>(mapped);
+    return true;
+  }
+  bool androids() const { return pixels_ != nullptr; }
+  // Before a frame that shows it is drawn.
+  void refresh(VkCommandBuffer commands) {
+    const auto next = shown_ ? (*shown_ + 1) % count() : 0;
+    if (!pixels_->read(mapped_ + next * bytes())) return;
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = images_[next];
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    VkBufferImageCopy region{};
+    region.bufferOffset = next * bytes();
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = extent_;
+    vkCmdCopyBufferToImage(commands, drawn_, images_[next], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    std::swap(barrier.srcAccessMask, barrier.dstAccessMask);
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    shown_ = next;
   }
   bool create(const XrSwapchainCreateInfo& info, std::uint32_t count) {
     VkImageCreateInfo create{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -190,15 +241,27 @@ class VulkanImages final : public Images {
   }
   VkImage image(std::uint32_t index) const { return images_[index]; }
   VkImageView view(std::uint32_t index, std::uint32_t layer) const {
+    if (pixels_) {
+      if (!shown_) return VK_NULL_HANDLE;
+      index = *shown_;
+    }
     const auto at = std::size_t(index) * layers_ + layer;
     return at < views_.size() ? views_[at] : VK_NULL_HANDLE;
   }
   bool encode() const { return encode_; }
 
  private:
+  VkDeviceSize bytes() const { return VkDeviceSize(extent_.width) * extent_.height * 4; }
+
   std::shared_ptr<Device> device_;
   std::uint32_t layers_;
   bool encode_, depth_, stencil_;
+  std::unique_ptr<SurfacePixels> pixels_;
+  VkExtent3D extent_{};
+  VkBuffer drawn_{};
+  VkDeviceMemory drawn_memory_{};
+  std::byte* mapped_ = nullptr;
+  std::optional<std::uint32_t> shown_;
   VkCommandPool pool_{};
   VkFence fence_{};
   std::vector<VkImage> images_;
@@ -288,6 +351,22 @@ class VulkanCompositor final : public Compositor {
     }
     out = std::move(images);
     return XR_SUCCESS;
+  }
+
+  jobject create_surface(std::uint32_t width, std::uint32_t height, std::shared_ptr<Images>& out) override {
+    auto pixels = make_surface_pixels(width, height);
+    if (!pixels) return nullptr;
+    const auto surface = pixels->surface();
+    XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    info.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
+    info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    info.width = width;
+    info.height = height;
+    info.sampleCount = info.faceCount = info.arraySize = info.mipCount = 1;
+    auto images = std::make_shared<VulkanImages>(device_, info);
+    if (!images->create(info, 3) || !images->take(std::move(pixels), width, height)) return nullptr;
+    out = std::move(images);
+    return surface;
   }
 
   void present(std::span<const Draw> draws) override {
@@ -637,6 +716,10 @@ class VulkanCompositor final : public Compositor {
       frame.images.push_back(draw.images);
       if (std::ranges::find(seen, image) != seen.end()) continue;
       seen.push_back(image);
+      if (images.androids()) {
+        images.refresh(frame.commands);
+        continue;
+      }
       VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
       barrier.oldLayout = device_->left;
       barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

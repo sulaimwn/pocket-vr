@@ -211,6 +211,7 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
   if (g_instance) return XR_ERROR_LIMIT_REACHED;
   auto instance = std::make_shared<Instance>();
   instance->api = api;
+  instance->engine = info->applicationInfo.engineName;
   for (std::uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
     const std::string_view name = info->enabledExtensionNames[i];
     if (std::ranges::none_of(kExtensions, [&](const Extension& e) { return name == e.name; })) {
@@ -467,17 +468,32 @@ API create_vulkan_device(XrInstance handle, const XrVulkanDeviceCreateInfoKHR* i
   Lock lock(g_lock);                          \
   auto session = get<Session>(handle);        \
   if (!session) return XR_ERROR_HANDLE_INVALID
+// Meta's plugin of early 2021 makes its session before it knows the game's OpenGL ES context. That is
+// the one it then makes images with.
+bool drawn_later(const Instance& instance, const XrGraphicsBindingOpenGLESAndroidKHR& binding) {
+  return binding.display == EGL_NO_DISPLAY && binding.context == EGL_NO_CONTEXT && instance.engine == "Oculus VR Plugin";
+}
+bool can_draw(Session& session) {
+  if (session.compositor) return true;
+  XrGraphicsBindingOpenGLESAndroidKHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
+  binding.display = eglGetCurrentDisplay();
+  binding.context = eglGetCurrentContext();
+  if (binding.context != EGL_NO_CONTEXT) session.compositor = make_gles_compositor(binding);
+  return session.compositor != nullptr;
+}
 API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession* out) {
   if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
   CHECK_SYSTEM(handle, info->systemId);
   if (g_session) return XR_ERROR_LIMIT_REACHED;
   if (!instance->requirements_asked) return XR_ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING;
   auto session = std::make_shared<Session>();
-  if (const auto* gles = chained<XrGraphicsBindingOpenGLESAndroidKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR))
-    session->compositor = make_gles_compositor(*gles);
+  const auto* gles = chained<XrGraphicsBindingOpenGLESAndroidKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR);
+  const bool later = gles && drawn_later(*instance, *gles);
+  if (gles && !later) session->compositor = make_gles_compositor(*gles);
   else if (const auto* vulkan = chained<XrGraphicsBindingVulkanKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR))
     session->compositor = make_vulkan_compositor(*vulkan);
-  if (!session->compositor) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+  if (!session->compositor && !later) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+  if (later) PHONE_LOG("the session gets the game's OpenGL ES context later");
   session->instance = instance;
   session->handle = add_object(session);
   g_session = session;
@@ -600,7 +616,7 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   if (info->layerCount > kMaxLayers) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
   LayerContext context;
   context.fov = rig().fov();
-  context.bottom_up = session->compositor->bottom_up();
+  context.bottom_up = !session->compositor || session->compositor->bottom_up();
   context.image_layout = session->instance->extensions.contains("XR_FB_composition_layer_image_layout");
   context.image = [](XrSwapchain chain, LayerImage& out) {
     const auto swapchain = get<Swapchain>(chain);
@@ -769,12 +785,13 @@ API destroy_space(XrSpace handle) {
 // --- Swapchains --------------------------------------------------------------------
 API swapchain_formats(XrSession handle, std::uint32_t capacity, std::uint32_t* count, std::int64_t* out) {
   CHECK_SESSION(handle);
-  return copy_list(session->compositor->formats(), capacity, count, out);
+  return copy_list(session->compositor ? session->compositor->formats() : gles_formats(), capacity, count, out);
 }
 API create_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwapchain* out) {
   CHECK_SESSION(handle);
   if (!info || !out || !info->width || !info->height || !info->arraySize || !info->mipCount) return XR_ERROR_VALIDATION_FAILURE;
   if (info->width > kMaxImage || info->height > kMaxImage) return XR_ERROR_VALIDATION_FAILURE;
+  if (!can_draw(*session)) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
   auto swapchain = std::make_shared<Swapchain>();
   swapchain->info = *info;
   swapchain->info.next = nullptr;
@@ -789,6 +806,7 @@ API create_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwap
 API create_surface_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwapchain* out, jobject* surface) {
   CHECK_SESSION(handle);
   if (!info || !out || !surface || !info->width || !info->height) return XR_ERROR_VALIDATION_FAILURE;
+  if (!can_draw(*session)) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
   auto swapchain = std::make_shared<Swapchain>();
   swapchain->info = *info;
   swapchain->info.next = nullptr;
