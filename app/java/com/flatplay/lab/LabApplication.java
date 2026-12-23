@@ -7,18 +7,20 @@ import android.content.pm.ProviderInfo;
 
 import java.io.File;
 
-/** This app, and in the :game process also the application the opened game sees. */
+/**
+ * This app, as Android knows it: always under its own name, also in the :game
+ * process. The opened game sees a GameApplication instead.
+ */
 public final class LabApplication extends Application {
     private Game game;
+    private GameApplication seen;
 
     @Override
     protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
         File data = base.getDataDir();
         if (Application.getProcessName().endsWith(Game.PROCESS)) game = Game.selected(data);
-        if (game == null) {
-            super.attachBaseContext(base);
-            return;
-        }
+        if (game == null) return;
         Report.resume(data);
         Thread.UncaughtExceptionHandler android = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
@@ -27,12 +29,11 @@ public final class LabApplication extends Application {
         });
         try {
             GameContext.open(base, game);
-            super.attachBaseContext(GameContext.application(base));
+            seen = GameContext.application(this, base);
             Report.step("the game's own details are read");
         } catch (Exception e) {
             Report.failure("the game cannot be read", e);
             game = null;
-            super.attachBaseContext(base);
         }
     }
 
@@ -41,7 +42,7 @@ public final class LabApplication extends Application {
         super.onCreate();
         if (game == null) return;
         if (game.prepared) startProviders("org.venture_emu.game.");
-        else PhoneScreen.start(this);
+        else PhoneScreen.start(seen);
         Report.step("the phone's screen and controls are ready");
     }
 
@@ -58,7 +59,7 @@ public final class LabApplication extends Application {
             try {
                 info.applicationInfo = GameContext.about().applicationInfo;
                 ContentProvider provider = (ContentProvider) getClassLoader().loadClass(info.name).getDeclaredConstructor().newInstance();
-                provider.attachInfo(this, info);
+                provider.attachInfo(seen, info);
                 Report.step("started: provider " + info.name);
             } catch (ReflectiveOperationException | RuntimeException e) {
                 Report.failure("provider " + info.name + " did not start", e);

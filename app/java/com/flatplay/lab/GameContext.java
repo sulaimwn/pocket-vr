@@ -1,6 +1,7 @@
 package com.flatplay.lab;
 
 import android.annotation.TargetApi;
+import android.app.Application;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
@@ -15,6 +16,7 @@ import android.database.DatabaseErrorHandler;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.view.Display;
+import android.view.LayoutInflater;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -32,7 +34,8 @@ final class GameContext extends ContextWrapper {
     private static PackageInfo about;
     private static Resources resources;
     private static PackageManager packages;
-    private static GameContext application;
+    private static GameContext current;
+    private static GameApplication application;
 
     private GameContext(Context base) { super(base); }
 
@@ -59,9 +62,13 @@ final class GameContext extends ContextWrapper {
 
     static Context wrap(Context base) { return game == null || base instanceof GameContext ? base : new GameContext(base); }
 
-    static GameContext application(Context base) { return application = new GameContext(base); }
+    /** The application the game sees, beside the one Android knows. */
+    static GameApplication application(Application android, Context base) {
+        current = new GameContext(base);
+        return application = new GameApplication(android, current);
+    }
 
-    static GameContext current() { return application; }
+    static GameContext current() { return current; }
 
     static PackageInfo about() { return about; }
 
@@ -80,6 +87,9 @@ final class GameContext extends ContextWrapper {
 
     // --- The game itself -------------------------------------------------------------
     @Override public String getPackageName() { return about.packageName; }
+    @Override public Context getApplicationContext() {
+        return application != null ? application : super.getApplicationContext();
+    }
     @Override public ApplicationInfo getApplicationInfo() { return about.applicationInfo; }
     @Override public String getPackageCodePath() { return game.apk().getPath(); }
     @Override public String getPackageResourcePath() { return game.apk().getPath(); }
@@ -87,6 +97,11 @@ final class GameContext extends ContextWrapper {
     @Override public Resources getResources() { return resources; }
     @Override public AssetManager getAssets() { return resources.getAssets(); }
     @Override public ClassLoader getClassLoader() { return GameContext.class.getClassLoader(); }
+    // Layouts are read with the resources of the context the reader was made for.
+    @Override public Object getSystemService(String name) {
+        Object service = super.getSystemService(name);
+        return LAYOUT_INFLATER_SERVICE.equals(name) ? ((LayoutInflater) service).cloneInContext(this) : service;
+    }
 
     // --- Its folders -----------------------------------------------------------------
     private static File made(File folder) {
