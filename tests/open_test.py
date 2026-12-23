@@ -119,7 +119,7 @@ def keep(name):
 SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
            "orange panel": ((255, 149, 0), (0.9, 1.92, -3)), "flipped panel": ((255, 149, 0), (-0.9, 2.08, -3))}
 SURFACE = {"Android's surface": ((0, 200, 100), (0, 2.68, -3)), "its lower half": ((150, 0, 200), (0, 2.52, -3))}  # OpenGL ES's
-SKY = {"the sky ahead": ((255, 149, 0), (0, 1.9, -1)), "its lower half": ((255, 0, 0), (0, 1.3, -1)), "its right side": ((0, 255, 255), (0.65, 1.4, -1))}
+SKY = {"the sky ahead": ((255, 149, 0), (0, 1.9, -1)), "its lower half": ((255, 0, 0), (0, 1.3, -1)), "its right side": ((0, 255, 255), (0.65, 2.1, -1))}
 CURVED = {"curved panel": ((255, 0, 255), (0, 2.8, -3)), "its lower half": ((0, 255, 255), (0, 2.6, -3))}  # only the older system's
 
 
@@ -216,19 +216,24 @@ def unity(apk):
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
 
 
-def updated(before, apk):
-    """Games that an older version of the app added, and what they saved, live through its update."""
+def updated(before, old, apk):
+    """Games that an older version of the app added, and what they saved, live through its update.
+    That version gets the test game of its own time; it could not open today's."""
     files = f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow"
     adb("uninstall", APP)
     print("before:", adb("install", str(before)).strip(), flush=True); time.sleep(15); sh(files)
-    orders(add=push(apk), open="com.flatplay.demo.unity")
+    orders(add=push(old), open="com.flatplay.demo.unity")
     tap("permission_deny_button")
     if not until(r"checks held", 40): bad.append("update: the older version did not open the game")
+    keep("before-update")
     sh("input keyevent KEYCODE_HOME"); time.sleep(3)
     print("after:", adb("install", "-r", str(args.app)).strip(), flush=True); time.sleep(10); sh(files)
     orders(open="com.flatplay.demo.unity")
     tap("permission_deny_button")
     if not until(r"checks held", 40): bad.append("update: the game no longer opens")
+    orders(add=push(apk), open="com.flatplay.demo.unity")  # and the game is updated, too
+    tap("permission_deny_button")
+    if not until(r"checks held", 40): bad.append("update: the game's own update does not open")
     if "saved before: 7 1 1" not in log(): bad.append("update: what the game saved is gone")
     shot("updated")
     for line in re.findall(r"FlatDemo *: (FAILED .*)", keep("updated")): bad.append(f"update: {line}")
@@ -275,6 +280,7 @@ def game(apk, data, flat=False):
         shot("1-menu"); keep("game")
         return
     if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
+        time.sleep(5)  # for what Android tells about a crash
         shot("1-stuck"); keep("game")
         if not ended(): (out / "threads.txt").write_text(sh(f"pid=$(pidof {APP}:game); su 0 debuggerd -b $pid; su 0 debuggerd -j $pid"), encoding="utf-8")
         return bad.append("it showed no picture")
@@ -358,12 +364,12 @@ p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--before", type=Path)
+p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
-if args.before: updated(args.before, args.unity)
+if args.before: updated(*args.before, args.unity)
 if args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
@@ -372,7 +378,8 @@ if args.demo:
     sky("demo", "com.flatplay.demo.vulkan", "sky-vulkan")
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
 if args.unity: unity(args.unity)
-if args.quake: quake(args.quake)
+# Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
+if args.quake and int(sh("getprop ro.build.version.sdk")) > 30: quake(args.quake)
 orders(); time.sleep(3); picture("main-screen")
 (out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
 for line in bad: print("FAIL", line)

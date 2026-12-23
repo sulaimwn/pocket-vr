@@ -73,7 +73,7 @@ jobs:
           echo "b971cd3d34dcaceae549eba71355a047cbea8105beaf84886bff6b5156aae1fc  quake.apk" | sha256sum -c
       - name: The version people have, to test the update from it
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download sent-23 --repo "$GITHUB_REPOSITORY" --pattern flatplay.apk --output before.apk
+        run: gh release download sent-23 --repo "$GITHUB_REPOSITORY" --dir before
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.android }}
@@ -83,7 +83,7 @@ jobs:
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --before before.apk --quake quake.apk
+          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --before before/flatplay.apk before/demo-unity.apk --quake quake.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "seen-${{ matrix.android }}", path: seen, retention-days: 14 }
