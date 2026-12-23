@@ -4,6 +4,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>  // after the one above
 #include <dlfcn.h>
 #include <link.h>
 #include <sys/mman.h>
@@ -89,6 +90,69 @@ Function get_proc_address(const char* name) {
   return plain;
 }
 
+// GL_OVR_multiview_multisampled_render_to_texture for a driver that has GL_OVR_multiview alone.
+constexpr const char* kSmoothViews = "GL_OVR_multiview_multisampled_render_to_texture";
+struct Driver {
+  GLint count = 0;
+  std::string all;  // its extensions, when the one above is missing among them
+};
+const Driver& driver() {  // for a thread with a context
+  static const Driver found = [] {
+    Driver d;
+    bool views = false, smooth = false;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &d.count);
+    for (GLint i = 0; i < d.count; ++i) {
+      const auto* name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, GLuint(i)));
+      if (!name) continue;
+      views |= !std::strcmp(name, "GL_OVR_multiview"), smooth |= !std::strcmp(name, kSmoothViews);
+      d.all.append(name).append(" ");
+    }
+    if (!views || smooth) d.all.clear();
+    else PHONE_LOG("OpenGL ES draws both eyes at once only without smoothing: so does the game");
+    return d;
+  }();
+  return found;
+}
+bool stands_in() { return eglGetCurrentContext() != EGL_NO_CONTEXT && !driver().all.empty(); }
+const GLubyte* GL_APIENTRY get_string(GLenum name) {
+  static std::string all;
+  if (name != GL_EXTENSIONS || !stands_in()) return glGetString(name);
+  static std::once_flag once;
+  std::call_once(once, [] { all = driver().all + kSmoothViews; });
+  return reinterpret_cast<const GLubyte*>(all.c_str());
+}
+const GLubyte* GL_APIENTRY get_string_i(GLenum name, GLuint index) {
+  if (name == GL_EXTENSIONS && stands_in() && index == GLuint(driver().count)) return reinterpret_cast<const GLubyte*>(kSmoothViews);
+  return glGetStringi(name, index);
+}
+void GL_APIENTRY get_integer(GLenum name, GLint* value) {
+  glGetIntegerv(name, value);
+  if (name == GL_NUM_EXTENSIONS && value && stands_in()) ++*value;
+}
+void GL_APIENTRY smooth_views(GLenum target, GLenum attachment, GLuint texture, GLint level, GLsizei samples, GLint first, GLsizei count) {
+  static const auto smooth = PFNGLFRAMEBUFFERTEXTUREMULTISAMPLEMULTIVIEWOVRPROC(eglGetProcAddress("glFramebufferTextureMultisampleMultiviewOVR"));
+  static const auto plain = PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC(eglGetProcAddress("glFramebufferTextureMultiviewOVR"));
+  if (stands_in() && plain) plain(target, attachment, texture, level, first, count);
+  else if (smooth) smooth(target, attachment, texture, level, samples, first, count);
+}
+// Unity asks for each function by its name, in one of two ways. These decide only when they are called.
+Function chosen(const char* name) {
+  if (!name || std::strncmp(name, "gl", 2)) return nullptr;
+  if (!std::strcmp(name, "glGetString")) return Function(get_string);
+  if (!std::strcmp(name, "glGetStringi")) return Function(get_string_i);
+  if (!std::strcmp(name, "glGetIntegerv")) return Function(get_integer);
+  if (!std::strcmp(name, "glFramebufferTextureMultisampleMultiviewOVR")) return Function(smooth_views);
+  return nullptr;
+}
+Function unity_proc_address(const char* name) {
+  const auto ours = chosen(name);
+  return ours ? ours : eglGetProcAddress(name);
+}
+void* unity_symbol(void* library, const char* name) {
+  const auto ours = chosen(name);
+  return ours ? reinterpret_cast<void*>(ours) : dlsym(library, name);
+}
+
 struct Tables {
   ElfW(Addr) base = 0;
   const ElfW(Sym)* symbols = nullptr;
@@ -145,6 +209,11 @@ int visit_library(dl_phdr_info* info, std::size_t, void* data) {
       PHONE_LOG("%s: %s adapted", path.substr(directory.size()).data(), name);
     });
   };
+  if (path.ends_with("/libunity.so")) {
+    replace("eglGetProcAddress", reinterpret_cast<void*>(&eglGetProcAddress), reinterpret_cast<void*>(&unity_proc_address));
+    replace("dlsym", reinterpret_cast<void*>(&dlsym), reinterpret_cast<void*>(&unity_symbol));
+    return 0;
+  }
   // Only what walks the whole list: others choose by asking for what they need.
   bool walks = false;
   each_import(t, [&](const ElfW(Rela)& entry) { walks |= !std::strcmp(symbol_name(t, entry), "eglGetConfigs"); });

@@ -12,6 +12,9 @@ namespace flat::phone {
 //   said to have none.
 // - They draw through GL_EXT_multisampled_render_to_texture without asking for
 //   it. Where it is missing they draw without multisampling.
+// - Unity's games draw both eyes at once, multisampled. Drivers that run on
+//   Vulkan (Google's, on phones with Samsung's own chips among others) cannot
+//   do both, and the games stay black: there they draw without multisampling.
 // `folder` holds the game's libraries.
 void adapt_game_gles(const char* folder);
 }  // namespace flat::phone

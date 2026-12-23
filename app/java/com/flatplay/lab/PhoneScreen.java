@@ -93,9 +93,14 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
+    // Unity's screens load the engine in their own part of onCreate, after the above.
+    @Override
+    public void onActivityPostCreated(Activity a, Bundle state) { PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir); }
+
     @Override
     public void onActivityResumed(Activity a) {
         front = a;
+        PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);  // some load it on a thread of their own
         PhoneRuntime.visible(true);
         wrapInput(a);
         gyroTime = 0;
