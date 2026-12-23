@@ -15,6 +15,8 @@ namespace flat::phone {
 // - Unity's games draw both eyes at once, multisampled. Drivers that run on
 //   Vulkan (Google's, on phones with Samsung's own chips among others) cannot
 //   do both, and the games stay black: there they draw without multisampling.
+//   Nor are they offered to measure time there, during which those drivers
+//   refuse to draw both eyes at once.
 // `folder` holds the game's libraries.
 void adapt_game_gles(const char* folder);
 }  // namespace flat::phone

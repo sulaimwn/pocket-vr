@@ -19,6 +19,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "phone/runtime.h"
 
@@ -93,11 +94,8 @@ Function get_proc_address(const char* name) {
 }
 
 // GL_OVR_multiview_multisampled_render_to_texture for a driver that has GL_OVR_multiview alone.
-constexpr const char* kSmoothViews = "GL_OVR_multiview_multisampled_render_to_texture";
-struct Driver {
-  GLint count = 0;
-  std::string all;  // its extensions, when the one above is missing among them
-};
+constexpr const char *kSmoothViews = "GL_OVR_multiview_multisampled_render_to_texture", *kTimer = "GL_EXT_disjoint_timer_query";
+
 // setprop debug.flatplay.gl 1: what the driver has against the game's calls, each thing once.
 void GL_APIENTRY complaint(GLenum, GLenum type, GLuint, GLenum, GLsizei, const GLchar* words, const void*) {
   static std::mutex mutex;
@@ -105,48 +103,62 @@ void GL_APIENTRY complaint(GLenum, GLenum type, GLuint, GLenum, GLsizei, const G
   std::lock_guard lock(mutex);
   if (type == GL_DEBUG_TYPE_ERROR_KHR && words && told.size() < 60 && told.insert(words).second) PHONE_WARN("OpenGL ES: %s", words);
 }
-void listen_to_driver() {
-  char on[PROP_VALUE_MAX]{};
-  if (__system_property_get("debug.flatplay.gl", on) <= 0 || *on != '1') return;
+void listen_to_driver() {  // in each context
+  static const bool wanted = [] {
+    char on[PROP_VALUE_MAX]{};
+    return __system_property_get("debug.flatplay.gl", on) > 0 && *on == '1';
+  }();
+  if (!wanted) return;
+  static std::mutex mutex;
+  static std::set<EGLContext> heard;
+  std::lock_guard lock(mutex);
   const auto listen = PFNGLDEBUGMESSAGECALLBACKKHRPROC(eglGetProcAddress("glDebugMessageCallbackKHR"));
-  if (!listen) return;
+  if (!listen || !heard.insert(eglGetCurrentContext()).second) return;
   listen(complaint, nullptr);
   glEnable(GL_DEBUG_OUTPUT_KHR);
   PHONE_LOG("listening to the graphics driver");
 }
-const Driver& driver() {  // for a thread with a context
-  static const Driver found = [] {
-    Driver d;
+
+struct Offer {
+  std::vector<std::string> names;  // empty when the driver can do it all
+  std::string all;
+};
+const Offer& offer() {  // for a thread with a context
+  static const Offer made = [] {
+    Offer o;
     bool views = false, smooth = false;
-    glGetIntegerv(GL_NUM_EXTENSIONS, &d.count);
-    for (GLint i = 0; i < d.count; ++i) {
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
       const auto* name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, GLuint(i)));
       if (!name) continue;
       views |= !std::strcmp(name, "GL_OVR_multiview"), smooth |= !std::strcmp(name, kSmoothViews);
-      d.all.append(name).append(" ");
+      // Whoever measures time while drawing both eyes at once has every draw refused by such a driver.
+      if (std::strcmp(name, kTimer)) o.names.emplace_back(name);
     }
-    if (!views || smooth) d.all.clear();
-    else PHONE_LOG("OpenGL ES draws both eyes at once only without smoothing: so does the game");
-    listen_to_driver();
-    return d;
+    if (!views || smooth) return Offer{};
+    PHONE_LOG("OpenGL ES draws both eyes at once only without smoothing: so does the game");
+    o.names.emplace_back(kSmoothViews);
+    for (const auto& name : o.names) o.all.append(name).append(" ");
+    return o;
   }();
-  return found;
+  return made;
 }
-bool stands_in() { return eglGetCurrentContext() != EGL_NO_CONTEXT && !driver().all.empty(); }
+bool stands_in() {
+  if (eglGetCurrentContext() == EGL_NO_CONTEXT || offer().names.empty()) return false;
+  listen_to_driver();
+  return true;
+}
 const GLubyte* GL_APIENTRY get_string(GLenum name) {
-  static std::string all;
-  if (name != GL_EXTENSIONS || !stands_in()) return glGetString(name);
-  static std::once_flag once;
-  std::call_once(once, [] { all = driver().all + kSmoothViews; });
-  return reinterpret_cast<const GLubyte*>(all.c_str());
+  return name == GL_EXTENSIONS && stands_in() ? reinterpret_cast<const GLubyte*>(offer().all.c_str()) : glGetString(name);
 }
 const GLubyte* GL_APIENTRY get_string_i(GLenum name, GLuint index) {
-  if (name == GL_EXTENSIONS && stands_in() && index == GLuint(driver().count)) return reinterpret_cast<const GLubyte*>(kSmoothViews);
-  return glGetStringi(name, index);
+  if (name != GL_EXTENSIONS || !stands_in() || index >= offer().names.size()) return glGetStringi(name, index);
+  return reinterpret_cast<const GLubyte*>(offer().names[index].c_str());
 }
 void GL_APIENTRY get_integer(GLenum name, GLint* value) {
-  glGetIntegerv(name, value);
-  if (name == GL_NUM_EXTENSIONS && value && stands_in()) ++*value;
+  if (name == GL_NUM_EXTENSIONS && value && stands_in()) *value = GLint(offer().names.size());
+  else glGetIntegerv(name, value);
 }
 void GL_APIENTRY smooth_views(GLenum target, GLenum attachment, GLuint texture, GLint level, GLsizei samples, GLint first, GLsizei count) {
   static const auto smooth = PFNGLFRAMEBUFFERTEXTUREMULTISAMPLEMULTIVIEWOVRPROC(eglGetProcAddress("glFramebufferTextureMultisampleMultiviewOVR"));
