@@ -26,6 +26,7 @@ enum class Setting {
   reach,          // metres from the eyes to a hand that follows a finger
   left_stick,     // what the left stick does: a LeftStick
   refresh_rate,   // Hz
+  arm_length,     // metres from the eyes to the hand of a straight arm (reach())
   count
 };
 
@@ -59,11 +60,14 @@ class Rig {
   // hand reaches along the line of sight through it; released, it returns.
   void hold(int hand, float x, float y);
   void release(int hand);
-  // For games that move by the hands. The arm stretches along the line of sight
-  // through a point of the screen until the game says the hand touched something
-  // (its vibration) or the arm is straight. There the hand stays, wherever the
-  // player looks, and is moved by pull(): metres across and up the view it began in.
+  // For games of climbing and of moving by the hands. The arm stretches along the
+  // line of sight through a point of the screen until the game says the hand touched
+  // something (its vibration) or the arm is straight. There the hand closes and
+  // stays, wherever the player looks, and is moved by pull(): metres across and up
+  // the view it began in.
   void reach(int hand, float x, float y);
+  // The same with an open hand, which comes back by itself: it presses what is there.
+  void poke(float x, float y);
   void pull(int hand, float across, float up);
   void let(int hand);
   // The game made this hand vibrate. True when that ended a reach.
@@ -96,6 +100,8 @@ class Rig {
   struct Arm {
     bool active = false, settled = false;  // settled: touching, or as far as it goes
     float length = 0;
+    bool pokes = false;
+    float rested = 0;                      // seconds since it settled
     XrQuaternionf view{0, 0, 0, 1};        // of the head when it began
     XrVector3f along{}, drag{};            // in the stage, from the eyes
   };
@@ -107,6 +113,7 @@ class Rig {
   XrVector3f ray(float x, float y) const;  // from the eyes, unit length
   XrFovf fov_locked() const;
   float pressed(Button button) const;
+  void stretch(int hand, float x, float y, bool pokes);
 
   mutable std::mutex mutex_;
   float yaw_ = 0, pitch_ = 0, aspect_ = 2;

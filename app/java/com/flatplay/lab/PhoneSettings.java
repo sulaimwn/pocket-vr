@@ -10,6 +10,7 @@ final class PhoneSettings {
 
     float lookSpeed, fov, height, reach, pull, opacity, scale;
     boolean gyro, latchGrips, vibration, padLooks, showControls;
+    boolean climbs;  // the grips reach out, hold on and pull; a tap pokes
     int rate, lines, leftStick;
     private final boolean movesByHands;
 
@@ -31,6 +32,7 @@ final class PhoneSettings {
         gyro = store.getBoolean("gyro", false);
         leftStick = store.getInt("leftStick", movesByHands ? PhoneRuntime.STICK_SWINGS_ARMS : PhoneRuntime.STICK_GAME);
         latchGrips = store.getBoolean("latchGrips", true);
+        climbs = store.getBoolean("climbs", movesByHands);
         vibration = store.getBoolean("vibration", true);
         padLooks = store.getBoolean("padLooks", true);
         showControls = store.getBoolean("showControls", true);
@@ -38,13 +40,11 @@ final class PhoneSettings {
         lines = store.getInt("lines", 900);
     }
 
-    /** The arms carry the player: the grips reach out and pull. */
-    boolean climbs() { return leftStick == PhoneRuntime.STICK_SWINGS_ARMS; }
-
     void save() {
         store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
                 .putFloat("reach", reach).putFloat("pull", pull).putFloat("opacity", opacity).putFloat("scale", scale)
                 .putBoolean("gyro", gyro).putInt("leftStick", leftStick).putBoolean("latchGrips", latchGrips)
+                .putBoolean("climbs", climbs)
                 .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks)
                 .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines).apply();
         apply();
@@ -72,6 +72,8 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.REACH, reach);
         PhoneRuntime.set(PhoneRuntime.LEFT_STICK_USE, leftStick);
         PhoneRuntime.set(PhoneRuntime.REFRESH_RATE, rate);
+        // A gorilla's arms are long. Elsewhere a hand reaches as far as the player set it.
+        PhoneRuntime.set(PhoneRuntime.ARM_LENGTH, movesByHands ? 1.2f : Math.max(reach, 0.6f));
         PhoneRuntime.vibration = vibration;
     }
 }

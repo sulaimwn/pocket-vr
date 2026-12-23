@@ -79,6 +79,12 @@ final class Game {
         return home == null ? null : read(new File(all(appData), home));
     }
 
+    /** Android may keep what is written in memory for half a minute. */
+    static void sync(FileOutputStream out) throws IOException {
+        out.flush();
+        out.getFD().sync();
+    }
+
     private static Properties load(File file) {
         Properties p = new Properties();
         try (FileInputStream in = new FileInputStream(file)) {
@@ -92,6 +98,7 @@ final class Game {
     private static void store(File file, Properties p) throws IOException {
         try (FileOutputStream out = new FileOutputStream(file)) {
             p.store(out, null);
+            sync(out);
         }
     }
 }

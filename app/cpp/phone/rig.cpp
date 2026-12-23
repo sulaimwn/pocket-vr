@@ -22,7 +22,8 @@ constexpr float kTapReach = 0.35f, kWalkSpeed = 1.4f;
 constexpr float kSteps = 2, kStride = 0.7f, kArm = 0.85f, kLift = 0.35f, kSwing = 0.012f;
 // An arm that reaches: where it starts from, how fast and how far it goes, how
 // firmly it then presses, and the furthest a pull takes the hand (metres).
-constexpr float kArmFrom = 0.3f, kArmSpeed = 4.5f, kArmLength = 1.2f, kPress = 0.03f, kArmLimit = 1.35f;
+constexpr float kArmFrom = 0.3f, kArmSpeed = 4.5f, kPress = 0.03f, kArmSlack = 0.15f;
+constexpr float kPokeRest = 0.09f;  // seconds a poking hand stays where it arrived
 // A jump: arms up, thrown down, then done (seconds).
 constexpr float kJumpLift = 0.12f, kJumpDown = 0.22f, kJumpEnd = 0.34f;
 
@@ -45,6 +46,7 @@ Rig::Rig() {
   settings_[std::size_t(Setting::reach)] = 0.6f;
   settings_[std::size_t(Setting::left_stick)] = float(LeftStick::game);
   settings_[std::size_t(Setting::refresh_rate)] = 60;
+  settings_[std::size_t(Setting::arm_length)] = 1.2f;
   height_ = settings_[std::size_t(Setting::eye_height)];
   for (int i = 0; i < 2; ++i) {
     hands_[i].position = kRest[i];
@@ -104,11 +106,27 @@ void Rig::release(int hand) {
   std::lock_guard lock(mutex_);
   hands_[hand].held = false;
 }
+void Rig::stretch(int hand, float x, float y, bool pokes) {
+  const auto view = multiply(about_y(yaw_), about_x(pitch_));
+  Arm arm;
+  arm.active = true;
+  arm.pokes = pokes;
+  arm.length = kArmFrom;
+  arm.view = view;
+  arm.along = rotate(view, ray(std::clamp(x, -1.f, 1.f), std::clamp(y, -1.f, 1.f)));
+  arms_[hand] = arm;
+}
 void Rig::reach(int hand, float x, float y) {
   if (hand < 0 || hand > 1) return;
   std::lock_guard lock(mutex_);
-  const auto view = multiply(about_y(yaw_), about_x(pitch_));
-  arms_[hand] = {true, false, kArmFrom, view, rotate(view, ray(std::clamp(x, -1.f, 1.f), std::clamp(y, -1.f, 1.f))), {}};
+  stretch(hand, x, y, false);
+}
+void Rig::poke(float x, float y) {
+  std::lock_guard lock(mutex_);
+  int hand = x < -0.15f ? 0 : 1;  // the nearer one, unless it holds on to something
+  if (arms_[hand].active && !arms_[hand].pokes) hand = 1 - hand;
+  if (arms_[hand].active && !arms_[hand].pokes) return;
+  stretch(hand, x, y, true);
 }
 void Rig::pull(int hand, float across, float up) {
   if (hand < 0 || hand > 1 || !std::isfinite(across) || !std::isfinite(up)) return;
@@ -147,6 +165,7 @@ void Rig::set(Setting setting, float value) {
     case Setting::vertical_fov: value = std::clamp(value, 40.f, 110.f); break;
     case Setting::eye_height: value = std::clamp(value, 0.3f, 2.5f); break;
     case Setting::reach: value = std::clamp(value, 0.2f, 1.2f); break;
+    case Setting::arm_length: value = std::clamp(value, 0.3f, 1.5f); break;
     case Setting::refresh_rate: value = std::clamp(value, 30.f, 144.f); break;
     default: break;
   }
@@ -264,17 +283,21 @@ RigState Rig::advance(std::int64_t now) {
     }
     auto& arm = arms_[i];
     if (arm.active) {
+      const float straight = settings_[std::size_t(Setting::arm_length)];
       if (!arm.settled) {
-        arm.length = std::min(kArmLength, arm.length + kArmSpeed * dt);
-        arm.settled = arm.length >= kArmLength;
+        arm.length = std::min(straight, arm.length + kArmSpeed * dt);
+        arm.settled = arm.length >= straight;
+      } else {
+        arm.rested += dt;
       }
       auto at = arm.along * arm.length + arm.drag;
-      if (const float far = length(at); far > kArmLimit) at = at * (kArmLimit / far);
+      if (const float far = length(at); far > straight + kArmSlack) at = at * ((straight + kArmSlack) / far);
       // It stays in the room while the head turns.
       const auto level = inverse(state_.head.orientation);
       position = rotate(level, at);
       direction = rotate(level, arm.along);
       follow = kReachFollow;
+      if (arm.pokes && arm.rested > kPokeRest) arm.active = false;
     }
     if (swinging && !h.held && !taps && !arm.active) {
       // Down is down wherever the player looks.
@@ -299,7 +322,8 @@ RigState Rig::advance(std::int64_t now) {
     s.grip = compose(s.aim, {kGripFromAim, kGripOffset});
     s.trigger = pressed(i ? Button::right_trigger : Button::left_trigger);
     if (taps && taps_.front().pressed && !taps_.front().released) s.trigger = 1;
-    s.squeeze = pressed(i ? Button::right_grip : Button::left_grip);
+    // The hand closes where it arrives: what a game lets it hold must be in reach by then.
+    s.squeeze = arm.active ? float(arm.settled && !arm.pokes) : pressed(i ? Button::right_grip : Button::left_grip);
     s.stick = sticks[i];
     s.primary = pressed(i ? Button::a : Button::x) > 0.5f;
     s.secondary = pressed(i ? Button::b : Button::y) > 0.5f;

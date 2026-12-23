@@ -6,11 +6,15 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.XmlResourceParser;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,6 +39,20 @@ final class Importer {
     private static final ReentrantLock BUSY = new ReentrantLock();
 
     private Importer() {}
+
+    /** The names in a folder, which are written apart from the files. */
+    private static void sync(File folder) {
+        try {
+            FileDescriptor open = Os.open(folder.getPath(), OsConstants.O_RDONLY, 0);
+            try {
+                Os.fsync(open);
+            } finally {
+                Os.close(open);
+            }
+        } catch (ErrnoException ignored) {
+            // It is written a little later.
+        }
+    }
 
     interface Progress { void at(long bytes); }
 
@@ -89,8 +107,9 @@ final class Importer {
         if (!incoming.mkdirs()) throw new IOException("no room for the game");
         try {
             File apk = new File(incoming, "game.apk");
-            try (OutputStream out = new FileOutputStream(apk)) {
+            try (FileOutputStream out = new FileOutputStream(apk)) {
                 copy(source, out, progress);
+                Game.sync(out);
             }
             String name = look(context, incoming, apk);
             apk.setReadOnly();
@@ -104,6 +123,7 @@ final class Importer {
                 before.renameTo(home);
                 throw new IOException("the game cannot be stored");
             }
+            sync(games);
             File data = new File(before, "data");
             if (data.exists() && !data.renameTo(new File(home, "data"))) {
                 delete(home);
@@ -155,8 +175,9 @@ final class Importer {
                 // Ours takes the place of the game's own way to a headset.
                 if (!prepared && library.equals("libopenxr_loader.so")) continue;
                 File file = new File(libraries, library);
-                try (InputStream in = zip.getInputStream(zip.getEntry(LIBRARIES + library)); OutputStream out = new FileOutputStream(file)) {
+                try (InputStream in = zip.getInputStream(zip.getEntry(LIBRARIES + library)); FileOutputStream out = new FileOutputStream(file)) {
                     copy(in, out, null);
+                    Game.sync(out);
                 }
                 file.setReadOnly();
             }

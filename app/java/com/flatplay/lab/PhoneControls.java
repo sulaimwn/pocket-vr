@@ -163,9 +163,17 @@ final class PhoneControls extends View {
             }
             text.setColor(on ? Color.BLACK : Color.WHITE);
             text.setAlpha(Math.min(255, alpha + 60));
-            String label = c.kind == MODE && hands ? "Hands" : settings.climbs() && grips(c) ? "Grab" : c.label;
+            String label = c.kind == MODE && hands ? "Hands" : settings.climbs && grips(c) ? "Grab" : c.label;
             text.setTextSize(c.r * (label.length() > 2 ? 0.55f : 0.8f));
             canvas.drawText(label, c.x, c.y - (text.ascent() + text.descent()) / 2, text);
+        }
+        if (settings.climbs && !hands && !editing) {  // where the hands will reach
+            fill.setColor(Color.BLACK);
+            fill.setAlpha(alpha / 2);
+            canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, 4 * dp, fill);
+            fill.setColor(Color.WHITE);
+            fill.setAlpha(Math.min(255, alpha + 60));
+            canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, 2.5f * dp, fill);
         }
         if (editing) {
             text.setColor(Color.YELLOW);
@@ -244,7 +252,7 @@ final class PhoneControls extends View {
             int hand = x < getWidth() / 2f ? 0 : 1;
             for (int i = 0; i < fingers.size(); i++)
                 if (fingers.valueAt(i).hand == hand) return;  // that hand is held already
-            if (settings.climbs()) {
+            if (settings.climbs) {
                 finger.arm = finger.hand = hand;
                 PhoneRuntime.reach(hand, across(x), upward(y));
                 return;
@@ -264,10 +272,10 @@ final class PhoneControls extends View {
             c.since = finger.start;
             c.pressed = true;
             PhoneRuntime.button(PhoneRuntime.TOUCH, c.kind, 1);
-            if (settings.climbs() && grips(c)) {
+            if (settings.climbs && grips(c)) {
                 finger.arm = c.hand;
                 // Where the player looks, a little to the hand's own side.
-                PhoneRuntime.reach(c.hand, c.hand == 0 ? -0.12f : 0.12f, 0);
+                PhoneRuntime.reach(c.hand, c.hand == 0 ? -0.04f : 0.04f, 0);
             }
         }
     }
@@ -331,7 +339,8 @@ final class PhoneControls extends View {
                 if (finger.grabs) press(grip(finger.hand), false);
                 lifted[finger.hand] = now;
             } else if (!hands && !finger.moved && now - finger.start < TAP_MILLIS) {
-                PhoneRuntime.tap(across(x), upward(y));
+                if (settings.climbs) PhoneRuntime.poke(across(x), upward(y));
+                else PhoneRuntime.tap(across(x), upward(y));
             }
         } else if (c.kind == STICK) {
             c.pressed = false;
@@ -341,7 +350,7 @@ final class PhoneControls extends View {
             host.openMenu();
         } else if (c.kind >= 0) {
             c.pressed = false;
-            boolean grip = grips(c) && !settings.climbs();
+            boolean grip = grips(c) && !settings.climbs;
             // A short press of a grip keeps the hand closed until the next.
             c.latched = grip && settings.latchGrips && now - c.since < LATCH_MILLIS && !c.latched;
             PhoneRuntime.button(PhoneRuntime.TOUCH, c.kind, c.latched ? 1 : 0);

@@ -13,7 +13,8 @@ final class PhoneRuntime {
     static final int TOUCH = 0, GAMEPAD = 1;
     static final int LEFT_TRIGGER = 0, RIGHT_TRIGGER = 1, LEFT_GRIP = 2, RIGHT_GRIP = 3, X = 4, Y = 5, A = 6, B = 7,
             LEFT_STICK = 8, RIGHT_STICK = 9, MENU = 10, BUTTONS = 11;
-    static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4;
+    static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4,
+            ARM_LENGTH = 5;
     static final int STICK_GAME = 0, STICK_WALKS = 1, STICK_SWINGS_ARMS = 2;
 
     static volatile boolean vibration = true;
@@ -57,8 +58,10 @@ final class PhoneRuntime {
     static native void stick(int source, int hand, float x, float y);
     static native void hold(int hand, float x, float y);
     static native void release(int hand);
-    /** The arm stretches along the line of sight until its hand touches something, and stays there (rig.h). */
+    /** The arm stretches along the line of sight until its hand touches something, and holds on there (rig.h). */
     static native void reach(int hand, float x, float y);
+    /** The hand goes to what is seen there, presses it and comes back. */
+    static native void poke(float x, float y);
     static native void pull(int hand, float across, float up);
     static native void let(int hand);
     static native void tap(float x, float y);

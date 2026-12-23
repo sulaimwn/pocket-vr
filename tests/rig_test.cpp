@@ -298,3 +298,29 @@ TEST_CASE("an arm that meets nothing stops when it is straight, and pulls from t
   rig.release_all();
   CHECK(length(clock.run(90).hands[0].aim.position - s.head.position) < 0.7f);
 }
+
+TEST_CASE("a hand closes only where it arrives, and a poke comes back by itself, open") {
+  Rig rig;
+  Clock clock{rig};
+  clock.run(60);
+  rig.button(Source::touch, Button::left_grip, 1);
+  rig.reach(0, 0, 0);
+  CHECK(clock.run(3).hands[0].squeeze == 0);
+  CHECK(clock.run(40).hands[0].squeeze == 1);
+  rig.poke(-0.5f, 0);  // the left hand holds on: the right one goes
+  bool out = false, closed = false;
+  for (int i = 0; i < 40; ++i) {
+    const auto s = clock.run();
+    out |= length(s.hands[1].aim.position - s.head.position) > 1.1f;
+    closed |= s.hands[1].squeeze > 0;
+    CHECK(s.hands[0].squeeze == 1);
+  }
+  CHECK(out);
+  CHECK_FALSE(closed);
+  const auto s = clock.run(60);
+  CHECK(length(s.hands[1].aim.position - s.head.position) < 0.7f);
+  rig.let(0);
+  rig.button(Source::touch, Button::left_grip, 0);
+  rig.buttons_read();
+  CHECK(clock.run(2).hands[0].squeeze == 0);
+}
