@@ -556,6 +556,7 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
 }  // namespace
 
 extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void*, size_t) {
+  g_stop = false;  // Android may have made its screen anew
   auto* worker = new std::thread([activity, vm = activity->vm] {
     JNIEnv* env = nullptr;
     vm->AttachCurrentThread(&env, nullptr);

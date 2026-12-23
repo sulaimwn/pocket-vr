@@ -32,6 +32,6 @@
             android:screenOrientation="sensorLandscape" android:enableOnBackInvokedCallback="true"
             android:supportsPictureInPicture="true"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode" />
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender" />
     </application>
 </manifest>
