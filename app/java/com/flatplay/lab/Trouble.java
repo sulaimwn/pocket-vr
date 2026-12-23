@@ -36,9 +36,11 @@ final class Trouble {
         }
         String report = Report.read(data);
         if (report.contains("no way to open this game")) return game.label + " starts in a way FlatPlay can't open yet.";
-        if (report.contains("closed itself before")) return game.label + " closed itself before it showed a picture.";
         ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(context) : null;
         int why = end == null ? 0 : end.getReason();
+        // Its own code may end the process without a word to Android.
+        if (report.contains("closed itself before") || why == ApplicationExitInfo.REASON_EXIT_SELF && !report.contains("picture is on the screen"))
+            return game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
         if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
                 || why == ApplicationExitInfo.REASON_CRASH_NATIVE) return game.label + " crashed.";
         if (why == ApplicationExitInfo.REASON_ANR) return game.label + " stopped answering, so Android closed it.";

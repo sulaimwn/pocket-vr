@@ -59,14 +59,17 @@ class Compositor {
  public:
   virtual ~Compositor() = default;
   virtual std::span<const std::int64_t> formats() const = 0;
-  virtual XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out) = 0;
+  // `count` images of any format the driver has, for games that choose both (vrapi.cpp); else three of ours, or one that stays.
+  virtual XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count = 0) = 0;
   // Row zero of an image is its bottom (OpenGL ES) or its top (Vulkan).
   virtual bool bottom_up() const = 0;
   virtual void present(std::span<const Draw> draws) = 0;
 };
 // Each logs why and returns null when the binding cannot be used.
 std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding);
-std::unique_ptr<Compositor> make_vulkan_compositor(const XrGraphicsBindingVulkanKHR& binding);
+// `left`: how the game leaves its images. OpenXR's leave them to be drawn on, the older system's to be sampled.
+std::unique_ptr<Compositor> make_vulkan_compositor(const XrGraphicsBindingVulkanKHR& binding,
+                                                   VkImageLayout left = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 // What the game's Vulkan instance and device need for the screen.
 inline constexpr const char* kVulkanInstanceExtensions[]{"VK_KHR_surface", "VK_KHR_android_surface"};
 inline constexpr const char* kVulkanDeviceExtensions[]{"VK_KHR_swapchain"};

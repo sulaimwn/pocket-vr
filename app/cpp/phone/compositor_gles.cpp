@@ -96,10 +96,9 @@ struct Context {
 
 class GlesImages final : public Images {
  public:
-  GlesImages(std::shared_ptr<Context> context, const XrSwapchainCreateInfo& info)
-      : context_(std::move(context)), array_(info.arraySize > 1), cube_(info.faceCount == 6),
-        encode_(info.format == GL_SRGB8_ALPHA8 || info.format == GL_RGBA16F || info.format == GL_R11F_G11F_B10F) {
-    names_.resize(info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3);
+  GlesImages(std::shared_ptr<Context> context, const XrSwapchainCreateInfo& info, std::uint32_t count)
+      : context_(std::move(context)), array_(info.arraySize > 1), cube_(info.faceCount == 6), encode_(linear(info.format)) {
+    names_.resize(count ? count : info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3);
     fences_.resize(names_.size());
   }
   ~GlesImages() override {
@@ -109,6 +108,13 @@ class GlesImages final : public Images {
     for (auto fence : fences_)
       if (fence) glDeleteSync(fence);
     glDeleteTextures(GLsizei(names_.size()), names_.data());
+  }
+  // Sampling gives light, not what a screen shows.
+  static bool linear(std::int64_t format) {
+    return format == GL_SRGB8_ALPHA8 || format == GL_RGBA16F || format == GL_R11F_G11F_B10F ||
+           format == GL_COMPRESSED_SRGB8_ETC2 || format == GL_COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2 ||
+           format == GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC ||
+           (format >= GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4 && format <= GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x12);
   }
   bool create(const XrSwapchainCreateInfo& info) {
     std::lock_guard lock(context_->mutex);
@@ -213,14 +219,14 @@ class GlesCompositor final : public Compositor {
   }
   std::span<const std::int64_t> formats() const override { return kFormats; }
   bool bottom_up() const override { return true; }
-  XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out) override {
-    if (std::ranges::find(kFormats, info.format) == std::end(kFormats)) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+  XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count) override {
+    if (!count && std::ranges::find(kFormats, info.format) == std::end(kFormats)) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
     // A cube is made for the games that ask for one, and never drawn (layers.cpp).
     const bool cube = info.faceCount == 6 && info.arraySize == 1 && info.width == info.height;
     if ((info.faceCount != 1 && !cube) || info.sampleCount != 1 ||
         (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))
       return XR_ERROR_FEATURE_UNSUPPORTED;
-    auto images = std::make_shared<GlesImages>(context_, info);
+    auto images = std::make_shared<GlesImages>(context_, info, count);
     if (!images->create(info)) return XR_ERROR_RUNTIME_FAILURE;
     out = std::move(images);
     return XR_SUCCESS;

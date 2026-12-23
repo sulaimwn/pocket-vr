@@ -1,4 +1,4 @@
 {
-  global: xr*; Java_com_flatplay_lab_PhoneRuntime_*;
+  global: xr*; vrapi_*; _Z*vrapi_*; Java_com_flatplay_lab_PhoneRuntime_*;
   local: *;
 };

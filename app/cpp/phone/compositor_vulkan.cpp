@@ -45,6 +45,7 @@ struct Device {
   VkDevice device{};
   VkQueue queue{};
   std::uint32_t family = 0;
+  VkImageLayout left = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;  // how the game leaves its pictures
 
   std::uint32_t memory_type(std::uint32_t bits, VkMemoryPropertyFlags wanted) const {
     VkPhysicalDeviceMemoryProperties memory{};
@@ -70,7 +71,7 @@ class VulkanImages final : public Images {
     for (auto image : images_) vkDestroyImage(device_->device, image, nullptr);
     for (auto memory : memory_) vkFreeMemory(device_->device, memory, nullptr);
   }
-  bool create(const XrSwapchainCreateInfo& info) {
+  bool create(const XrSwapchainCreateInfo& info, std::uint32_t count) {
     VkImageCreateInfo create{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     create.imageType = VK_IMAGE_TYPE_2D;
     create.format = VkFormat(info.format);
@@ -107,8 +108,8 @@ class VulkanImages final : public Images {
       create.pNext = &formats;
     }
     create.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    const auto count = info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3;
-    for (int i = 0; i < count; ++i) {
+    if (!count) count = info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3;
+    for (std::uint32_t i = 0; i < count; ++i) {
       VkImage image{};
       if (vkCreateImage(device_->device, &create, nullptr, &image) != VK_SUCCESS) return false;
       images_.push_back(image);
@@ -157,8 +158,7 @@ class VulkanImages final : public Images {
       VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
       barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
       barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-      barrier.newLayout =
-          depth_ ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+      barrier.newLayout = depth_ ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : device_->left;
       barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
       barrier.image = image;
       const VkImageAspectFlags aspect = !depth_    ? VK_IMAGE_ASPECT_COLOR_BIT
@@ -274,15 +274,15 @@ class VulkanCompositor final : public Compositor {
   }
   std::span<const std::int64_t> formats() const override { return formats_; }
   bool bottom_up() const override { return false; }
-  XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out) override {
-    if (std::ranges::find(formats_, info.format) == formats_.end()) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+  XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count) override {
+    if (!count && std::ranges::find(formats_, info.format) == formats_.end()) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
     // A cube is made for the games that ask for one, and never drawn (layers.cpp).
     const bool cube = info.faceCount == 6 && info.arraySize == 1 && info.width == info.height;
     if ((info.faceCount != 1 && !cube) || info.sampleCount != 1 ||
         (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))
       return XR_ERROR_FEATURE_UNSUPPORTED;
     auto images = std::make_shared<VulkanImages>(device_, info);
-    if (!images->create(info)) {
+    if (!images->create(info, count)) {
       PHONE_WARN("swapchain images failed: %ux%u, format %lld", info.width, info.height, static_cast<long long>(info.format));
       return XR_ERROR_RUNTIME_FAILURE;
     }
@@ -638,8 +638,7 @@ class VulkanCompositor final : public Compositor {
       if (std::ranges::find(seen, image) != seen.end()) continue;
       seen.push_back(image);
       VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-      // Released images are in this layout (XR_KHR_vulkan_enable).
-      barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+      barrier.oldLayout = device_->left;
       barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
       barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
       barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -723,12 +722,13 @@ class VulkanCompositor final : public Compositor {
 };
 }  // namespace
 
-std::unique_ptr<Compositor> make_vulkan_compositor(const XrGraphicsBindingVulkanKHR& binding) {
+std::unique_ptr<Compositor> make_vulkan_compositor(const XrGraphicsBindingVulkanKHR& binding, VkImageLayout left) {
   auto device = std::make_shared<Device>();
   device->instance = binding.instance;
   device->physical = binding.physicalDevice;
   device->device = binding.device;
   device->family = binding.queueFamilyIndex;
+  device->left = left;
   vkGetDeviceQueue(binding.device, binding.queueFamilyIndex, binding.queueIndex, &device->queue);
   auto out = std::make_unique<VulkanCompositor>(std::move(device));
   if (!out->init()) {

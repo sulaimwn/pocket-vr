@@ -20,9 +20,12 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
 
+    <!-- Older games keep notes in the unused bits of addresses, or count on them being near each other,
+         as they were on the Android they were made for: nothing here may use those bits. -->
     <application android:name=".LabApplication" android:label="FlatPlay (test)" android:icon="@mipmap/icon"
         android:appComponentFactory="com.flatplay.lab.GameFactory"
         android:appCategory="game" android:allowBackup="false" android:largeHeap="true"
+        android:allowNativeHeapPointerTagging="false" android:memtagMode="off" android:gwpAsanMode="never"
         android:extractNativeLibs="true" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:theme="@style/Library"

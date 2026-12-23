@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Opens games inside the test app on a running emulator and looks at the screen.
 
-  open_test.py flatplay.apk out/ [--demo demo-gles.apk] [--unity demo-unity.apk] [--quake quakequest.apk]
+  open_test.py flatplay.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk] [--quake quakequest.apk]
   open_test.py flatplay.apk out/ --game any.apk
+
+--angle draws with the OpenGL ES of Chrome's makers instead of the emulator's own, which
+is older than what games for a headset ask for.
 
 A demo passes when its coloured squares are where the player should see them,
 its picture is back after leaving, and nothing the app's own code did used a
@@ -68,13 +71,14 @@ def keep(name):
 # Where the demo's squares are, for eyes 1.6 m up and a 75 degree view.
 SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
            "orange panel": ((255, 149, 0), (0.9, 1.92, -3)), "flipped panel": ((255, 149, 0), (-0.9, 2.08, -3))}
+CURVED = {"curved panel": ((255, 0, 255), (0, 2.8, -3)), "its lower half": ((0, 255, 255), (0, 2.6, -3))}  # only the older system's
 
 
 def squares(name):
     w, h, at = picture(name)
     if w <= h: return bad.append(f"{name}: the game is not on its side")
     half = h / 2 / math.tan(math.radians(37.5))
-    for what, (color, (x, y, z)) in SQUARES.items():
+    for what, (color, (x, y, z)) in {**SQUARES, **(CURVED if "vrapi" in name else {})}.items():
         seen = at(w / 2 + x / -z * half, h / 2 - (y - 1.6) / -z * half)
         if any(abs(a - b) > 12 for a, b in zip(seen, color)): bad.append(f"{name}: {what} should be {color}, it is {seen}")
 
@@ -176,9 +180,9 @@ def game(apk):
     orders(add=push(apk), open="it")
     over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
-    if not until(r"FlatPhone.*session state 5|" + over, 240) or "session state 5" not in log():
+    if not until(r"the game's picture is on the screen|" + over, 240) or "picture is on the screen" not in log():
         picture("1-stuck"); keep("game")
-        return bad.append("it did not start its VR session")
+        return bad.append("it showed no picture")
     time.sleep(15); picture("1-start")
     for i, (what, do) in enumerate((("waited", lambda: time.sleep(20)), ("pressed-a", lambda: press(a)), ("pressed-a-again", lambda: press(a)),
                                     ("trigger", lambda: press(trigger)), ("menu-button", lambda: press(menu)), ("a-third", lambda: press(a)),
@@ -195,10 +199,11 @@ def game(apk):
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
-p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path)
+p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--angle", action="store_true")
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
+if args.angle: sh(f"settings put global angle_gl_driver_selection_pkgs {APP}; settings put global angle_gl_driver_selection_values angle")
 if args.game: game(args.game)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)

@@ -4,12 +4,15 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * One imported game: an unchanged copy of its APK, its libraries unpacked, and
@@ -19,7 +22,7 @@ import java.util.Set;
 final class Game {
     static final String PROCESS = ":game";
     static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
-    private static final String DETAILS = "2";              // a new number when more is kept about a game
+    private static final String DETAILS = "3";              // a new number when more is kept about a game
 
     final File home;             // <app data>/files/games/<package>
     final String name;           // the game's package
@@ -28,6 +31,7 @@ final class Game {
     final String application;    // its own application class, or PLAIN
     final List<String> screens;  // its other screens, the likeliest first
     final List<String> services;
+    final Map<String, String> names;  // of libraries: what it looks for, and which of ours that is
     final boolean complete;      // false when it was added by a version that kept less about it
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
 
@@ -39,6 +43,8 @@ final class Game {
         application = about.getProperty("application", PLAIN);
         screens = list(about.getProperty("screens", ""));
         services = list(about.getProperty("services", ""));
+        names = new TreeMap<>();
+        for (String pair : list(about.getProperty("names", ""))) names.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
         complete = DETAILS.equals(about.getProperty("details"));
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
     }
@@ -68,7 +74,7 @@ final class Game {
     }
 
     static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
-            boolean prepared) throws IOException {
+            Map<String, String> names, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
@@ -76,6 +82,9 @@ final class Game {
         about.setProperty("application", application == null ? PLAIN : application);
         about.setProperty("screens", String.join(",", screens));
         about.setProperty("services", String.join(",", services));
+        List<String> pairs = new ArrayList<>();
+        names.forEach((theirs, ours) -> pairs.add(theirs + "=" + ours));
+        about.setProperty("names", String.join(",", pairs));
         about.setProperty("details", DETAILS);
         about.setProperty("prepared", Boolean.toString(prepared));
         store(new File(home, "about"), about);

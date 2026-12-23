@@ -28,7 +28,6 @@ using Lock = std::unique_lock<std::recursive_mutex>;
 constexpr XrSystemId kSystem = 1;
 constexpr XrVersion kApi = XR_MAKE_VERSION(1, 1, 0);
 constexpr std::uint32_t kMaxImage = 8192, kMaxLayers = 16;
-constexpr float kEyeDistance = 0.063f;
 
 struct Extension { const char* name; std::uint32_t version; };
 constexpr Extension kExtensions[]{
@@ -122,18 +121,33 @@ void Session::update() {
     if (state == XR_SESSION_STATE_SYNCHRONIZED) change(XR_SESSION_STATE_STOPPING);
   }
 }
+bool visible() { return g_visible; }
 int playing() { return g_playing; }
+void set_playing(bool on) { g_playing = on ? ++g_sessions : 0; }
+std::int64_t Beat::period() { return std::int64_t(1e9 / rig().get(Setting::refresh_rate)); }
+std::int64_t Beat::next() {
+  const auto now = now_ns();
+  auto at = last + period();
+  if (at < now || at > now + 2 * period()) at = now;
+  return last = at;
+}
+void sleep_until(std::int64_t time) {
+  const timespec until{time_t(time / 1'000'000'000), long(time % 1'000'000'000)};
+  while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, nullptr) == EINTR) {}
+}
 void set_visible(bool visible) {
   Lock lock(g_lock);
   g_visible = visible;
   if (!visible) rig().release_all();
   if (g_session) g_session->update();
+  vrapi_visible(visible);
 }
 void set_view_size(std::uint32_t width, std::uint32_t height) {
   Lock lock(g_lock);
   g_view_width = std::clamp(width, 64u, 4096u) & ~7u;
   g_view_height = std::clamp(height, 64u, 4096u) & ~7u;
 }
+std::pair<std::uint32_t, std::uint32_t> view_size() { return {g_view_width, g_view_height}; }
 void set_vibrate(void (*vibrate)(int, int)) { g_vibrate = vibrate; }
 void vibrate(int milliseconds, int strength) {
   if (g_vibrate) g_vibrate(milliseconds, strength);
@@ -451,7 +465,7 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
   session->instance = instance;
   session->handle = add_object(session);
   g_session = session;
-  g_playing = ++g_sessions;
+  set_playing(true);
   *out = to_handle<XrSession>(session->handle);
   session->change(XR_SESSION_STATE_IDLE);
   session->update();
@@ -472,7 +486,7 @@ API destroy_session(XrSession handle) {
     return event.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED;
   });
   g_session.reset();
-  g_playing = 0;
+  set_playing(false);
   session->begun.notify_all();
   // The last frame may still be drawing on another thread.
   lock.unlock();
@@ -489,7 +503,7 @@ API begin_session(XrSession handle, const XrSessionBeginInfo* info) {
   session->running = true;
   session->frame_waited = session->frame_begun = false;
   session->extra_waits = 0;
-  session->next_frame = 0;
+  session->beat = {};
   return XR_SUCCESS;
 }
 API end_session(XrSession handle) {
@@ -521,19 +535,13 @@ API wait_frame(XrSession handle, const XrFrameWaitInfo*, XrFrameState* out) {
                           [&] { return !session->frame_waited || !session->running; });
   if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
   const bool shown = visible_state(session->state);
-  const auto period = std::int64_t(1e9 / rig().get(Setting::refresh_rate));
-  const auto now = now_ns();
-  // Late frames start a new beat rather than chase the old one.
-  auto at = session->next_frame + period;
-  if (at < now || at > now + 2 * period) at = now;
-  session->next_frame = at;
+  const auto period = Beat::period(), at = session->beat.next();
   if (session->state == XR_SESSION_STATE_READY) {
     session->change(XR_SESSION_STATE_SYNCHRONIZED);
     session->update();
   }
   lock.unlock();
-  const timespec until{time_t(at / 1'000'000'000), long(at % 1'000'000'000)};
-  while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, nullptr) == EINTR) {}
+  sleep_until(at);
   if (!shown) std::this_thread::sleep_for(std::chrono::milliseconds(20));
   lock.lock();
   if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;

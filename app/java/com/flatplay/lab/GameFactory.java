@@ -35,6 +35,7 @@ public final class GameFactory extends AppComponentFactory {
         if (game == null) return ours;
         Report.step("opening " + game.label + " (" + game.name + ")");
         StringBuilder classes = new StringBuilder();
+        Names.link(game, app.nativeLibraryDir);
         try {
             Children.prepare(game);  // done already when it was opened from the library
             for (File file : Children.files(game)) classes.append(file.getPath()).append(File.pathSeparator);

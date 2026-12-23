@@ -151,7 +151,16 @@ final class Importer {
     private static void describe(PackageManager packages, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = packages.getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : Names.of(libraries(info)), prepared);
+    }
+
+    private static Set<String> libraries(PackageInfo info) throws IOException {
+        Set<String> names = new HashSet<>();
+        try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
+            for (ZipEntry entry : Collections.list(zip.entries()))
+                if (entry.getName().startsWith(LIBRARIES) && entry.getName().endsWith(".so")) names.add(entry.getName().substring(LIBRARIES.length()));
+        }
+        return names;
     }
 
     /** For a game that was added by an older version of this app: what that did not keep. */
@@ -192,25 +201,18 @@ final class Importer {
         if (manifest.split) throw new Refused("This is only one part of a game. It needs the whole APK.");
         if (manifest.screen == null) throw new Refused("This file has no game to start.");
 
-        Set<String> names = new HashSet<>();
+        Set<String> names = libraries(info);
         try (ZipFile zip = new ZipFile(apk)) {
             boolean narrow = false;
-            for (ZipEntry entry : Collections.list(zip.entries())) {
-                narrow |= entry.getName().startsWith("lib/armeabi");
-                if (entry.getName().startsWith(LIBRARIES) && entry.getName().endsWith(".so"))
-                    names.add(entry.getName().substring(LIBRARIES.length()));
-            }
+            for (ZipEntry entry : Collections.list(zip.entries())) narrow |= entry.getName().startsWith("lib/armeabi");
             if (names.isEmpty())
                 throw new Refused(narrow ? "This is a 32-bit game. FlatPlay plays 64-bit games only for now." : "This game has no code for this phone.");
             boolean prepared = names.contains("libventure_phone_runtime.so");
-            if (!prepared && names.contains("libvrapi.so") && !names.contains("libopenxr_loader.so"))
-                throw new Refused("This game uses Quest's older VR system. FlatPlay cannot play those yet.");
             File libraries = new File(folder, "lib");
             if (!libraries.mkdirs()) throw new IOException("no room for the game's libraries");
             for (String library : names) {
                 if (library.contains("/")) continue;
-                // Ours takes the place of the game's own way to a headset.
-                if (!prepared && library.equals("libopenxr_loader.so")) continue;
+                if (!prepared && Names.isOurs(library)) continue;
                 File file = new File(libraries, library);
                 try (InputStream in = zip.getInputStream(zip.getEntry(LIBRARIES + library)); FileOutputStream out = new FileOutputStream(file)) {
                     copy(in, out, null);

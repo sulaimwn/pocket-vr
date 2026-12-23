@@ -369,8 +369,17 @@ std::vector<int> haptic_hands(const Session& session, const XrHapticActionInfo& 
       out.push_back(binding.input.hand);
   return out;
 }
+}  // namespace
+void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude) {
+  const int milliseconds = nanoseconds <= 0 ? 15 : int(std::clamp<std::int64_t>(nanoseconds / 1'000'000, 10, 2000));
+  const int strength = int(std::clamp(amplitude, 0.f, 1.f) * 255);
+  if (strength <= 0) return;
+  for (const int hand : hands)
+    if (rig().touched(hand)) PHONE_LOG("the %s hand touched something", hand ? "right" : "left");
+  vibrate(milliseconds, strength);
+}
+namespace {
 API apply_haptics(XrSession handle, const XrHapticActionInfo* info, const XrHapticBaseHeader* feedback) {
-  int milliseconds = 0, strength = 0;
   std::vector<int> felt;
   {
     Lock lock(g_lock);
@@ -383,16 +392,9 @@ API apply_haptics(XrSession handle, const XrHapticActionInfo* info, const XrHapt
     if (session->state != XR_SESSION_STATE_FOCUSED) return XR_SESSION_NOT_FOCUSED;
     felt = haptic_hands(*session, *info, *action);
     if (felt.empty() || feedback->type != XR_TYPE_HAPTIC_VIBRATION) return XR_SUCCESS;
-    const auto& vibration = *reinterpret_cast<const XrHapticVibration*>(feedback);
-    milliseconds = vibration.duration <= 0 ? 15 : int(std::clamp<std::int64_t>(vibration.duration / 1'000'000, 10, 2000));
-    strength = int(std::clamp(vibration.amplitude, 0.f, 1.f) * 255);
   }
-  if (strength > 0) {
-    // In games that move by the hands this is a hand on a wall or the floor.
-    for (const int hand : felt)
-      if (rig().touched(hand)) PHONE_LOG("the %s hand touched something", hand ? "right" : "left");
-    vibrate(milliseconds, strength);
-  }
+  const auto& vibration = *reinterpret_cast<const XrHapticVibration*>(feedback);
+  shake(felt, vibration.duration, vibration.amplitude);
   return XR_SUCCESS;
 }
 API stop_haptics(XrSession handle, const XrHapticActionInfo* info) {

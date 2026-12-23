@@ -18,7 +18,7 @@ KEY=${FLATPLAY_KEY:-$HOME/.flatplay/dev.keystore}
 finish() { # unsigned.apk out.apk
   "$BT/zipalign" -f -P 16 4 "$1" "$1.aligned"; "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android --ks-key-alias dev --out "$2" "$1.aligned"; rm -f "$1" "$1.aligned" "$2.idsig"; }
 
-for kind in gles vulkan; do
+for kind in gles vulkan vrapi; do
   W=$OUT/demo-$kind; rm -rf "$W"; mkdir -p "$W/lib/arm64-v8a"; sed "s/demo @SUFFIX@/demo$([ $kind = vulkan ] || echo " $kind")/; s/@SUFFIX@/$kind/g" demo/AndroidManifest.xml > "$W/AndroidManifest.xml"
   "$STRIP" -o "$W/lib/arm64-v8a/libphonegame.so" "$OUT/native/demo-$kind/libphonegame.so"
   "$BT/aapt2" link -I "$JAR" --manifest "$W/AndroidManifest.xml" -o "$W/u.apk"; (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-$kind.apk"
@@ -39,7 +39,7 @@ java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
 "$BT/aapt2" link -I "$JAR" --manifest app/AndroidManifest.xml --java "$W/made" -o "$W/none.apk" "$W/res.zip"
 javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find app/java "$W/made" -name '*.java')
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
-cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; "$STRIP" -o "$W/lib/arm64-v8a/libopenxr_loader.so" "$OUT/native/libopenxr_loader.so"
+cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libno_camera.so; do "$STRIP" -o "$W/lib/arm64-v8a/$lib" "$OUT/native/$lib"; done
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (README)
   sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi

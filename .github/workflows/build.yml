@@ -59,7 +59,7 @@ jobs:
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --unity apks/demo-unity.apk --quake quake.apk
+          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --quake quake.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "seen-${{ matrix.android }}", path: seen, retention-days: 14 }
@@ -89,6 +89,13 @@ jobs:
               url: "https://github.com/SgtBilko76/Luanti-VR/releases/download/v0.1.2-beta/LuantiVR-0.1.2-beta.apk" }
           - { name: tankcommander, sha256: 85beb08772b11781ba9aabc6dd8166f88f38342264f7c7aedf5279a792d1daaf,
               url: "https://github.com/ibrews/TankCommanderVR/releases/download/v0.7.0/TankCommanderVR-0.7.0-code42.apk" }
+          # On Quest's older VR system: Godot, Unity with OpenGL ES, Unity with Vulkan.
+          - { name: beepsaber, sha256: 18fb621fd56826e1fd789bc4e3ab24369deb52bb2e4cbd876e93dd20eb7cbf25,
+              url: "https://github.com/NeoSpark314/BeepSaber/releases/download/v0.3.1/godot_beep_saber_0.3.1.apk" }
+          - { name: virtualdive, sha256: 3cae40fd2b3c64796760597052bb6e38b68a0a2de4083cc779f12650dd09fe2a,
+              url: "https://github.com/yayuniversal/First-Virtual-Dive/releases/download/v1.0/FirstVirtualDive.apk" }
+          - { name: classroom, sha256: 0cf4afad773471292c7ddcf60f69810de14de18dd7d6c1fb4a1e7473cec3ec1c,
+              url: "https://github.com/williamdsw/classroom-vr/releases/download/1.0.0/classroomvr.apk" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -109,7 +116,7 @@ jobs:
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --game game.apk
+          script: python3 -u tests/open_test.py apks/flatplay.apk seen --angle --game game.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "game-${{ matrix.name }}", path: seen, retention-days: 14 }

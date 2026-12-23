@@ -6,7 +6,10 @@ A game opens inside this app. Its file is not changed and nothing is installed.
 
 - `app/java`: the library (`MainActivity`, `LibraryView`, `Importer`), the container that opens a
   game, and the phone's screen and controls (`Phone*`).
-- `app/cpp/phone`: the headset a phone stands in for, an OpenXR runtime that is its own loader.
+- `app/cpp/phone`: the headset a phone stands in for. An OpenXR runtime that is its own loader, and
+  VrApi, the system Quest games used before (`vrapi.cpp`), on the same head, hands and screen.
+  Which parts of it games lean on was learnt from [Venture](https://github.com/Villagers654/Venture)
+  (GPL-3.0); none of the headset maker's files are used.
 - `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
   `tests/open_test.py` opens these and real games on an emulator.
 - `tools/build.sh`: builds `out/flatplay.apk` and the demo games.

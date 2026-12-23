@@ -95,6 +95,14 @@ struct Located {
 // A space in the stage at `time`.
 Located locate(const Space& space, XrTime time);
 
+// Frames come one refresh of the screen apart. Late ones start a new beat rather than chase the old one.
+struct Beat {
+  std::int64_t last = 0;
+  std::int64_t next();  // when the next is due
+  static std::int64_t period();
+};
+void sleep_until(std::int64_t time);
+
 struct Session : Object, std::enable_shared_from_this<Session> {
   std::uint64_t handle = 0;
   std::shared_ptr<Instance> instance;
@@ -106,7 +114,7 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   bool frame_waited = false, frame_begun = false;
   std::string last_drop;  // why the last frame was not shown, logged when it changes
   unsigned extra_waits = 0;  // frames waited for while an earlier one had not begun
-  std::int64_t next_frame = 0;
+  Beat beat;
   std::condition_variable_any begun;
   // Input (actions.cpp).
   bool attached = false;
@@ -121,11 +129,19 @@ extern std::shared_ptr<Session> g_session;
 
 // The activity shows the game (JNI).
 void set_visible(bool visible);
+bool visible();
+void vrapi_visible(bool visible);  // the same to a game of the older system (vrapi.cpp)
 int playing();  // the number of the game's VR session, which begins with 1; 0 while there is none
+void set_playing(bool on);
 // The size of the eye images recommended to the game.
 void set_view_size(std::uint32_t width, std::uint32_t height);
+std::pair<std::uint32_t, std::uint32_t> view_size();
 void set_vibrate(void (*vibrate)(int milliseconds, int strength));  // strength 1 to 255; 0 ms stops
 void vibrate(int milliseconds, int strength);
+// A game shakes these hands. In games that move by the hands this is a hand on a wall or the floor.
+void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude);
+
+inline constexpr float kEyeDistance = 0.063f;
 
 // Where an action space's hand is (actions.cpp).
 Located locate_action(const Space& space, XrTime time);
