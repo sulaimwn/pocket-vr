@@ -1,0 +1,4 @@
+{
+  global: xr*; Java_com_flatplay_lab_PhoneRuntime_*;
+  local: *;
+};

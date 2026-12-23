@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.flatplay.lab;
+
+import android.app.Activity;
+import android.app.Application;
+import android.app.NativeActivity;
+import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.graphics.PixelFormat;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.Choreographer;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+
+/**
+ * Shows the opened game: a window over the game's activity
+ * with the picture the phone runtime draws and the touch controls, the phone's
+ * gyroscope and a gamepad's input. The game's own window stays behind it,
+ * focused, as the game expects.
+ */
+final class PhoneScreen implements Application.ActivityLifecycleCallbacks, SurfaceHolder.Callback, SensorEventListener,
+        Choreographer.FrameCallback, PhoneControls.Host {
+    private static PhoneScreen instance;
+
+    private final Context context;
+    private final PhoneSettings settings;
+    private final SensorManager sensors;
+    private Activity activity;       // the one the window is over
+    private FrameLayout root;
+    private PhoneControls controls;
+    private View menu;
+    private Surface picture;
+    private long gyroTime, padTime;
+    private float padX, padY;        // the gamepad's right stick, when it looks
+
+    private PhoneScreen(Context context) {
+        this.context = context;
+        settings = new PhoneSettings(context);
+        sensors = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+    }
+
+    /** Before any of the game's code runs. Does nothing in a game adapted for a headset. */
+    @SuppressWarnings("deprecation")
+    static void start(Context context) {
+        if (instance != null || !(context.getApplicationContext() instanceof Application)) return;
+        if (!PhoneRuntime.load(context)) return;
+        Application application = (Application) context.getApplicationContext();
+        instance = new PhoneScreen(application);
+        DisplayMetrics size = new DisplayMetrics();
+        DisplayManager displays = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+        displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(size);
+        int width = Math.max(size.widthPixels, size.heightPixels), height = Math.min(size.widthPixels, size.heightPixels);
+        // The game draws each eye this large; the screen scales it.
+        int lines = Math.min(height, instance.settings.lines);
+        PhoneRuntime.start(Math.round((float) lines * width / height), lines);
+        instance.settings.apply();
+        application.registerActivityLifecycleCallbacks(instance);
+    }
+
+    // --- The window ---------------------------------------------------------------
+
+    @Override
+    public void onActivityCreated(Activity a, Bundle state) {
+        PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
+        a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    @Override
+    public void onActivityResumed(final Activity a) {
+        PhoneRuntime.visible(true);
+        wrapInput(a);
+        attachWhenReady(a, 0);
+        gyroTime = 0;
+        if (sensors != null) {
+            Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            if (gyro != null) sensors.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME);
+        }
+        padTime = 0;
+        Choreographer.getInstance().removeFrameCallback(this);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    // The activity's window gets its token a little after it resumes.
+    private void attachWhenReady(final Activity a, final int tries) {
+        final View decor = a.getWindow().getDecorView();
+        if (a.isFinishing() || a.isDestroyed()) return;
+        IBinder token = decor.getWindowToken();
+        if (token == null) {
+            if (tries < 200) decor.postDelayed(() -> attachWhenReady(a, tries + 1), 25);
+            return;
+        }
+        if (activity == a && root != null) return;
+        detach();
+        try {
+            attach(a, token);
+        } catch (RuntimeException e) {
+            Log.w("FlatPhone", "Could not show the game's picture", e);
+        }
+    }
+
+    private void attach(Activity a, IBinder token) {
+        root = new FrameLayout(a) {
+            @Override
+            public boolean dispatchGenericMotionEvent(MotionEvent event) {
+                return onPadMotion(event) || super.dispatchGenericMotionEvent(event);
+            }
+        };
+        SurfaceView view = new SurfaceView(a);
+        view.getHolder().addCallback(this);
+        controls = new PhoneControls(a, settings, this);
+        root.addView(view);
+        root.addView(controls);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT);
+        params.token = token;
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.setTitle("FlatPlay");
+        if (Build.VERSION.SDK_INT >= 30)
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        else if (Build.VERSION.SDK_INT >= 28)
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (Build.VERSION.SDK_INT >= 30) params.setFitInsetsTypes(0);
+        hideBars(root);
+        hideBars(a.getWindow().getDecorView());
+        a.getWindowManager().addView(root, params);
+        activity = a;
+    }
+
+    private void detach() {
+        if (root == null) return;
+        closeMenu();
+        try {
+            activity.getWindowManager().removeViewImmediate(root);
+        } catch (RuntimeException ignored) {
+            // Its activity took it away.
+        }
+        root = null;
+        controls = null;
+        activity = null;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void hideBars(View view) {
+        view.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @Override
+    public void onActivityPaused(Activity a) {
+        if (activity != null && activity != a) return;  // another activity of the game took over
+        if (controls != null) controls.letGo();
+        for (int i = 0; i < PhoneRuntime.BUTTONS; i++) PhoneRuntime.button(PhoneRuntime.GAMEPAD, i, 0);
+        padX = padY = 0;
+        PhoneRuntime.visible(false);
+        if (sensors != null) sensors.unregisterListener(this);
+        Choreographer.getInstance().removeFrameCallback(this);
+    }
+
+    @Override
+    public void onActivityDestroyed(Activity a) {
+        if (a == activity) detach();
+    }
+
+    @Override public void onActivityStarted(Activity a) {}
+    @Override public void onActivityStopped(Activity a) {}
+    @Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
+
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {}
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        picture = holder.getSurface();
+        requestRate();
+        PhoneRuntime.surface(picture, width, height);
+    }
+
+    // The display follows the game's frame rate where it can.
+    private void requestRate() {
+        if (picture == null || Build.VERSION.SDK_INT < 30) return;
+        try {
+            picture.setFrameRate(settings.rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        } catch (RuntimeException ignored) {
+            // Only a hint.
+        }
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        picture = null;
+        PhoneRuntime.surface(null, 0, 0);
+    }
+
+    // --- The gyroscope --------------------------------------------------------------
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        long last = gyroTime;
+        gyroTime = event.timestamp;
+        if (!settings.gyro || last == 0 || menu != null || activity == null) return;
+        float dt = Math.min((event.timestamp - last) * 1e-9f, 0.05f);
+        // The sensor's axes are the phone's, held upright; the game is held on its side.
+        int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
+        float x = event.values[0], y = event.values[1];
+        float yaw = rotation == Surface.ROTATION_90 ? x : rotation == Surface.ROTATION_270 ? -x : y;
+        float pitch = rotation == Surface.ROTATION_90 ? -y : rotation == Surface.ROTATION_270 ? y : x;
+        PhoneRuntime.look(yaw * dt, pitch * dt);
+    }
+
+    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+    // --- A gamepad -------------------------------------------------------------------
+
+    // Its events go to the game's focused window; look at them on their way in.
+    private void wrapInput(final Activity a) {
+        Window window = a.getWindow();
+        // A NativeActivity takes its input past the window. A game that plays in VR reads none there.
+        if (a instanceof NativeActivity) window.takeInputQueue(null);
+        final Window.Callback game = window.getCallback();
+        if (game == null || Proxy.isProxyClass(game.getClass())) return;
+        window.setCallback((Window.Callback) Proxy.newProxyInstance(PhoneScreen.class.getClassLoader(),
+                new Class<?>[] {Window.Callback.class}, (proxy, method, arguments) -> {
+                    if (method.getName().equals("dispatchKeyEvent") && onKey((KeyEvent) arguments[0])) return true;
+                    if (method.getName().equals("dispatchGenericMotionEvent")
+                            && onPadMotion((MotionEvent) arguments[0])) return true;
+                    try {
+                        return method.invoke(game, arguments);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                }));
+    }
+
+    private static int padButton(int key) {
+        switch (key) {
+            case KeyEvent.KEYCODE_BUTTON_A: return PhoneRuntime.A;
+            case KeyEvent.KEYCODE_BUTTON_B: return PhoneRuntime.B;
+            case KeyEvent.KEYCODE_BUTTON_X: return PhoneRuntime.X;
+            case KeyEvent.KEYCODE_BUTTON_Y: return PhoneRuntime.Y;
+            case KeyEvent.KEYCODE_BUTTON_L1: return PhoneRuntime.LEFT_GRIP;
+            case KeyEvent.KEYCODE_BUTTON_R1: return PhoneRuntime.RIGHT_GRIP;
+            case KeyEvent.KEYCODE_BUTTON_L2: return PhoneRuntime.LEFT_TRIGGER;
+            case KeyEvent.KEYCODE_BUTTON_R2: return PhoneRuntime.RIGHT_TRIGGER;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL: return PhoneRuntime.LEFT_STICK;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: return PhoneRuntime.RIGHT_STICK;
+            case KeyEvent.KEYCODE_BUTTON_START: return PhoneRuntime.MENU;
+            default: return -1;
+        }
+    }
+
+    private boolean onKey(KeyEvent event) {
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        int button = padButton(event.getKeyCode());
+        if (button >= 0) {
+            // A pad that measures its triggers also reports them as keys: the measure counts.
+            boolean measured = button == PhoneRuntime.LEFT_TRIGGER && leftTrigger(event.getDevice())
+                    || button == PhoneRuntime.RIGHT_TRIGGER && rightTrigger(event.getDevice());
+            if (!measured) PhoneRuntime.button(PhoneRuntime.GAMEPAD, button, down ? 1 : 0);
+            return true;
+        }
+        // A pad's B is KEYCODE_BUTTON_B; Back is the phone's.
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_SELECT) {
+            if (!down && !event.isCanceled()) {
+                if (menu == null) openMenu();
+                else closeMenu();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static float axis(MotionEvent event, int axis) {
+        float v = event.getAxisValue(axis);
+        return Math.abs(v) < 0.12f ? 0 : v;
+    }
+
+    private static boolean has(InputDevice device, int axis, int other) {
+        return device != null && (device.getMotionRange(axis, InputDevice.SOURCE_JOYSTICK) != null
+                || device.getMotionRange(other, InputDevice.SOURCE_JOYSTICK) != null);
+    }
+
+    private static boolean leftTrigger(InputDevice device) {
+        return has(device, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE);
+    }
+
+    private static boolean rightTrigger(InputDevice device) {
+        return has(device, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS);
+    }
+
+    private boolean onPadMotion(MotionEvent event) {
+        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) return false;
+        PhoneRuntime.stick(PhoneRuntime.GAMEPAD, 0, axis(event, MotionEvent.AXIS_X), -axis(event, MotionEvent.AXIS_Y));
+        float x = axis(event, MotionEvent.AXIS_Z), y = -axis(event, MotionEvent.AXIS_RZ);
+        padX = settings.padLooks ? x : 0;
+        padY = settings.padLooks ? y : 0;
+        PhoneRuntime.stick(PhoneRuntime.GAMEPAD, 1, settings.padLooks ? 0 : x, settings.padLooks ? 0 : y);
+        float left = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
+        float right = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
+        if (leftTrigger(event.getDevice())) PhoneRuntime.button(PhoneRuntime.GAMEPAD, PhoneRuntime.LEFT_TRIGGER, left);
+        if (rightTrigger(event.getDevice())) PhoneRuntime.button(PhoneRuntime.GAMEPAD, PhoneRuntime.RIGHT_TRIGGER, right);
+        return true;
+    }
+
+    @Override
+    public void doFrame(long time) {
+        Choreographer.getInstance().postFrameCallback(this);
+        float dt = padTime == 0 ? 0 : Math.min((time - padTime) * 1e-9f, 0.05f);
+        padTime = time;
+        // Slow near the middle, 150 degrees a second at the edge.
+        float speed = 2.6f * settings.lookSpeed * dt;
+        if (padX != 0 || padY != 0)
+            PhoneRuntime.look(-padX * Math.abs(padX) * speed, padY * Math.abs(padY) * speed * 0.7f);
+    }
+
+    // --- The menu --------------------------------------------------------------------
+
+    @Override
+    public void openMenu() {
+        if (menu != null || root == null) return;
+        controls.letGo();
+        controls.setVisibility(View.GONE);
+        // The game's theme may have no colours for the menu's switches.
+        Context themed = new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material_NoActionBar);
+        menu = PhoneMenu.create(themed, settings, new PhoneMenu.Host() {
+            @Override
+            public void close() {
+                closeMenu();
+            }
+
+            @Override
+            public void editLayout() {
+                PhoneControls c = controls;
+                closeMenu();
+                if (c != null) c.setEditing(true);
+            }
+
+            @Override
+            public void quit() {
+                Activity a = activity;
+                // A game may never leave its activity, or keep its threads after it: end it as
+                // swiping it away would. Not from this thread, which the game can hold up.
+                new Thread(() -> {
+                    android.os.SystemClock.sleep(1500);
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                }, "flat-quit").start();
+                closeMenu();
+                if (a != null) a.finishAndRemoveTask();
+            }
+
+            @Override
+            public void rateChanged() {
+                requestRate();
+            }
+        });
+        root.addView(menu);
+    }
+
+    private void closeMenu() {
+        if (menu == null) return;
+        root.removeView(menu);
+        menu = null;
+        controls.setVisibility(View.VISIBLE);
+        controls.layoutControls();
+    }
+}

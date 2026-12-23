@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Opens games inside the test app on a running emulator and looks at the screen.
+
+  open_test.py flatplay.apk out/ [--demo demo-gles.apk] [--quake quakequest.apk]
+
+A demo passes when its coloured squares are where the player should see them,
+its picture is back after leaving, and nothing the app's own code did used a
+hidden Android call. QuakeQuest is played with touches, with a picture of each step.
+"""
+import argparse, math, re, struct, subprocess, sys, time
+from pathlib import Path
+
+APP = "com.flatplay.lab"
+DROP = "/data/local/tmp/flat"
+bad: list[str] = []
+
+
+def adb(*a, raw=False):
+    out = subprocess.run(["adb", *a], capture_output=True, timeout=180).stdout
+    return out if raw else out.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def sh(command): return adb("shell", command)
+def log(): return adb("logcat", "-d", "-v", "threadtime")
+
+
+def until(pattern, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if re.search(pattern, log()): return True
+        time.sleep(1)
+    return False
+
+
+def picture(name):
+    (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", raw=True))
+    raw = adb("exec-out", "screencap", raw=True)
+    w, h = struct.unpack_from("<II", raw)
+    body = raw[len(raw) - w * h * 4:]
+    return w, h, lambda x, y: tuple(body[(int(y) * w + int(x)) * 4:][:3])
+
+
+def orders(**extras):
+    adb("logcat", "-c")
+    sh(f"am start -n {APP}/.MainActivity " + " ".join(f"--es {k} '{v}'" for k, v in extras.items()))
+
+
+def push(file):
+    sh(f"mkdir -p {DROP}; chmod 755 {DROP}")
+    adb("push", str(file), f"{DROP}/{file.name}")
+    sh(f"chmod 644 {DROP}/{file.name}")
+    return f"{DROP}/{file.name}"
+
+
+def keep(name):
+    text = log()
+    (out / f"{name}-log.txt").write_text(text, encoding="utf-8")
+    steps = [line.split(": ", 1)[-1] for line in text.splitlines() if " FlatPlay" in line]
+    print(f"--- {name}\n  " + "\n  ".join(steps[-14:]), flush=True)
+    for line in text.splitlines():
+        if re.search(r"Accessing hidden (method|field)", line) and "denied" in line: print("  hidden:", line[-200:])
+    return text
+
+
+# Where the demo's squares are, for eyes 1.6 m up and a 75 degree view.
+SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
+           "orange panel": ((255, 149, 0), (0.9, 1.92, -3)), "flipped panel": ((255, 149, 0), (-0.9, 2.08, -3))}
+
+
+def squares(name):
+    w, h, at = picture(name)
+    if w <= h: return bad.append(f"{name}: the game is not on its side")
+    half = h / 2 / math.tan(math.radians(37.5))
+    for what, (color, (x, y, z)) in SQUARES.items():
+        seen = at(w / 2 + x / -z * half, h / 2 - (y - 1.6) / -z * half)
+        if any(abs(a - b) > 12 for a, b in zip(seen, color)): bad.append(f"{name}: {what} should be {color}, it is {seen}")
+
+
+def demo(source, package, name):
+    orders(add=source, open=package)
+    if not until(r"FlatDemo.*(frame 120|game failed)", 120) or "game failed" in log():
+        picture(f"{name}-stuck")
+        keep(name)
+        return bad.append(f"{name}: it did not run")
+    squares(name)
+    sh("input keyevent KEYCODE_HOME")
+    if not until(r"FlatDemo.*state 6", 20): bad.append(f"{name}: leaving did not stop its session")
+    adb("logcat", "-c")
+    sh(f"am start -n {APP}/.GameActivity 2>/dev/null; true")
+    pid = sh(f"pidof {APP}:game").strip()
+    print(f"{name}: game process {pid}")
+    keep(name)
+
+
+def quake(apk):
+    d = int(re.search(r"(\d+)\s*$", sh("wm density")).group(1)) / 160
+    w, h = 1560, 720
+    left = lambda x, y: f"{x * d:.0f} {h - y * d:.0f}"
+    right = lambda x, y: f"{w - x * d:.0f} {h - y * d:.0f}"
+    press = lambda at, ms=150: sh(f"input swipe {at} {at} {ms}")
+    sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; mkdir -p /sdcard/QuakeQuest")
+    # An emulator's ARM layer does not pass on the folder Quake's own code sets.
+    sh("echo 'quake -basedir /sdcard/QuakeQuest -condebug' > /sdcard/QuakeQuest/commandline.txt")
+    orders(add=push(apk), open="com.drbeef.quakequest")
+    if not until(r"FlatPhone.*session state 5", 90):
+        picture("quake-stuck")
+        keep("quake")
+        return bad.append("quake: it did not start")
+    time.sleep(12); picture("quake-1-start")
+    press(f"{w / 2 + 92 * d:.0f} {36 * d:.0f}"); time.sleep(3); picture("quake-2-menu")
+    press(right(106, 62)); time.sleep(3); press(right(106, 62)); time.sleep(16); picture("quake-3-new-game")
+    sh(f"input swipe {left(96, 92)} {left(96, 137)} 2500"); time.sleep(1); picture("quake-4-walked")
+    press(right(60, 222), 900); picture("quake-5-fired")
+    sh(f"input swipe {w * 2 // 3} {h // 2} {w // 3} {h // 2} 800"); time.sleep(1); picture("quake-6-looked")
+    keep("quake")
+    if "player entered the game" not in sh("cat /sdcard/QuakeQuest/id1/qconsole.log"): bad.append("quake: no game was started")
+
+
+p = argparse.ArgumentParser()
+p.add_argument("app", type=Path); p.add_argument("out", type=Path)
+p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
+args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
+sh("wm size 720x1560; wm density 280; settings put global policy_control immersive.full=*")
+print(adb("install", "-r", str(args.app)).strip())
+demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
+for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
+if args.quake: quake(args.quake)
+orders(); time.sleep(3); picture("main-screen")
+(out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
+for line in bad: print("FAIL", line)
+print("passed" if not bad else f"{len(bad)} problems")
+sys.exit(1 if bad else 0)

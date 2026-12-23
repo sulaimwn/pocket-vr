@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Draws a frame's layers, as one eye sees them, onto the phone's screen with
+// the game's own graphics API.
+#pragma once
+#include "phone/xr.h"
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <vector>
+
+struct ANativeWindow;
+
+namespace flat::phone {
+// The surface the Java overlay shows. The generation changes with the window.
+class Screen {
+ public:
+  struct Current {
+    ANativeWindow* window = nullptr;  // referenced for the caller; release it
+    std::uint64_t generation = 0;
+  };
+  void set(ANativeWindow* window);  // takes the reference; null when it goes away
+  Current current() const;
+
+ private:
+  mutable std::mutex mutex_;
+  ANativeWindow* window_ = nullptr;
+  std::uint64_t generation_ = 0;
+};
+Screen& screen();
+
+struct Vertex {
+  float x, y, z, w;  // clip space, y up
+  float u, v;        // of the image, in its API's own origin
+};
+// The images of one XrSwapchain.
+class Images {
+ public:
+  virtual ~Images() = default;
+  virtual std::uint32_t count() const = 0;
+  virtual XrResult enumerate(std::uint32_t capacity, XrSwapchainImageBaseHeader* images) const = 0;
+  // Before the game's first image, in a call for which it leaves its queue alone.
+  virtual bool prepare() { return true; }
+  // The game finished with an image, on its own rendering thread.
+  virtual void released(std::uint32_t /*index*/) {}
+};
+struct Draw {
+  std::shared_ptr<Images> images;
+  std::uint32_t index = 0, layer = 0;
+  std::vector<Vertex> triangles;
+  bool blend = false, premultiplied = true;
+  XrColor4f scale{1, 1, 1, 1}, bias{0, 0, 0, 0};
+};
+
+class Compositor {
+ public:
+  virtual ~Compositor() = default;
+  virtual std::span<const std::int64_t> formats() const = 0;
+  virtual XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out) = 0;
+  // Row zero of an image is its bottom (OpenGL ES) or its top (Vulkan).
+  virtual bool bottom_up() const = 0;
+  virtual void present(std::span<const Draw> draws) = 0;
+};
+// Each logs why and returns null when the binding cannot be used.
+std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding);
+std::unique_ptr<Compositor> make_vulkan_compositor(const XrGraphicsBindingVulkanKHR& binding);
+// What the game's Vulkan instance and device need for the screen.
+inline constexpr const char* kVulkanInstanceExtensions[]{"VK_KHR_surface", "VK_KHR_android_surface"};
+inline constexpr const char* kVulkanDeviceExtensions[]{"VK_KHR_swapchain"};
+}  // namespace flat::phone

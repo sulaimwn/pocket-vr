@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.flatplay.lab;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** The player's choices for one game on a phone's screen, kept with the game's own data. */
+final class PhoneSettings {
+    private final SharedPreferences store;
+
+    float lookSpeed, fov, height, reach, opacity, scale;
+    boolean gyro, latchGrips, vibration, padLooks, showControls;
+    int rate, lines, leftStick;
+    private final boolean movesByHands;
+
+    PhoneSettings(Context context) {
+        store = context.getSharedPreferences("flat_phone", Context.MODE_PRIVATE);
+        // Gorilla Tag and its many kin know no other way to move.
+        movesByHands = context.getPackageName().toLowerCase(java.util.Locale.ROOT).contains("gorilla");
+        read();
+    }
+
+    private void read() {
+        lookSpeed = store.getFloat("lookSpeed", 1);
+        fov = store.getFloat("fov", 75);
+        height = store.getFloat("height", 1.6f);
+        reach = store.getFloat("reach", 0.6f);
+        opacity = store.getFloat("opacity", 0.5f);
+        scale = store.getFloat("scale", 1);
+        gyro = store.getBoolean("gyro", false);
+        leftStick = store.getInt("leftStick", movesByHands ? PhoneRuntime.STICK_SWINGS_ARMS : PhoneRuntime.STICK_GAME);
+        latchGrips = store.getBoolean("latchGrips", true);
+        vibration = store.getBoolean("vibration", true);
+        padLooks = store.getBoolean("padLooks", true);
+        showControls = store.getBoolean("showControls", true);
+        rate = store.getInt("rate", 60);
+        lines = store.getInt("lines", 900);
+    }
+
+    void save() {
+        store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
+                .putFloat("reach", reach).putFloat("opacity", opacity).putFloat("scale", scale)
+                .putBoolean("gyro", gyro).putInt("leftStick", leftStick).putBoolean("latchGrips", latchGrips)
+                .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks)
+                .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines).apply();
+        apply();
+    }
+
+    /** Where the player moved a control, as fractions of the screen; null where it was left. */
+    float[] place(String control) {
+        if (!store.contains(control + ".x")) return null;
+        return new float[] {store.getFloat(control + ".x", 0), store.getFloat(control + ".y", 0)};
+    }
+
+    void setPlace(String control, float x, float y) {
+        store.edit().putFloat(control + ".x", x).putFloat(control + ".y", y).apply();
+    }
+
+    void reset() {
+        store.edit().clear().apply();
+        read();
+        apply();
+    }
+
+    void apply() {
+        PhoneRuntime.set(PhoneRuntime.VERTICAL_FOV, fov);
+        PhoneRuntime.set(PhoneRuntime.EYE_HEIGHT, height);
+        PhoneRuntime.set(PhoneRuntime.REACH, reach);
+        PhoneRuntime.set(PhoneRuntime.LEFT_STICK_USE, leftStick);
+        PhoneRuntime.set(PhoneRuntime.REFRESH_RATE, rate);
+        PhoneRuntime.vibration = vibration;
+    }
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.flatplay.lab"
+    android:versionCode="1" android:versionName="0.1">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+
+    <!-- A game can only get what this app may do. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature android:glEsVersion="0x00030001" android:required="true" />
+
+    <application android:name=".LabApplication" android:label="FlatPlay (test)"
+        android:appComponentFactory="com.flatplay.lab.GameFactory"
+        android:appCategory="game" android:allowBackup="false" android:largeHeap="true"
+        android:extractNativeLibs="true" android:hardwareAccelerated="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- The opened game's own start screen takes this one's place (GameFactory). -->
+        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
+            android:launchMode="singleTask" android:taskAffinity="com.flatplay.lab.game"
+            android:screenOrientation="sensorLandscape" android:enableOnBackInvokedCallback="false"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode" />
+    </application>
+</manifest>

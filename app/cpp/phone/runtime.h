@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The phone runtime's objects. One OpenXR instance and one session at a time,
+// as games make them; every entry point holds the one lock, except where it
+// waits for the next frame or draws.
+#pragma once
+#include "phone/compositor.h"
+#include "phone/rig.h"
+#include "phone/xr.h"
+
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace flat::phone {
+extern std::recursive_mutex g_lock;
+Rig& rig();
+std::int64_t now_ns();  // CLOCK_MONOTONIC, which XrTime is here
+
+// The rig as every call about one display time sees it.
+RigState rig_at(XrTime time);
+
+struct Object {
+  virtual ~Object() = default;
+};
+// Handles are never reused, so a stale one is refused.
+std::uint64_t add_object(std::shared_ptr<Object> object);
+std::shared_ptr<Object> find_object(std::uint64_t handle);
+void remove_object(std::uint64_t handle);
+template <class T, class Handle>
+std::shared_ptr<T> get(Handle handle) {
+  return std::dynamic_pointer_cast<T>(find_object((std::uint64_t)(handle)));
+}
+template <class Handle>
+Handle to_handle(std::uint64_t value) {
+  return (Handle)(value);
+}
+
+struct Instance : Object {
+  std::uint64_t handle = 0;
+  XrVersion api = 0;
+  std::set<std::string, std::less<>> extensions;
+  std::vector<std::string> paths;  // XrPath n is paths[n - 1]
+  std::unordered_map<std::string, XrPath> path_ids;
+  std::deque<XrEventDataBuffer> events;
+  VkInstance vulkan_instance{};
+  PFN_vkGetInstanceProcAddr vulkan_loader{};
+  bool requirements_asked = false;
+  // Interaction profile to what the game suggested for it.
+  std::map<XrPath, std::vector<XrActionSuggestedBinding>> suggested;
+
+  XrPath path(std::string_view text);
+  const std::string* text(XrPath path) const;
+  template <class T>
+  void event(const T& data) {
+    XrEventDataBuffer buffer{XR_TYPE_EVENT_DATA_BUFFER};
+    static_assert(sizeof(T) <= sizeof(buffer));
+    std::memcpy(static_cast<void*>(&buffer), &data, sizeof(T));
+    events.push_back(buffer);
+  }
+};
+extern std::shared_ptr<Instance> g_instance;
+
+struct Session;
+struct Swapchain : Object {
+  std::shared_ptr<Images> images;
+  XrSwapchainCreateInfo info;
+  std::deque<std::uint32_t> acquired;  // oldest first
+  bool waited = false, used = false;
+  std::uint32_t next = 0, released = 0;
+  bool any_released = false;
+};
+
+struct Action;
+struct Space : Object {
+  std::weak_ptr<Session> session;
+  XrPosef offset{};
+  XrReferenceSpaceType reference = XR_REFERENCE_SPACE_TYPE_MAX_ENUM;  // unless an action's
+  std::shared_ptr<Action> action;
+  XrPath subaction = XR_NULL_PATH;
+};
+struct Located {
+  XrPosef pose = {{0, 0, 0, 1}, {0, 0, 0}};
+  XrVector3f linear{}, angular{};
+  bool valid = false;
+};
+// A space in the stage at `time`.
+Located locate(const Space& space, XrTime time);
+
+struct Session : Object, std::enable_shared_from_this<Session> {
+  std::uint64_t handle = 0;
+  std::shared_ptr<Instance> instance;
+  std::unique_ptr<Compositor> compositor;
+  std::mutex present;  // one frame is drawn at a time
+  XrSessionState state = XR_SESSION_STATE_IDLE;
+  bool running = false, exiting = false;
+  // Frame order and pace.
+  bool frame_waited = false, frame_begun = false;
+  std::string last_drop;  // why the last frame was not shown, logged when it changes
+  unsigned extra_waits = 0;  // frames waited for while an earlier one had not begun
+  std::int64_t next_frame = 0;
+  std::condition_variable_any begun;
+  // Input (actions.cpp).
+  bool attached = false;
+  std::set<std::uint64_t> attached_sets;
+  std::array<XrPath, 2> profile{};  // for the left and right hand
+
+  void change(XrSessionState to);
+  // Follows the activity: ready when shown, stopping when it is not.
+  void update();
+};
+extern std::shared_ptr<Session> g_session;
+
+// The activity shows the game (JNI).
+void set_visible(bool visible);
+// The size of the eye images recommended to the game.
+void set_view_size(std::uint32_t width, std::uint32_t height);
+void set_vibrate(void (*vibrate)(int milliseconds, int strength));  // strength 1 to 255; 0 ms stops
+void vibrate(int milliseconds, int strength);
+
+// Where an action space's hand is (actions.cpp).
+Located locate_action(const Space& space, XrTime time);
+XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
+PFN_xrVoidFunction find_action_function(std::string_view name);
+
+inline XrResult copy_text(std::string_view text, std::uint32_t capacity, std::uint32_t* count, char* out) {
+  if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  *count = std::uint32_t(text.size() + 1);
+  if (!capacity) return XR_SUCCESS;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
+  std::memcpy(out, text.data(), text.size());
+  out[text.size()] = 0;
+  return XR_SUCCESS;
+}
+template <class T, class Range>
+XrResult copy_list(const Range& list, std::uint32_t capacity, std::uint32_t* count, T* out) {
+  if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  *count = std::uint32_t(std::size(list));
+  if (!capacity) return XR_SUCCESS;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
+  std::copy(std::begin(list), std::end(list), out);
+  return XR_SUCCESS;
+}
+template <class T>
+const T* chained(const void* next, XrStructureType type) {
+  for (auto* item = static_cast<const XrBaseInStructure*>(next); item; item = item->next)
+    if (item->type == type) return reinterpret_cast<const T*>(item);
+  return nullptr;
+}
+template <class T>
+T* chained_out(void* next, XrStructureType type) {
+  for (auto* item = static_cast<XrBaseOutStructure*>(next); item; item = item->next)
+    if (item->type == type) return reinterpret_cast<T*>(item);
+  return nullptr;
+}
+}  // namespace flat::phone

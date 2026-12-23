@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "phone/compositor.h"
+
+#include <EGL/eglext.h>
+#include <GLES3/gl32.h>
+#include <GLES2/gl2ext.h>
+#include <android/native_window.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <string>
+#include <utility>
+
+namespace flat::phone {
+namespace {
+constexpr std::int64_t kFormats[]{GL_SRGB8_ALPHA8, GL_RGBA8,  GL_RGBA16F,           GL_RGB10_A2,
+                                  GL_R11F_G11F_B10F, GL_DEPTH24_STENCIL8, GL_DEPTH_COMPONENT24,
+                                  GL_DEPTH_COMPONENT16, GL_DEPTH_COMPONENT32F, GL_DEPTH32F_STENCIL8,
+                                  // VrApi games may ask for these.
+                                  GL_RGB565, GL_RGB5_A1, GL_RGBA4};
+
+constexpr char kVertex[] = R"(#version 300 es
+layout(location = 0) in vec4 position;
+layout(location = 1) in vec2 texcoord;
+out vec2 uv;
+void main() { gl_Position = position; uv = texcoord; }
+)";
+// One program per texture type. Linear images are encoded for the screen; the
+// ones without a colour space already hold what the screen shows.
+constexpr char kFragment[] = R"(precision highp float;
+uniform highp SAMPLER image;
+uniform float layer;
+uniform vec4 scale, bias;
+uniform bool encode, opaque, premultiplied;
+in vec2 uv;
+out vec4 color;
+void main() {
+  vec4 c = FETCH;
+  if (opaque) c.a = 1.0;
+  c = c * scale + bias;
+  vec3 s = clamp(c.rgb, 0.0, 1.0);
+  if (encode) s = mix(s * 12.92, 1.055 * pow(s, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, s));
+  float a = clamp(c.a, 0.0, 1.0);
+  color = vec4(premultiplied ? s : s * a, a);
+}
+)";
+
+struct Program {
+  GLuint name = 0;
+  GLint layer = -1, scale = -1, bias = -1, encode = -1, opaque = -1, premultiplied = -1;
+};
+
+// Makes a context current for its scope, then gives the thread back its own.
+class Scope {
+ public:
+  Scope(EGLDisplay display, EGLSurface surface, EGLContext context)
+      : display_(display), old_display_(eglGetCurrentDisplay()), old_context_(eglGetCurrentContext()),
+        old_draw_(eglGetCurrentSurface(EGL_DRAW)), old_read_(eglGetCurrentSurface(EGL_READ)) {
+    ok_ = eglMakeCurrent(display, surface, surface, context) == EGL_TRUE;
+    if (!ok_) PHONE_WARN("eglMakeCurrent failed: 0x%x", eglGetError());
+  }
+  ~Scope() {
+    if (old_context_ != EGL_NO_CONTEXT) {
+      if (eglMakeCurrent(old_display_, old_draw_, old_read_, old_context_)) return;
+      // The game's window went away while it was not current.
+      static std::atomic_bool told = false;
+      if (!told.exchange(true)) PHONE_WARN("could not give the game its EGL surface back: 0x%x", eglGetError());
+      if (eglMakeCurrent(old_display_, EGL_NO_SURFACE, EGL_NO_SURFACE, old_context_)) return;
+    }
+    eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  }
+  Scope(const Scope&) = delete;
+  Scope& operator=(const Scope&) = delete;
+  explicit operator bool() const { return ok_; }
+
+ private:
+  EGLDisplay display_, old_display_;
+  EGLContext old_context_;
+  EGLSurface old_draw_, old_read_;
+  bool ok_ = false;
+};
+
+// The compositor's context, which shares the game's textures.
+struct Context {
+  EGLDisplay display = EGL_NO_DISPLAY;
+  EGLConfig config = nullptr;
+  EGLContext context = EGL_NO_CONTEXT;
+  EGLSurface idle = EGL_NO_SURFACE;  // when there is no window
+  std::mutex mutex;                  // one thread at a time has it current
+  ~Context() {
+    if (idle != EGL_NO_SURFACE) eglDestroySurface(display, idle);
+    if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
+  }
+};
+
+class GlesImages final : public Images {
+ public:
+  GlesImages(std::shared_ptr<Context> context, const XrSwapchainCreateInfo& info)
+      : context_(std::move(context)), array_(info.arraySize > 1), cube_(info.faceCount == 6),
+        encode_(info.format == GL_SRGB8_ALPHA8 || info.format == GL_RGBA16F || info.format == GL_R11F_G11F_B10F) {
+    names_.resize(info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3);
+    fences_.resize(names_.size());
+  }
+  ~GlesImages() override {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (!scope) return;
+    for (auto fence : fences_)
+      if (fence) glDeleteSync(fence);
+    glDeleteTextures(GLsizei(names_.size()), names_.data());
+  }
+  bool create(const XrSwapchainCreateInfo& info) {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (!scope) return false;
+    while (glGetError() != GL_NO_ERROR) {}
+    glGenTextures(GLsizei(names_.size()), names_.data());
+    const auto type = target();
+    for (auto name : names_) {
+      glBindTexture(type, name);
+      if (array_)
+        glTexStorage3D(type, GLsizei(info.mipCount), GLenum(info.format), GLsizei(info.width), GLsizei(info.height),
+                       GLsizei(info.arraySize));
+      else
+        glTexStorage2D(type, GLsizei(info.mipCount), GLenum(info.format), GLsizei(info.width), GLsizei(info.height));
+      glTexParameteri(type, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(type, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(type, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(type, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(type, 0);
+    const auto error = glGetError();
+    glFinish();  // the game's context sees complete textures
+    if (error != GL_NO_ERROR) PHONE_WARN("swapchain textures failed: 0x%x", error);
+    return error == GL_NO_ERROR;
+  }
+  std::uint32_t count() const override { return std::uint32_t(names_.size()); }
+  XrResult enumerate(std::uint32_t capacity, XrSwapchainImageBaseHeader* images) const override {
+    auto* out = reinterpret_cast<XrSwapchainImageOpenGLESKHR*>(images);
+    for (std::uint32_t i = 0; i < std::min(capacity, count()); ++i) {
+      if (out[i].type != XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR) return XR_ERROR_VALIDATION_FAILURE;
+      out[i].image = names_[i];
+    }
+    return XR_SUCCESS;
+  }
+  void released(std::uint32_t index) override {
+    if (eglGetCurrentContext() == EGL_NO_CONTEXT) return;
+    auto fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    std::lock_guard lock(fence_mutex_);
+    std::swap(fences_[index], fence);
+    if (fence) glDeleteSync(fence);
+  }
+  // On the compositor's context: the GPU waits for the game's rendering.
+  void wait(std::uint32_t index) {
+    std::lock_guard lock(fence_mutex_);
+    if (!fences_[index]) return;
+    glWaitSync(fences_[index], 0, GL_TIMEOUT_IGNORED);
+    glDeleteSync(fences_[index]);
+    fences_[index] = nullptr;
+  }
+  GLenum target() const { return cube_ ? GL_TEXTURE_CUBE_MAP : array_ ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D; }
+  GLuint name(std::uint32_t index) const { return names_[index]; }
+  bool array() const { return array_; }
+  bool encode() const { return encode_; }
+
+ private:
+  std::shared_ptr<Context> context_;
+  std::vector<GLuint> names_;
+  std::vector<GLsync> fences_;
+  std::mutex fence_mutex_;
+  bool array_, cube_, encode_;
+};
+
+class GlesCompositor final : public Compositor {
+ public:
+  explicit GlesCompositor(std::shared_ptr<Context> context) : context_(std::move(context)) {}
+  ~GlesCompositor() override {
+    std::lock_guard lock(context_->mutex);
+    {
+      Scope scope(context_->display, context_->idle, context_->context);
+      if (scope) {
+        for (auto& program : programs_) glDeleteProgram(program.name);
+        glDeleteBuffers(1, &buffer_);
+        glDeleteVertexArrays(1, &vertices_);
+        glDeleteSamplers(1, &sampler_);
+      }
+    }
+    drop_window();
+  }
+  bool init() {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (!scope) return false;
+    for (int array = 0; array < 2; ++array)
+      if (!link(programs_[array], array)) return false;
+    glGenVertexArrays(1, &vertices_);
+    glGenBuffers(1, &buffer_);
+    glBindVertexArray(vertices_);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer_);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, u)));
+    glGenSamplers(1, &sampler_);
+    glSamplerParameteri(sampler_, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glSamplerParameteri(sampler_, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glSamplerParameteri(sampler_, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(sampler_, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    PHONE_LOG("OpenGL ES output: %s", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    return true;
+  }
+  std::span<const std::int64_t> formats() const override { return kFormats; }
+  bool bottom_up() const override { return true; }
+  XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out) override {
+    if (std::ranges::find(kFormats, info.format) == std::end(kFormats)) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+    // A cube is made for the games that ask for one, and never drawn (layers.cpp).
+    const bool cube = info.faceCount == 6 && info.arraySize == 1 && info.width == info.height;
+    if ((info.faceCount != 1 && !cube) || info.sampleCount != 1 ||
+        (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))
+      return XR_ERROR_FEATURE_UNSUPPORTED;
+    auto images = std::make_shared<GlesImages>(context_, info);
+    if (!images->create(info)) return XR_ERROR_RUNTIME_FAILURE;
+    out = std::move(images);
+    return XR_SUCCESS;
+  }
+
+  void present(std::span<const Draw> draws) override {
+    std::lock_guard lock(context_->mutex);
+    const auto now = screen().current();
+    if (now.generation != generation_) {
+      drop_window();
+      generation_ = now.generation;
+      if (now.window) {
+        surface_ = eglCreateWindowSurface(context_->display, context_->config, now.window, nullptr);
+        if (surface_ == EGL_NO_SURFACE) PHONE_WARN("eglCreateWindowSurface failed: 0x%x", eglGetError());
+        else PHONE_LOG("Showing the game on the screen");
+        fresh_ = true;
+      }
+    }
+    if (now.window) ANativeWindow_release(now.window);
+    if (surface_ == EGL_NO_SURFACE) return;
+    Scope scope(context_->display, surface_, context_->context);
+    if (!scope) return drop_window();
+    // Frames are paced by xrWaitFrame. The game's thread must not wait here too.
+    if (std::exchange(fresh_, false)) eglSwapInterval(context_->display, 0);
+    EGLint width = 0, height = 0;
+    eglQuerySurface(context_->display, surface_, EGL_WIDTH, &width);
+    eglQuerySurface(context_->display, surface_, EGL_HEIGHT, &height);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+    glBindVertexArray(vertices_);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindSampler(0, sampler_);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto& draw : draws) {
+      auto& images = static_cast<GlesImages&>(*draw.images);
+      images.wait(draw.index);
+      const auto& program = programs_[images.array()];
+      glUseProgram(program.name);
+      glBindTexture(images.target(), images.name(draw.index));
+      glUniform1f(program.layer, float(draw.layer));
+      glUniform4fv(program.scale, 1, &draw.scale.r);
+      glUniform4fv(program.bias, 1, &draw.bias.r);
+      glUniform1i(program.encode, images.encode());
+      glUniform1i(program.opaque, !draw.blend);
+      glUniform1i(program.premultiplied, draw.premultiplied);
+      if (draw.blend) glEnable(GL_BLEND);
+      else glDisable(GL_BLEND);
+      glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(draw.triangles.size() * sizeof(Vertex)), draw.triangles.data(),
+                   GL_STREAM_DRAW);
+      glDrawArrays(GL_TRIANGLES, 0, GLsizei(draw.triangles.size()));
+    }
+    const auto error = glGetError();
+    if (error != GL_NO_ERROR && !std::exchange(warned_, true)) PHONE_WARN("drawing the frame failed: 0x%x", error);
+    if (!eglSwapBuffers(context_->display, surface_)) {
+      PHONE_WARN("eglSwapBuffers failed: 0x%x", eglGetError());
+      lost_ = true;
+    }
+    if (std::exchange(lost_, false)) {
+      eglMakeCurrent(context_->display, context_->idle, context_->idle, context_->context);
+      drop_window();
+    }
+  }
+
+ private:
+  static bool link(Program& out, bool array) {
+    const std::string head = std::string("#version 300 es\n#define SAMPLER ") +
+                             (array ? "sampler2DArray\n#define FETCH texture(image, vec3(uv, layer))\n"
+                                    : "sampler2D\n#define FETCH texture(image, uv)\n");
+    const auto compile = [](GLenum type, const std::string& text) {
+      const auto shader = glCreateShader(type);
+      const char* source = text.c_str();
+      glShaderSource(shader, 1, &source, nullptr);
+      glCompileShader(shader);
+      GLint ok = 0;
+      glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+      if (!ok) {
+        char log[512]{};
+        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        PHONE_WARN("shader: %s", log);
+      }
+      return shader;
+    };
+    const auto vertex = compile(GL_VERTEX_SHADER, kVertex);
+    const auto fragment = compile(GL_FRAGMENT_SHADER, head + kFragment);
+    out.name = glCreateProgram();
+    glAttachShader(out.name, vertex);
+    glAttachShader(out.name, fragment);
+    glLinkProgram(out.name);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint ok = 0;
+    glGetProgramiv(out.name, GL_LINK_STATUS, &ok);
+    if (!ok) return false;
+    out.layer = glGetUniformLocation(out.name, "layer");
+    out.scale = glGetUniformLocation(out.name, "scale");
+    out.bias = glGetUniformLocation(out.name, "bias");
+    out.encode = glGetUniformLocation(out.name, "encode");
+    out.opaque = glGetUniformLocation(out.name, "opaque");
+    out.premultiplied = glGetUniformLocation(out.name, "premultiplied");
+    return true;
+  }
+  void drop_window() {
+    if (surface_ != EGL_NO_SURFACE) eglDestroySurface(context_->display, surface_);
+    surface_ = EGL_NO_SURFACE;
+  }
+
+  std::shared_ptr<Context> context_;
+  std::array<Program, 2> programs_;
+  GLuint vertices_ = 0, buffer_ = 0, sampler_ = 0;
+  EGLSurface surface_ = EGL_NO_SURFACE;
+  std::uint64_t generation_ = 0;
+  bool fresh_ = false, warned_ = false, lost_ = false;
+};
+}  // namespace
+
+std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding) {
+  auto context = std::make_shared<Context>();
+  context->display = binding.display;
+  const EGLint wanted[]{EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+                        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+  std::array<EGLConfig, 64> configs{};
+  EGLint count = 0;
+  eglChooseConfig(binding.display, wanted, configs.data(), EGLint(configs.size()), &count);
+  // eglChooseConfig puts the deepest colours first: take plain 8-bit ones without depth where there are any.
+  for (int plain = 1; plain >= 0 && !context->config; --plain)
+    for (EGLint i = 0; i < count && !context->config; ++i) {
+      EGLint red = 0, depth = 0, samples = 0;
+      eglGetConfigAttrib(binding.display, configs[i], EGL_RED_SIZE, &red);
+      eglGetConfigAttrib(binding.display, configs[i], EGL_DEPTH_SIZE, &depth);
+      eglGetConfigAttrib(binding.display, configs[i], EGL_SAMPLES, &samples);
+      if (red == 8 && samples == 0 && (!plain || depth == 0)) context->config = configs[i];
+    }
+  if (!context->config) {
+    PHONE_WARN("no EGL configuration can draw on the screen");
+    return nullptr;
+  }
+  const EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  context->context = eglCreateContext(binding.display, context->config, binding.context, version);
+  if (context->context == EGL_NO_CONTEXT) {
+    PHONE_WARN("could not share the game's OpenGL ES context: 0x%x", eglGetError());
+    return nullptr;
+  }
+  const EGLint size[]{EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+  context->idle = eglCreatePbufferSurface(binding.display, context->config, size);
+  auto out = std::make_unique<GlesCompositor>(std::move(context));
+  if (!out->init()) return nullptr;
+  return out;
+}
+
+void Screen::set(ANativeWindow* window) {
+  std::lock_guard lock(mutex_);
+  if (window_) ANativeWindow_release(window_);
+  window_ = window;
+  ++generation_;
+}
+Screen::Current Screen::current() const {
+  std::lock_guard lock(mutex_);
+  if (window_) ANativeWindow_acquire(window_);
+  return {window_, generation_};
+}
+Screen& screen() {
+  [[clang::no_destroy]] static Screen value;
+  return value;
+}
+}  // namespace flat::phone

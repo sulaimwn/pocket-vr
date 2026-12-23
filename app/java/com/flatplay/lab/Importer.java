@@ -1,0 +1,190 @@
+package com.flatplay.lab;
+
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.AssetManager;
+import android.content.res.XmlResourceParser;
+
+import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserException;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** Copies a game file in, looks at it without running any of it, and unpacks its libraries. */
+final class Importer {
+    /** Why a game cannot be played, in words for the player. */
+    static final class Refused extends Exception {
+        Refused(String why) { super(why); }
+    }
+
+    private static final String LIBRARIES = "lib/arm64-v8a/", ANDROID = "http://schemas.android.com/apk/res/android";
+
+    private Importer() {}
+
+    static Game add(Context context, InputStream source) throws IOException, Refused {
+        File games = Game.all(context.getDataDir());
+        games.mkdirs();
+        File incoming = new File(games, ".incoming");
+        delete(incoming);
+        if (!incoming.mkdirs()) throw new IOException("no room for the game");
+        try {
+            File apk = new File(incoming, "game.apk");
+            try (OutputStream out = new FileOutputStream(apk)) {
+                copy(source, out);
+            }
+            String name = look(context, incoming, apk);
+            apk.setReadOnly();
+            File home = new File(games, name);
+            if (home.exists()) {  // a newer copy of the game keeps what it saved
+                File data = new File(home, "data");
+                if (data.exists() && !data.renameTo(new File(incoming, "data"))) throw new IOException("the saves cannot be kept");
+                delete(home);
+            }
+            if (!incoming.renameTo(home)) throw new IOException("the game cannot be stored");
+            return Game.read(home);
+        } finally {
+            delete(incoming);
+        }
+    }
+
+    private static String look(Context context, File folder, File apk) throws IOException, Refused {
+        PackageManager packages = context.getPackageManager();
+        PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA);
+        if (info == null || info.applicationInfo == null) throw new Refused("This is not a game file Android can read.");
+        ApplicationInfo app = info.applicationInfo;
+        app.sourceDir = app.publicSourceDir = apk.getPath();
+
+        Manifest manifest;
+        try {
+            manifest = new Manifest(packages.getResourcesForApplication(app).getAssets(), info.packageName);
+        } catch (PackageManager.NameNotFoundException | XmlPullParserException e) {
+            throw new Refused("This game's description cannot be read.");
+        }
+        // Google's rule for apps that open other apps: one that asks not to be is left alone.
+        if (manifest.secureOnly) throw new Refused("This game's maker does not allow it to be opened inside another app.");
+        if (manifest.split) throw new Refused("This is only one part of a game. It needs the whole APK.");
+        if (manifest.screen == null) throw new Refused("This file has no game to start.");
+
+        Set<String> names = new HashSet<>();
+        try (ZipFile zip = new ZipFile(apk)) {
+            boolean narrow = false;
+            for (ZipEntry entry : Collections.list(zip.entries())) {
+                narrow |= entry.getName().startsWith("lib/armeabi");
+                if (entry.getName().startsWith(LIBRARIES) && entry.getName().endsWith(".so"))
+                    names.add(entry.getName().substring(LIBRARIES.length()));
+            }
+            if (names.isEmpty())
+                throw new Refused(narrow ? "This is a 32-bit game. FlatPlay plays 64-bit games only for now." : "This game has no code for this phone.");
+            boolean prepared = names.contains("libventure_phone_runtime.so");
+            if (!prepared && names.contains("libvrapi.so") && !names.contains("libopenxr_loader.so"))
+                throw new Refused("This game uses Quest's older VR system. FlatPlay cannot play those yet.");
+            File libraries = new File(folder, "lib");
+            if (!libraries.mkdirs()) throw new IOException("no room for the game's libraries");
+            for (String library : names) {
+                if (library.contains("/")) continue;
+                // Ours takes the place of the game's own way to a headset.
+                if (!prepared && library.equals("libopenxr_loader.so")) continue;
+                File file = new File(libraries, library);
+                try (InputStream in = zip.getInputStream(zip.getEntry(LIBRARIES + library)); OutputStream out = new FileOutputStream(file)) {
+                    copy(in, out);
+                }
+                file.setReadOnly();
+            }
+            CharSequence label = packages.getApplicationLabel(app);
+            Game.write(folder, info.packageName, label.length() == 0 ? info.packageName : label.toString(), manifest.screen, prepared);
+        }
+        return info.packageName;
+    }
+
+    /** What PackageManager does not tell about a file: which screen starts it, and what it asks of apps like this one. */
+    private static final class Manifest {
+        String screen;
+        boolean secureOnly, split;
+
+        Manifest(AssetManager assets, String wanted) throws IOException, XmlPullParserException {
+            for (int cookie = 1; cookie < 32; cookie++) {
+                try (XmlResourceParser xml = assets.openXmlResourceParser(cookie, "AndroidManifest.xml")) {
+                    if (read(xml, wanted)) return;
+                } catch (IOException none) {
+                    // Android's own files have none, or another.
+                }
+            }
+            throw new IOException("no manifest");
+        }
+
+        private boolean read(XmlResourceParser xml, String wanted) throws IOException, XmlPullParserException {
+            String activity = null, first = null;
+            boolean main = false, starts = false;
+            for (int event = xml.getEventType(); event != XmlPullParser.END_DOCUMENT; event = xml.next()) {
+                String tag = xml.getName();
+                if (event == XmlPullParser.START_TAG) {
+                    String name = xml.getAttributeValue(ANDROID, "name");
+                    switch (tag) {
+                        case "manifest":
+                            if (!wanted.equals(xml.getAttributeValue(null, "package"))) return false;
+                            split = xml.getAttributeValue(null, "split") != null;
+                            break;
+                        case "property":
+                            if ("REQUIRE_SECURE_ENV".equals(name)) {
+                                String value = xml.getAttributeValue(ANDROID, "value");
+                                secureOnly = !("false".equals(value) || "0".equals(value));
+                            }
+                            break;
+                        case "activity":
+                            activity = full(wanted, name);
+                            break;
+                        case "activity-alias":
+                            activity = full(wanted, xml.getAttributeValue(ANDROID, "targetActivity"));
+                            break;
+                        case "intent-filter":
+                            main = starts = false;
+                            break;
+                        case "action":
+                            main |= "android.intent.action.MAIN".equals(name);
+                            break;
+                        case "category":
+                            starts |= "android.intent.category.LAUNCHER".equals(name) || "com.oculus.intent.category.VR".equals(name);
+                            break;
+                        default:
+                            break;
+                    }
+                } else if (event == XmlPullParser.END_TAG && activity != null) {
+                    if (tag.equals("intent-filter") && main) {
+                        if (starts && screen == null) screen = activity;
+                        if (first == null) first = activity;
+                    }
+                    if (tag.equals("activity") || tag.equals("activity-alias")) activity = null;
+                }
+            }
+            if (screen == null) screen = first;
+            return true;
+        }
+
+        private static String full(String name, String type) {
+            if (type == null) return null;
+            return type.startsWith(".") ? name + type : type.contains(".") ? type : name + "." + type;
+        }
+    }
+
+    static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] block = new byte[1 << 20];
+        for (int n = in.read(block); n >= 0; n = in.read(block)) out.write(block, 0, n);
+    }
+
+    static void delete(File file) {
+        File[] inside = file.listFiles();
+        if (inside != null) for (File f : inside) delete(f);
+        file.delete();
+    }
+}

@@ -1,0 +1,934 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// An OpenXR runtime for a phone's own screen: it runs beside the game, shows the
+// left eye full screen and takes its headset and controllers from the touch
+// controls (rig.h). It is its own loader: the library is the libopenxr_loader.so
+// a game opens (exports.cpp).
+#include "phone/runtime.h"
+
+#include "phone/layers.h"
+#include "phone/math.h"
+
+#include <openxr/openxr_reflection.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <thread>
+
+namespace flat::phone {
+// Never destroyed: a game's threads may still be in a call when its process exits.
+[[clang::no_destroy]] std::recursive_mutex g_lock;
+[[clang::no_destroy]] std::shared_ptr<Instance> g_instance;
+[[clang::no_destroy]] std::shared_ptr<Session> g_session;
+namespace {
+using Lock = std::unique_lock<std::recursive_mutex>;
+constexpr XrSystemId kSystem = 1;
+constexpr XrVersion kApi = XR_MAKE_VERSION(1, 1, 0);
+constexpr std::uint32_t kMaxImage = 8192, kMaxLayers = 16;
+constexpr float kEyeDistance = 0.063f;
+
+struct Extension { const char* name; std::uint32_t version; };
+constexpr Extension kExtensions[]{
+#define PHONE_EXTENSION(name, version) {#name, version},
+#include "phone/extensions.inc"
+#undef PHONE_EXTENSION
+};
+#define PHONE_EXTENSION(name, version) static_assert(name##_SPEC_VERSION == version);
+#include "phone/extensions.inc"
+#undef PHONE_EXTENSION
+
+[[clang::no_destroy]] std::map<std::uint64_t, std::shared_ptr<Object>> g_objects;
+std::uint64_t g_next_handle = 1;
+bool g_visible = true;
+std::uint32_t g_view_width = 1280, g_view_height = 720;
+void (*g_vibrate)(int, int) = nullptr;
+struct Sample { XrTime time; RigState state; };
+[[clang::no_destroy]] std::deque<Sample> g_samples;
+
+bool visible_state(XrSessionState s) { return s == XR_SESSION_STATE_VISIBLE || s == XR_SESSION_STATE_FOCUSED; }
+}  // namespace
+
+Rig& rig() {
+  [[clang::no_destroy]] static Rig value;
+  return value;
+}
+std::int64_t now_ns() {
+  timespec t{};
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return std::int64_t(t.tv_sec) * 1'000'000'000 + t.tv_nsec;
+}
+RigState rig_at(XrTime time) {
+  // Every call about one frame's time gets one answer, whenever it comes.
+  Lock lock(g_lock);
+  for (const auto& sample : g_samples)
+    if (sample.time == time) return sample.state;
+  const auto state = rig().advance(now_ns());
+  g_samples.push_back({time, state});
+  if (g_samples.size() > 8) g_samples.pop_front();
+  return state;
+}
+
+std::uint64_t add_object(std::shared_ptr<Object> object) {
+  const auto handle = g_next_handle++;
+  g_objects.emplace(handle, std::move(object));
+  return handle;
+}
+std::shared_ptr<Object> find_object(std::uint64_t handle) {
+  const auto it = g_objects.find(handle);
+  return it == g_objects.end() ? nullptr : it->second;
+}
+void remove_object(std::uint64_t handle) { g_objects.erase(handle); }
+
+XrPath Instance::path(std::string_view name) {
+  std::string key(name);
+  if (auto it = path_ids.find(key); it != path_ids.end()) return it->second;
+  paths.push_back(key);
+  return path_ids.emplace(std::move(key), XrPath(paths.size())).first->second;
+}
+const std::string* Instance::text(XrPath path) const {
+  return path && path <= paths.size() ? &paths[path - 1] : nullptr;
+}
+
+void Session::change(XrSessionState to) {
+  state = to;
+  XrEventDataSessionStateChanged event{XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED};
+  event.session = to_handle<XrSession>(handle);
+  event.state = to;
+  event.time = now_ns();
+  instance->event(event);
+  PHONE_LOG("session state %d", int(to));
+}
+void Session::update() {
+  if (exiting) {
+    if (state == XR_SESSION_STATE_FOCUSED) change(XR_SESSION_STATE_VISIBLE);
+    if (state == XR_SESSION_STATE_VISIBLE) change(XR_SESSION_STATE_SYNCHRONIZED);
+    if (state == XR_SESSION_STATE_SYNCHRONIZED) change(XR_SESSION_STATE_STOPPING);
+    if (state == XR_SESSION_STATE_IDLE || (state == XR_SESSION_STATE_READY && !running)) change(XR_SESSION_STATE_EXITING);
+    return;
+  }
+  if (g_visible) {
+    if (state == XR_SESSION_STATE_IDLE) {
+      change(XR_SESSION_STATE_READY);
+    } else if (running && state == XR_SESSION_STATE_SYNCHRONIZED) {
+      change(XR_SESSION_STATE_VISIBLE);
+      change(XR_SESSION_STATE_FOCUSED);
+    }
+  } else if (running) {
+    if (state == XR_SESSION_STATE_FOCUSED) change(XR_SESSION_STATE_VISIBLE);
+    if (state == XR_SESSION_STATE_VISIBLE) change(XR_SESSION_STATE_SYNCHRONIZED);
+    if (state == XR_SESSION_STATE_SYNCHRONIZED) change(XR_SESSION_STATE_STOPPING);
+  }
+}
+void set_visible(bool visible) {
+  Lock lock(g_lock);
+  g_visible = visible;
+  if (!visible) rig().release_all();
+  if (g_session) g_session->update();
+}
+void set_view_size(std::uint32_t width, std::uint32_t height) {
+  Lock lock(g_lock);
+  g_view_width = std::clamp(width, 64u, 4096u) & ~7u;
+  g_view_height = std::clamp(height, 64u, 4096u) & ~7u;
+}
+void set_vibrate(void (*vibrate)(int, int)) { g_vibrate = vibrate; }
+void vibrate(int milliseconds, int strength) {
+  if (g_vibrate) g_vibrate(milliseconds, strength);
+}
+
+Located locate(const Space& space, XrTime time) {
+  if (space.action) {
+    auto at = locate_action(space, time);
+    if (at.valid) at.pose = compose(at.pose, space.offset);
+    return at;
+  }
+  Located out;
+  out.valid = true;
+  const auto state = rig_at(time);
+  switch (space.reference) {
+    case XR_REFERENCE_SPACE_TYPE_VIEW:
+      out.pose = state.head;
+      out.linear = state.linear;
+      out.angular = state.angular;
+      break;
+    // The eyes when the player stands still in the middle of the room.
+    case XR_REFERENCE_SPACE_TYPE_LOCAL: out.pose.position.y = 1.6f; break;
+    default: break;  // the stage, the local floor and makers' own floor spaces
+  }
+  out.pose = compose(out.pose, space.offset);
+  return out;
+}
+
+namespace {
+#define API XRAPI_ATTR XrResult XRAPI_CALL
+
+// --- Instance --------------------------------------------------------------------
+API enumerate_extensions(const char* layer, std::uint32_t capacity, std::uint32_t* count, XrExtensionProperties* out) {
+  if (layer && *layer) return XR_ERROR_API_LAYER_NOT_PRESENT;
+  if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  *count = std::uint32_t(std::size(kExtensions));
+  if (!capacity) return XR_SUCCESS;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
+  for (std::size_t i = 0; i < std::size(kExtensions); ++i) {
+    if (out[i].type != XR_TYPE_EXTENSION_PROPERTIES) return XR_ERROR_VALIDATION_FAILURE;
+    std::snprintf(out[i].extensionName, sizeof(out[i].extensionName), "%s", kExtensions[i].name);
+    out[i].extensionVersion = kExtensions[i].version;
+  }
+  return XR_SUCCESS;
+}
+API enumerate_layers(std::uint32_t, std::uint32_t* count, XrApiLayerProperties*) {
+  if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  *count = 0;
+  return XR_SUCCESS;
+}
+API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
+  if (!info || !out || info->type != XR_TYPE_INSTANCE_CREATE_INFO) return XR_ERROR_VALIDATION_FAILURE;
+  const auto api = info->applicationInfo.apiVersion;
+  if (XR_VERSION_MAJOR(api) != 1 || XR_VERSION_MINOR(api) > XR_VERSION_MINOR(kApi)) return XR_ERROR_API_VERSION_UNSUPPORTED;
+  Lock lock(g_lock);
+  if (g_instance) return XR_ERROR_LIMIT_REACHED;
+  auto instance = std::make_shared<Instance>();
+  instance->api = api;
+  for (std::uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
+    const std::string_view name = info->enabledExtensionNames[i];
+    if (std::ranges::none_of(kExtensions, [&](const Extension& e) { return name == e.name; })) {
+      PHONE_WARN("the game needs %s, which a phone does not have", info->enabledExtensionNames[i]);
+      return XR_ERROR_EXTENSION_NOT_PRESENT;
+    }
+    instance->extensions.emplace(name);
+  }
+  instance->handle = add_object(instance);
+  g_instance = instance;
+  g_samples.clear();
+  *out = to_handle<XrInstance>(instance->handle);
+  PHONE_LOG("instance for %s (%s), OpenXR %d.%d", info->applicationInfo.applicationName, info->applicationInfo.engineName,
+            int(XR_VERSION_MAJOR(api)), int(XR_VERSION_MINOR(api)));
+  return XR_SUCCESS;
+}
+API destroy_session(XrSession handle);
+API destroy_instance(XrInstance handle) {
+  Lock lock(g_lock);
+  auto instance = get<Instance>(handle);
+  if (!instance) return XR_ERROR_HANDLE_INVALID;
+  if (g_session) destroy_session(to_handle<XrSession>(g_session->handle));
+  g_objects.clear();
+  g_instance.reset();
+  return XR_SUCCESS;
+}
+API instance_properties(XrInstance handle, XrInstanceProperties* out) {
+  Lock lock(g_lock);
+  if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  out->runtimeVersion = XR_MAKE_VERSION(1, 0, 0);
+  std::snprintf(out->runtimeName, sizeof(out->runtimeName), "FlatPlay");
+  return XR_SUCCESS;
+}
+API poll_event(XrInstance handle, XrEventDataBuffer* out) {
+  Lock lock(g_lock);
+  auto instance = get<Instance>(handle);
+  if (!instance) return XR_ERROR_HANDLE_INVALID;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (g_session) g_session->update();
+  if (instance->events.empty()) return XR_EVENT_UNAVAILABLE;
+  *out = instance->events.front();
+  instance->events.pop_front();
+  return XR_SUCCESS;
+}
+API result_to_string(XrInstance, XrResult value, char out[XR_MAX_RESULT_STRING_SIZE]) {
+  switch (value) {
+#define CASE(name, number) case name: std::snprintf(out, XR_MAX_RESULT_STRING_SIZE, "%s", #name); return XR_SUCCESS;
+    XR_LIST_ENUM_XrResult(CASE)
+    default: break;
+#undef CASE
+  }
+  std::snprintf(out, XR_MAX_RESULT_STRING_SIZE, "XR_UNKNOWN_%s_%d", value < 0 ? "FAILURE" : "SUCCESS", int(value));
+  return XR_SUCCESS;
+}
+API structure_type_to_string(XrInstance, XrStructureType value, char out[XR_MAX_STRUCTURE_NAME_SIZE]) {
+  switch (value) {
+#define CASE(name, number) case name: std::snprintf(out, XR_MAX_STRUCTURE_NAME_SIZE, "%s", #name); return XR_SUCCESS;
+    XR_LIST_ENUM_XrStructureType(CASE)
+    default: break;
+#undef CASE
+  }
+  std::snprintf(out, XR_MAX_STRUCTURE_NAME_SIZE, "XR_UNKNOWN_STRUCTURE_TYPE_%d", int(value));
+  return XR_SUCCESS;
+}
+API string_to_path(XrInstance handle, const char* text, XrPath* out) {
+  Lock lock(g_lock);
+  auto instance = get<Instance>(handle);
+  if (!instance) return XR_ERROR_HANDLE_INVALID;
+  if (!text || !out) return XR_ERROR_VALIDATION_FAILURE;
+  const std::string_view name = text;
+  if (name.size() < 2 || name.size() >= XR_MAX_PATH_LENGTH || name.front() != '/' || name.back() == '/' ||
+      name.find("//") != name.npos ||
+      name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_./") != name.npos)
+    return XR_ERROR_PATH_FORMAT_INVALID;
+  *out = instance->path(name);
+  return XR_SUCCESS;
+}
+API path_to_string(XrInstance handle, XrPath path, std::uint32_t capacity, std::uint32_t* count, char* out) {
+  Lock lock(g_lock);
+  auto instance = get<Instance>(handle);
+  if (!instance) return XR_ERROR_HANDLE_INVALID;
+  const auto* text = instance->text(path);
+  return text ? copy_text(*text, capacity, count, out) : XR_ERROR_PATH_INVALID;
+}
+
+// --- System ----------------------------------------------------------------------
+API get_system(XrInstance handle, const XrSystemGetInfo* info, XrSystemId* out) {
+  Lock lock(g_lock);
+  if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+  if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
+  if (info->formFactor != XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY) return XR_ERROR_FORM_FACTOR_UNSUPPORTED;
+  *out = kSystem;
+  return XR_SUCCESS;
+}
+#define CHECK_SYSTEM(handle, system)                          \
+  Lock lock(g_lock);                                          \
+  auto instance = get<Instance>(handle);                      \
+  if (!instance) return XR_ERROR_HANDLE_INVALID;              \
+  if ((system) != kSystem) return XR_ERROR_SYSTEM_INVALID
+API system_properties(XrInstance handle, XrSystemId system, XrSystemProperties* out) {
+  CHECK_SYSTEM(handle, system);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  out->systemId = kSystem;
+  out->vendorId = 0;
+  std::snprintf(out->systemName, sizeof(out->systemName), "FlatPlay");
+  out->graphicsProperties = {kMaxImage, kMaxImage, kMaxLayers};
+  out->trackingProperties = {XR_TRUE, XR_TRUE};
+  return XR_SUCCESS;
+}
+#define CHECK_VIEWS(type) \
+  if ((type) != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED
+API view_configurations(XrInstance handle, XrSystemId system, std::uint32_t capacity, std::uint32_t* count,
+                        XrViewConfigurationType* out) {
+  CHECK_SYSTEM(handle, system);
+  return copy_list(std::array{XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO}, capacity, count, out);
+}
+API view_configuration_properties(XrInstance handle, XrSystemId system, XrViewConfigurationType type,
+                                  XrViewConfigurationProperties* out) {
+  CHECK_SYSTEM(handle, system);
+  CHECK_VIEWS(type);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  out->viewConfigurationType = type;
+  out->fovMutable = XR_TRUE;
+  return XR_SUCCESS;
+}
+API view_configuration_views(XrInstance handle, XrSystemId system, XrViewConfigurationType type, std::uint32_t capacity,
+                             std::uint32_t* count, XrViewConfigurationView* out) {
+  CHECK_SYSTEM(handle, system);
+  CHECK_VIEWS(type);
+  if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  *count = 2;
+  if (!capacity) return XR_SUCCESS;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (capacity < 2) return XR_ERROR_SIZE_INSUFFICIENT;
+  for (int i = 0; i < 2; ++i) {
+    if (out[i].type != XR_TYPE_VIEW_CONFIGURATION_VIEW) return XR_ERROR_VALIDATION_FAILURE;
+    out[i].recommendedImageRectWidth = g_view_width;
+    out[i].recommendedImageRectHeight = g_view_height;
+    out[i].maxImageRectWidth = out[i].maxImageRectHeight = 4096;
+    out[i].recommendedSwapchainSampleCount = out[i].maxSwapchainSampleCount = 1;
+  }
+  return XR_SUCCESS;
+}
+API blend_modes(XrInstance handle, XrSystemId system, XrViewConfigurationType type, std::uint32_t capacity,
+                std::uint32_t* count, XrEnvironmentBlendMode* out) {
+  CHECK_SYSTEM(handle, system);
+  CHECK_VIEWS(type);
+  return copy_list(std::array{XR_ENVIRONMENT_BLEND_MODE_OPAQUE}, capacity, count, out);
+}
+
+// --- Graphics --------------------------------------------------------------------
+API gles_requirements(XrInstance handle, XrSystemId system, XrGraphicsRequirementsOpenGLESKHR* out) {
+  CHECK_SYSTEM(handle, system);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  out->minApiVersionSupported = XR_MAKE_VERSION(3, 0, 0);
+  out->maxApiVersionSupported = XR_MAKE_VERSION(3, 2, 0);
+  instance->requirements_asked = true;
+  return XR_SUCCESS;
+}
+API vulkan_requirements(XrInstance handle, XrSystemId system, XrGraphicsRequirementsVulkanKHR* out) {
+  CHECK_SYSTEM(handle, system);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  out->minApiVersionSupported = XR_MAKE_VERSION(1, 0, 0);
+  out->maxApiVersionSupported = XR_MAKE_VERSION(1, 3, 0);
+  instance->requirements_asked = true;
+  return XR_SUCCESS;
+}
+template <std::size_t N>
+std::string joined(const char* const (&names)[N]) {
+  std::string out;
+  for (const auto* name : names) out += (out.empty() ? "" : " ") + std::string(name);
+  return out;
+}
+API vulkan_instance_extensions(XrInstance handle, XrSystemId system, std::uint32_t capacity, std::uint32_t* count, char* out) {
+  CHECK_SYSTEM(handle, system);
+  return copy_text(joined(kVulkanInstanceExtensions), capacity, count, out);
+}
+API vulkan_device_extensions(XrInstance handle, XrSystemId system, std::uint32_t capacity, std::uint32_t* count, char* out) {
+  CHECK_SYSTEM(handle, system);
+  return copy_text(joined(kVulkanDeviceExtensions), capacity, count, out);
+}
+XrResult first_device(VkInstance vulkan, PFN_vkGetInstanceProcAddr loader, VkPhysicalDevice* out) {
+  if (!vulkan || !out) return XR_ERROR_VALIDATION_FAILURE;
+  if (!loader) loader = vkGetInstanceProcAddr;
+  const auto enumerate =
+      reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(loader(vulkan, "vkEnumeratePhysicalDevices"));
+  std::uint32_t count = 1;
+  if (!enumerate) return XR_ERROR_RUNTIME_FAILURE;
+  const auto result = enumerate(vulkan, &count, out);
+  return (result == VK_SUCCESS || result == VK_INCOMPLETE) && count ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;
+}
+API vulkan_device(XrInstance handle, XrSystemId system, VkInstance vulkan, VkPhysicalDevice* out) {
+  CHECK_SYSTEM(handle, system);
+  return first_device(vulkan, nullptr, out);
+}
+API vulkan_device2(XrInstance handle, const XrVulkanGraphicsDeviceGetInfoKHR* info, VkPhysicalDevice* out) {
+  if (!info) return XR_ERROR_VALIDATION_FAILURE;
+  CHECK_SYSTEM(handle, info->systemId);
+  return first_device(info->vulkanInstance, instance->vulkan_loader, out);
+}
+// The names the game asked for and the runtime's, once each.
+template <std::size_t N>
+std::vector<const char*> merged(const char* const* names, std::uint32_t count, const char* const (&ours)[N]) {
+  std::vector<const char*> out(names, names + count);
+  for (const auto* name : ours)
+    if (std::ranges::none_of(out, [&](const char* have) { return !std::strcmp(have, name); })) out.push_back(name);
+  return out;
+}
+API create_vulkan_instance(XrInstance handle, const XrVulkanInstanceCreateInfoKHR* info, VkInstance* out, VkResult* result) {
+  if (!info || !info->vulkanCreateInfo || !info->pfnGetInstanceProcAddr || !out || !result) return XR_ERROR_VALIDATION_FAILURE;
+  CHECK_SYSTEM(handle, info->systemId);
+  auto create = *info->vulkanCreateInfo;
+  const auto names = merged(create.ppEnabledExtensionNames, create.enabledExtensionCount, kVulkanInstanceExtensions);
+  create.enabledExtensionCount = std::uint32_t(names.size());
+  create.ppEnabledExtensionNames = names.data();
+  const auto make = reinterpret_cast<PFN_vkCreateInstance>(info->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
+  if (!make) return XR_ERROR_RUNTIME_FAILURE;
+  *result = make(&create, info->vulkanAllocator, out);
+  instance->vulkan_instance = *result == VK_SUCCESS ? *out : VK_NULL_HANDLE;
+  instance->vulkan_loader = info->pfnGetInstanceProcAddr;
+  return XR_SUCCESS;
+}
+API create_vulkan_device(XrInstance handle, const XrVulkanDeviceCreateInfoKHR* info, VkDevice* out, VkResult* result) {
+  if (!info || !info->vulkanCreateInfo || !info->pfnGetInstanceProcAddr || !out || !result) return XR_ERROR_VALIDATION_FAILURE;
+  CHECK_SYSTEM(handle, info->systemId);
+  auto create = *info->vulkanCreateInfo;
+  const auto names = merged(create.ppEnabledExtensionNames, create.enabledExtensionCount, kVulkanDeviceExtensions);
+  create.enabledExtensionCount = std::uint32_t(names.size());
+  create.ppEnabledExtensionNames = names.data();
+  const auto make = reinterpret_cast<PFN_vkCreateDevice>(
+      info->pfnGetInstanceProcAddr(instance->vulkan_instance, "vkCreateDevice"));
+  if (!make) return XR_ERROR_RUNTIME_FAILURE;
+  *result = make(info->vulkanPhysicalDevice, &create, info->vulkanAllocator, out);
+  return XR_SUCCESS;
+}
+
+// --- Session ---------------------------------------------------------------------
+#define CHECK_SESSION(handle)                 \
+  Lock lock(g_lock);                          \
+  auto session = get<Session>(handle);        \
+  if (!session) return XR_ERROR_HANDLE_INVALID
+API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession* out) {
+  if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
+  CHECK_SYSTEM(handle, info->systemId);
+  if (g_session) return XR_ERROR_LIMIT_REACHED;
+  if (!instance->requirements_asked) return XR_ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING;
+  auto session = std::make_shared<Session>();
+  if (const auto* gles = chained<XrGraphicsBindingOpenGLESAndroidKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR))
+    session->compositor = make_gles_compositor(*gles);
+  else if (const auto* vulkan = chained<XrGraphicsBindingVulkanKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR))
+    session->compositor = make_vulkan_compositor(*vulkan);
+  if (!session->compositor) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+  session->instance = instance;
+  session->handle = add_object(session);
+  g_session = session;
+  *out = to_handle<XrSession>(session->handle);
+  session->change(XR_SESSION_STATE_IDLE);
+  session->update();
+  return XR_SUCCESS;
+}
+API destroy_session(XrSession handle) {
+  CHECK_SESSION(handle);
+  std::erase_if(g_objects, [&](const auto& entry) {
+    if (std::dynamic_pointer_cast<Swapchain>(entry.second)) return true;
+    const auto space = std::dynamic_pointer_cast<Space>(entry.second);
+    return space != nullptr;
+  });
+  remove_object(session->handle);
+  session->running = false;
+  std::erase_if(session->instance->events, [&](const XrEventDataBuffer& event) {
+    if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
+      return reinterpret_cast<const XrEventDataSessionStateChanged&>(event).session == handle;
+    return event.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED;
+  });
+  g_session.reset();
+  session->begun.notify_all();
+  // The last frame may still be drawing on another thread.
+  lock.unlock();
+  std::lock_guard drawing(session->present);
+  session->compositor.reset();
+  return XR_SUCCESS;
+}
+API begin_session(XrSession handle, const XrSessionBeginInfo* info) {
+  CHECK_SESSION(handle);
+  if (!info) return XR_ERROR_VALIDATION_FAILURE;
+  CHECK_VIEWS(info->primaryViewConfigurationType);
+  if (session->running) return XR_ERROR_SESSION_RUNNING;
+  if (session->state != XR_SESSION_STATE_READY) return XR_ERROR_SESSION_NOT_READY;
+  session->running = true;
+  session->frame_waited = session->frame_begun = false;
+  session->extra_waits = 0;
+  session->next_frame = 0;
+  return XR_SUCCESS;
+}
+API end_session(XrSession handle) {
+  CHECK_SESSION(handle);
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  if (session->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;
+  session->running = false;
+  session->begun.notify_all();
+  session->change(XR_SESSION_STATE_IDLE);
+  session->update();
+  return XR_SUCCESS;
+}
+API request_exit(XrSession handle) {
+  CHECK_SESSION(handle);
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  session->exiting = true;
+  session->update();
+  return XR_SUCCESS;
+}
+
+// --- Frames ----------------------------------------------------------------------
+API wait_frame(XrSession handle, const XrFrameWaitInfo*, XrFrameState* out) {
+  CHECK_SESSION(handle);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  // The frame waited for before must have begun. One that never does (a game
+  // that dropped it) holds the next only for a moment.
+  session->begun.wait_for(lock, std::chrono::milliseconds(200),
+                          [&] { return !session->frame_waited || !session->running; });
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  const bool shown = visible_state(session->state);
+  const auto period = std::int64_t(1e9 / rig().get(Setting::refresh_rate));
+  const auto now = now_ns();
+  // Late frames start a new beat rather than chase the old one.
+  auto at = session->next_frame + period;
+  if (at < now || at > now + 2 * period) at = now;
+  session->next_frame = at;
+  if (session->state == XR_SESSION_STATE_READY) {
+    session->change(XR_SESSION_STATE_SYNCHRONIZED);
+    session->update();
+  }
+  lock.unlock();
+  const timespec until{time_t(at / 1'000'000'000), long(at % 1'000'000'000)};
+  while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, nullptr) == EINTR) {}
+  if (!shown) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  lock.lock();
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  if (session->frame_waited) ++session->extra_waits;  // the frame before is late to begin, not dropped
+  session->frame_waited = true;
+  out->predictedDisplayTime = at + 2 * period;
+  out->predictedDisplayPeriod = period;
+  out->shouldRender = visible_state(session->state);
+  return XR_SUCCESS;
+}
+API begin_frame(XrSession handle, const XrFrameBeginInfo*) {
+  CHECK_SESSION(handle);
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  if (!session->frame_waited && !session->extra_waits) return XR_ERROR_CALL_ORDER_INVALID;
+  const bool dropped = session->frame_begun;
+  if (session->frame_waited) session->frame_waited = false;
+  else --session->extra_waits;
+  session->frame_begun = true;
+  session->begun.notify_all();
+  return dropped ? XR_FRAME_DISCARDED : XR_SUCCESS;
+}
+API end_frame(XrSession handle, const XrFrameEndInfo* info) {
+  CHECK_SESSION(handle);
+  if (!info) return XR_ERROR_VALIDATION_FAILURE;
+  if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+  if (!session->frame_begun) return XR_ERROR_CALL_ORDER_INVALID;
+  if (info->displayTime <= 0) return XR_ERROR_TIME_INVALID;
+  if (info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_OPAQUE) return XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED;
+  if (info->layerCount > kMaxLayers) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
+  LayerContext context;
+  context.fov = rig().fov();
+  context.bottom_up = session->compositor->bottom_up();
+  context.image_layout = session->instance->extensions.contains("XR_FB_composition_layer_image_layout");
+  context.image = [](XrSwapchain chain, LayerImage& out) {
+    const auto swapchain = get<Swapchain>(chain);
+    if (!swapchain || !swapchain->any_released) return false;
+    out = {swapchain->images, swapchain->released, swapchain->info.width, swapchain->info.height,
+           swapchain->info.faceCount};
+    return true;
+  };
+  context.space = [time = info->displayTime](XrSpace handle, XrPosef& out) {
+    if (handle == XR_NULL_HANDLE) {
+      out = rig_at(time).head;
+      return false;
+    }
+    const auto space = get<Space>(handle);
+    if (!space) return false;
+    const auto at = locate(*space, time);
+    out = at.pose;
+    return at.valid;
+  };
+  // Says once why frames stop reaching the screen, and what the game sent.
+  const auto dropped = [&](std::string why) {
+    if (why == session->last_drop) return;
+    session->last_drop = why;
+    if (why.empty()) return;
+    for (std::uint32_t i = 0; i < info->layerCount && info->layers; ++i)
+      why += info->layers[i] ? ", layer type " + std::to_string(int(info->layers[i]->type)) : ", null layer";
+    PHONE_WARN("frame not shown: %s", why.c_str());
+  };
+  std::vector<Draw> draws;
+  if (const auto result = build_draws(*info, context, draws); XR_FAILED(result)) {
+    dropped("refused with " + std::to_string(int(result)));
+    return result;
+  }
+  session->frame_begun = false;
+  if (!visible_state(session->state)) return XR_SUCCESS;
+  dropped(draws.empty() ? "nothing to draw in " + std::to_string(info->layerCount) + " layers" : "");
+  if (draws.empty()) return XR_SUCCESS;
+  lock.unlock();
+  std::lock_guard drawing(session->present);
+  if (session->compositor) session->compositor->present(draws);
+  return XR_SUCCESS;
+}
+API locate_views(XrSession handle, const XrViewLocateInfo* info, XrViewState* state, std::uint32_t capacity,
+                 std::uint32_t* count, XrView* out) {
+  CHECK_SESSION(handle);
+  if (!info || !state || !count) return XR_ERROR_VALIDATION_FAILURE;
+  CHECK_VIEWS(info->viewConfigurationType);
+  const auto space = get<Space>(info->space);
+  if (!space) return XR_ERROR_HANDLE_INVALID;
+  if (info->displayTime <= 0) return XR_ERROR_TIME_INVALID;
+  *count = 2;
+  if (!capacity) return XR_SUCCESS;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (capacity < 2) return XR_ERROR_SIZE_INSUFFICIENT;
+  const auto base = locate(*space, info->displayTime);
+  const auto head = rig_at(info->displayTime).head;
+  const auto fov = rig().fov();
+  for (int i = 0; i < 2; ++i) {
+    if (out[i].type != XR_TYPE_VIEW) return XR_ERROR_VALIDATION_FAILURE;
+    // The left eye is what the screen shows, so it sits at the head's centre.
+    // The right keeps its distance: games measure the player by it.
+    out[i].pose = compose(inverse(base.pose), compose(head, {{0, 0, 0, 1}, {i * kEyeDistance, 0, 0}}));
+    out[i].fov = fov;
+  }
+  state->viewStateFlags = base.valid ? XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT |
+                                           XR_VIEW_STATE_ORIENTATION_TRACKED_BIT | XR_VIEW_STATE_POSITION_TRACKED_BIT
+                                     : 0;
+  return XR_SUCCESS;
+}
+
+// --- Spaces ----------------------------------------------------------------------
+constexpr std::array kReferences{XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOCAL,
+                                 XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR, XR_REFERENCE_SPACE_TYPE_STAGE};
+API reference_spaces(XrSession handle, std::uint32_t capacity, std::uint32_t* count, XrReferenceSpaceType* out) {
+  CHECK_SESSION(handle);
+  return copy_list(kReferences, capacity, count, out);
+}
+API create_reference_space(XrSession handle, const XrReferenceSpaceCreateInfo* info, XrSpace* out) {
+  CHECK_SESSION(handle);
+  if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
+  // A headset maker's own space, seen in games made with its tools: its numbers
+  // are far above OpenXR's own. Those spaces start on the floor, as the stage does.
+  const bool makers = int(info->referenceSpaceType) >= 1'000'000'000;
+  if (makers) PHONE_LOG("the game asked for reference space %d: it gets the stage", int(info->referenceSpaceType));
+  else if (std::ranges::find(kReferences, info->referenceSpaceType) == kReferences.end())
+    return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+  const auto& q = info->poseInReferenceSpace.orientation;
+  if (std::abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) > 0.02f) return XR_ERROR_POSE_INVALID;
+  auto space = std::make_shared<Space>();
+  space->session = session;
+  space->reference = info->referenceSpaceType;
+  space->offset = info->poseInReferenceSpace;
+  *out = to_handle<XrSpace>(add_object(space));
+  return XR_SUCCESS;
+}
+API bounds(XrSession handle, XrReferenceSpaceType type, XrExtent2Df* out) {
+  CHECK_SESSION(handle);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (std::ranges::find(kReferences, type) == kReferences.end()) return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+  *out = {};
+  if (type != XR_REFERENCE_SPACE_TYPE_STAGE) return XR_SPACE_BOUNDS_UNAVAILABLE;
+  *out = {3, 3};
+  return XR_SUCCESS;
+}
+struct Relation { XrPosef pose; XrVector3f linear, angular; bool valid; };
+Relation relate(const Space& space, const Space& base, XrTime time) {
+  const auto a = locate(space, time), b = locate(base, time);
+  const auto to_base = inverse(b.pose);
+  // Seen from a moving base, as from the head, a still thing moves.
+  const auto arm = a.pose.position - b.pose.position;
+  const XrVector3f swept{b.angular.y * arm.z - b.angular.z * arm.y, b.angular.z * arm.x - b.angular.x * arm.z,
+                         b.angular.x * arm.y - b.angular.y * arm.x};
+  return {compose(to_base, a.pose), rotate(to_base.orientation, a.linear - b.linear - swept),
+          rotate(to_base.orientation, a.angular - b.angular), a.valid && b.valid};
+}
+constexpr XrSpaceLocationFlags kLocated = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
+                                          XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+constexpr XrSpaceVelocityFlags kMoving = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+API locate_space(XrSpace handle, XrSpace base_handle, XrTime time, XrSpaceLocation* out) {
+  Lock lock(g_lock);
+  const auto space = get<Space>(handle), base = get<Space>(base_handle);
+  if (!space || !base) return XR_ERROR_HANDLE_INVALID;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (time <= 0) return XR_ERROR_TIME_INVALID;
+  const auto r = relate(*space, *base, time);
+  out->locationFlags = r.valid ? kLocated : 0;
+  out->pose = r.valid ? r.pose : kIdentity;
+  if (auto* v = chained_out<XrSpaceVelocity>(out->next, XR_TYPE_SPACE_VELOCITY)) {
+    v->velocityFlags = r.valid ? kMoving : 0;
+    v->linearVelocity = r.valid ? r.linear : XrVector3f{};
+    v->angularVelocity = r.valid ? r.angular : XrVector3f{};
+  }
+  return XR_SUCCESS;
+}
+API locate_spaces(XrSession handle, const XrSpacesLocateInfo* info, XrSpaceLocations* out) {
+  CHECK_SESSION(handle);
+  if (!info || !out || !info->spaceCount || !info->spaces || out->locationCount != info->spaceCount || !out->locations)
+    return XR_ERROR_VALIDATION_FAILURE;
+  if (info->time <= 0) return XR_ERROR_TIME_INVALID;
+  const auto base = get<Space>(info->baseSpace);
+  if (!base) return XR_ERROR_HANDLE_INVALID;
+  auto* velocities = chained_out<XrSpaceVelocities>(out->next, XR_TYPE_SPACE_VELOCITIES);
+  if (velocities && velocities->velocityCount != info->spaceCount) return XR_ERROR_VALIDATION_FAILURE;
+  for (std::uint32_t i = 0; i < info->spaceCount; ++i) {
+    const auto space = get<Space>(info->spaces[i]);
+    if (!space) return XR_ERROR_HANDLE_INVALID;
+    const auto r = relate(*space, *base, info->time);
+    out->locations[i] = {r.valid ? kLocated : 0, r.valid ? r.pose : kIdentity};
+    if (velocities)
+      velocities->velocities[i] = {r.valid ? kMoving : 0, r.valid ? r.linear : XrVector3f{}, r.valid ? r.angular : XrVector3f{}};
+  }
+  return XR_SUCCESS;
+}
+API destroy_space(XrSpace handle) {
+  Lock lock(g_lock);
+  if (!get<Space>(handle)) return XR_ERROR_HANDLE_INVALID;
+  remove_object((std::uint64_t)(handle));
+  return XR_SUCCESS;
+}
+
+// --- Swapchains --------------------------------------------------------------------
+API swapchain_formats(XrSession handle, std::uint32_t capacity, std::uint32_t* count, std::int64_t* out) {
+  CHECK_SESSION(handle);
+  return copy_list(session->compositor->formats(), capacity, count, out);
+}
+API create_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwapchain* out) {
+  CHECK_SESSION(handle);
+  if (!info || !out || !info->width || !info->height || !info->arraySize || !info->mipCount) return XR_ERROR_VALIDATION_FAILURE;
+  if (info->width > kMaxImage || info->height > kMaxImage) return XR_ERROR_VALIDATION_FAILURE;
+  auto swapchain = std::make_shared<Swapchain>();
+  swapchain->info = *info;
+  swapchain->info.next = nullptr;
+  const auto result = session->compositor->create_images(*info, swapchain->images);
+  PHONE_LOG("swapchain %ux%ux%u, format 0x%llx, samples %u: %d", info->width, info->height, info->arraySize,
+            static_cast<unsigned long long>(info->format), info->sampleCount, int(result));
+  if (XR_FAILED(result)) return result;
+  *out = to_handle<XrSwapchain>(add_object(swapchain));
+  return XR_SUCCESS;
+}
+#define CHECK_SWAPCHAIN(handle)              \
+  Lock lock(g_lock);                         \
+  auto swapchain = get<Swapchain>(handle);   \
+  if (!swapchain) return XR_ERROR_HANDLE_INVALID
+API destroy_swapchain(XrSwapchain handle) {
+  CHECK_SWAPCHAIN(handle);
+  remove_object((std::uint64_t)(handle));
+  return XR_SUCCESS;
+}
+API swapchain_images(XrSwapchain handle, std::uint32_t capacity, std::uint32_t* count, XrSwapchainImageBaseHeader* out) {
+  CHECK_SWAPCHAIN(handle);
+  if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  *count = swapchain->images->count();
+  if (!capacity) return XR_SUCCESS;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
+  return swapchain->images->enumerate(capacity, out);
+}
+API acquire_image(XrSwapchain handle, const XrSwapchainImageAcquireInfo*, std::uint32_t* index) {
+  CHECK_SWAPCHAIN(handle);
+  if (!index) return XR_ERROR_VALIDATION_FAILURE;
+  const auto count = swapchain->images->count();
+  const bool still = swapchain->info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
+  if (swapchain->acquired.size() >= std::max(1u, count - 1) || (still && swapchain->used)) return XR_ERROR_CALL_ORDER_INVALID;
+  if (!swapchain->used && !swapchain->images->prepare()) return XR_ERROR_RUNTIME_FAILURE;
+  *index = swapchain->next;
+  swapchain->acquired.push_back(swapchain->next);
+  swapchain->next = (swapchain->next + 1) % count;
+  swapchain->used = true;
+  return XR_SUCCESS;
+}
+API wait_image(XrSwapchain handle, const XrSwapchainImageWaitInfo*) {
+  CHECK_SWAPCHAIN(handle);
+  if (swapchain->acquired.empty() || swapchain->waited) return XR_ERROR_CALL_ORDER_INVALID;
+  swapchain->waited = true;
+  return XR_SUCCESS;
+}
+API release_image(XrSwapchain handle, const XrSwapchainImageReleaseInfo*) {
+  CHECK_SWAPCHAIN(handle);
+  if (!swapchain->waited) return XR_ERROR_CALL_ORDER_INVALID;
+  swapchain->waited = false;
+  swapchain->released = swapchain->acquired.front();
+  swapchain->acquired.pop_front();
+  swapchain->any_released = true;
+  swapchain->images->released(swapchain->released);
+  return XR_SUCCESS;
+}
+
+// --- Extensions --------------------------------------------------------------------
+API time_from_timespec(XrInstance handle, const timespec* in, XrTime* out) {
+  Lock lock(g_lock);
+  if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+  if (!in || !out) return XR_ERROR_VALIDATION_FAILURE;
+  *out = XrTime(in->tv_sec) * 1'000'000'000 + in->tv_nsec;
+  return *out > 0 ? XR_SUCCESS : XR_ERROR_TIME_INVALID;
+}
+API timespec_from_time(XrInstance handle, XrTime in, timespec* out) {
+  Lock lock(g_lock);
+  if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (in <= 0) return XR_ERROR_TIME_INVALID;
+  *out = {time_t(in / 1'000'000'000), long(in % 1'000'000'000)};
+  return XR_SUCCESS;
+}
+// Quest's rates, for the games that choose among them; the player's choice is what runs.
+constexpr std::array kRates{60.f, 72.f, 80.f, 90.f, 120.f};
+API refresh_rates(XrSession handle, std::uint32_t capacity, std::uint32_t* count, float* out) {
+  CHECK_SESSION(handle);
+  return copy_list(kRates, capacity, count, out);
+}
+API get_refresh_rate(XrSession handle, float* out) {
+  CHECK_SESSION(handle);
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  *out = rig().get(Setting::refresh_rate);
+  return XR_SUCCESS;
+}
+API request_refresh_rate(XrSession handle, float rate) {
+  CHECK_SESSION(handle);
+  if (rate != 0 && std::ranges::find(kRates, rate) == kRates.end()) return XR_ERROR_DISPLAY_REFRESH_RATE_UNSUPPORTED_FB;
+  return XR_SUCCESS;
+}
+
+// --- What games ask of a headset that a phone settles itself -----------------------
+API initialize_loader(const XrLoaderInitInfoBaseHeaderKHR* info) { return info ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE; }
+// Hints: Android runs the phone's processor and picks its threads' cores.
+API performance_level(XrSession handle, XrPerfSettingsDomainEXT, XrPerfSettingsLevelEXT) {
+  CHECK_SESSION(handle);
+  return XR_SUCCESS;
+}
+API application_thread(XrSession handle, XrAndroidThreadTypeKHR, std::uint32_t) {
+  CHECK_SESSION(handle);
+  return XR_SUCCESS;
+}
+// The phone's screen keeps its own colours whatever the game names.
+constexpr std::array kColorSpaces{XR_COLOR_SPACE_REC709_FB, XR_COLOR_SPACE_REC2020_FB, XR_COLOR_SPACE_P3_FB,
+                                  XR_COLOR_SPACE_RIFT_CV1_FB, XR_COLOR_SPACE_RIFT_S_FB, XR_COLOR_SPACE_QUEST_FB,
+                                  XR_COLOR_SPACE_ADOBE_RGB_FB, XR_COLOR_SPACE_UNMANAGED_FB};
+API color_spaces(XrSession handle, std::uint32_t capacity, std::uint32_t* count, XrColorSpaceFB* out) {
+  CHECK_SESSION(handle);
+  return copy_list(kColorSpaces, capacity, count, out);
+}
+API set_color_space(XrSession handle, XrColorSpaceFB space) {
+  CHECK_SESSION(handle);
+  return std::ranges::find(kColorSpaces, space) != kColorSpaces.end() ? XR_SUCCESS : XR_ERROR_COLOR_SPACE_UNSUPPORTED_FB;
+}
+
+struct Function { std::string_view name; PFN_xrVoidFunction function; };
+template <class T>
+PFN_xrVoidFunction plain(T function) { return reinterpret_cast<PFN_xrVoidFunction>(function); }
+const Function kFunctions[]{
+    {"xrGetInstanceProcAddr", plain(get_proc)},
+    {"xrEnumerateInstanceExtensionProperties", plain(enumerate_extensions)},
+    {"xrEnumerateApiLayerProperties", plain(enumerate_layers)},
+    {"xrInitializeLoaderKHR", plain(initialize_loader)},
+    {"xrPerfSettingsSetPerformanceLevelEXT", plain(performance_level)},
+    {"xrSetAndroidApplicationThreadKHR", plain(application_thread)},
+    {"xrEnumerateColorSpacesFB", plain(color_spaces)},
+    {"xrSetColorSpaceFB", plain(set_color_space)},
+    {"xrCreateInstance", plain(create_instance)},
+    {"xrDestroyInstance", plain(destroy_instance)},
+    {"xrGetInstanceProperties", plain(instance_properties)},
+    {"xrPollEvent", plain(poll_event)},
+    {"xrResultToString", plain(result_to_string)},
+    {"xrStructureTypeToString", plain(structure_type_to_string)},
+    {"xrStringToPath", plain(string_to_path)},
+    {"xrPathToString", plain(path_to_string)},
+    {"xrGetSystem", plain(get_system)},
+    {"xrGetSystemProperties", plain(system_properties)},
+    {"xrEnumerateViewConfigurations", plain(view_configurations)},
+    {"xrGetViewConfigurationProperties", plain(view_configuration_properties)},
+    {"xrEnumerateViewConfigurationViews", plain(view_configuration_views)},
+    {"xrEnumerateEnvironmentBlendModes", plain(blend_modes)},
+    {"xrGetOpenGLESGraphicsRequirementsKHR", plain(gles_requirements)},
+    {"xrGetVulkanGraphicsRequirementsKHR", plain(vulkan_requirements)},
+    {"xrGetVulkanGraphicsRequirements2KHR", plain(vulkan_requirements)},
+    {"xrGetVulkanInstanceExtensionsKHR", plain(vulkan_instance_extensions)},
+    {"xrGetVulkanDeviceExtensionsKHR", plain(vulkan_device_extensions)},
+    {"xrGetVulkanGraphicsDeviceKHR", plain(vulkan_device)},
+    {"xrGetVulkanGraphicsDevice2KHR", plain(vulkan_device2)},
+    {"xrCreateVulkanInstanceKHR", plain(create_vulkan_instance)},
+    {"xrCreateVulkanDeviceKHR", plain(create_vulkan_device)},
+    {"xrCreateSession", plain(create_session)},
+    {"xrDestroySession", plain(destroy_session)},
+    {"xrBeginSession", plain(begin_session)},
+    {"xrEndSession", plain(end_session)},
+    {"xrRequestExitSession", plain(request_exit)},
+    {"xrWaitFrame", plain(wait_frame)},
+    {"xrBeginFrame", plain(begin_frame)},
+    {"xrEndFrame", plain(end_frame)},
+    {"xrLocateViews", plain(locate_views)},
+    {"xrEnumerateReferenceSpaces", plain(reference_spaces)},
+    {"xrCreateReferenceSpace", plain(create_reference_space)},
+    {"xrGetReferenceSpaceBoundsRect", plain(bounds)},
+    {"xrLocateSpace", plain(locate_space)},
+    {"xrLocateSpaces", plain(locate_spaces)},
+    {"xrLocateSpacesKHR", plain(locate_spaces)},
+    {"xrDestroySpace", plain(destroy_space)},
+    {"xrEnumerateSwapchainFormats", plain(swapchain_formats)},
+    {"xrCreateSwapchain", plain(create_swapchain)},
+    {"xrDestroySwapchain", plain(destroy_swapchain)},
+    {"xrEnumerateSwapchainImages", plain(swapchain_images)},
+    {"xrAcquireSwapchainImage", plain(acquire_image)},
+    {"xrWaitSwapchainImage", plain(wait_image)},
+    {"xrReleaseSwapchainImage", plain(release_image)},
+    {"xrConvertTimespecTimeToTimeKHR", plain(time_from_timespec)},
+    {"xrConvertTimeToTimespecTimeKHR", plain(timespec_from_time)},
+    {"xrEnumerateDisplayRefreshRatesFB", plain(refresh_rates)},
+    {"xrGetDisplayRefreshRateFB", plain(get_refresh_rate)},
+    {"xrRequestDisplayRefreshRateFB", plain(request_refresh_rate)},
+};
+}  // namespace
+
+XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance, const char* name, PFN_xrVoidFunction* function) {
+  if (!name || !function) return XR_ERROR_VALIDATION_FAILURE;
+  *function = nullptr;
+  for (const auto& entry : kFunctions)
+    if (entry.name == name) *function = entry.function;
+  if (!*function) *function = find_action_function(name);
+  if (!*function) PHONE_LOG("the game looked for %s", name);
+  return *function ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
+}
+}  // namespace flat::phone
+
+extern "C" __attribute__((visibility("default"))) XRAPI_ATTR XrResult XRAPI_CALL
+xrNegotiateLoaderRuntimeInterface(const XrNegotiateLoaderInfo* loader, XrNegotiateRuntimeRequest* request) {
+  if (!loader || !request || loader->structType != XR_LOADER_INTERFACE_STRUCT_LOADER_INFO ||
+      request->structType != XR_LOADER_INTERFACE_STRUCT_RUNTIME_REQUEST ||
+      loader->minInterfaceVersion > XR_CURRENT_LOADER_RUNTIME_VERSION ||
+      loader->maxInterfaceVersion < XR_CURRENT_LOADER_RUNTIME_VERSION)
+    return XR_ERROR_INITIALIZATION_FAILED;
+  request->runtimeInterfaceVersion = XR_CURRENT_LOADER_RUNTIME_VERSION;
+  request->runtimeApiVersion = flat::phone::kApi;
+  request->getInstanceProcAddr = flat::phone::get_proc;
+  return XR_SUCCESS;
+}
