@@ -35,7 +35,10 @@ final class Children {
      * missing. Reads the whole class file: not on the main thread.
      */
     static void prepare(Game game) throws IOException {
-        if (VERSION.equals(load(game).getProperty("version"))) return;
+        // A game that an older version of the app added may be opened before its details are complete (from Android's list of what
+        // was open last): its parts are looked for again when they are.
+        String version = game.complete ? VERSION : VERSION + " without its details";
+        if (version.equals(load(game).getProperty("version"))) return;
         for (File old : game.home.listFiles((folder, name) -> name.equals(LIST) || name.equals(CLASSES) || name.startsWith(OPENED))) old.delete();
         ClassLoader loader = new PathClassLoader(game.apk().getPath(), ClassLoader.getSystemClassLoader().getParent());
         ClassMaker maker = new ClassMaker();
@@ -69,7 +72,7 @@ final class Children {
             }
         }
         list.setProperty("files", files.toString());
-        list.setProperty("version", VERSION);
+        list.setProperty("version", version);
         File fresh = new File(game.home, LIST + ".new");
         try (FileOutputStream out = new FileOutputStream(fresh)) {
             list.store(out, null);

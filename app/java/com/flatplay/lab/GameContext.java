@@ -214,7 +214,8 @@ final class GameContext extends ContextWrapper {
                     || type.startsWith("java.") || type.startsWith("jdk.") || type.startsWith("sun.") || type.startsWith("dalvik.") || type.startsWith("libcore."))
                 continue;
             // The game's native code speaks through the first; the others name the game's own parts and files.
-            if (type.equals("android.app.NativeActivity") || type.equals("android.content.Intent") || type.startsWith("android.preference.")) return false;
+            if (type.equals("android.app.NativeActivity") || type.equals("android.content.Intent") || type.startsWith("android.preference.")
+                    || type.equals("android.app.Activity") && f.getMethodName().equals("getLocalClassName")) return false;
             return ANDROIDS.computeIfAbsent(type, name -> {
                 try {
                     Class.forName(name, false, ANDROID);

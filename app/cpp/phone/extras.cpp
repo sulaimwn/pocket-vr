@@ -18,6 +18,7 @@ struct RoomLayer : Object {
   bool on = false;
 };
 struct RoomShape : Object {};  // a hole in the game's world that shows the room
+std::weak_ptr<Room> g_room;  // the one made last
 
 template <class T, class Handle>
 XrResult create(XrSession session, Handle* out, std::shared_ptr<T>& made) {
@@ -49,6 +50,7 @@ API create_room(XrSession session, const XrPassthroughCreateInfoFB* info, XrPass
   std::shared_ptr<Room> room;
   const auto result = create(session, out, room);
   if (room) room->on = info->flags & XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB;
+  if (room) g_room = room;
   return result;
 }
 API destroy_room(XrPassthroughFB handle) { return destroy<Room>(handle); }
@@ -57,7 +59,8 @@ API pause_room(XrPassthroughFB handle) { return turn<Room>(handle, false); }
 API create_layer(XrSession session, const XrPassthroughLayerCreateInfoFB* info, XrPassthroughLayerFB* out) {
   Lock lock(g_lock);
   if (!info) return XR_ERROR_VALIDATION_FAILURE;
-  const auto room = get<Room>(info->passthrough);
+  // Meta's plugins 1.76 to 1.82 (Unity games of 2022 and 2023) do not say which room.
+  const auto room = info->passthrough == XR_NULL_HANDLE ? g_room.lock() : get<Room>(info->passthrough);
   if (!room) return XR_ERROR_HANDLE_INVALID;
   std::shared_ptr<RoomLayer> layer;
   const auto result = create(session, out, layer);

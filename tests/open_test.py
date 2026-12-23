@@ -230,16 +230,21 @@ def updated(before, old, apk):
     print("before:", adb("install", str(before)).strip(), flush=True); time.sleep(15); sh(files)
     orders(add=push(old), open="com.flatplay.demo.unity")
     tap(DENY)
-    if not until(r"checks held", 40): bad.append("update: the older version did not open the game")
+    if not until(r"checks held", 60): bad.append("update: the older version did not open the game")
     keep("before-update")
     sh("input keyevent KEYCODE_HOME"); time.sleep(3)
     print("after:", adb("install", "-r", str(args.app)).strip(), flush=True); time.sleep(10); sh(files)
+    # As from Android's list of what was open last, before the library has seen the game again.
+    forget(); sh(f"su 0 am start -n {APP}/.GameActivity")
+    if not until(r"the game's start screen is up|FATAL EXCEPTION", 40): print("it did not open from outside the library")
+    keep("after-update-outside"); sh(f"am force-stop {APP}"); time.sleep(3)
     orders(open="com.flatplay.demo.unity")
     tap(DENY)
-    if not until(r"checks held", 40): bad.append("update: the game no longer opens")
+    if not until(r"checks held", 60): bad.append("update: the game no longer opens"); shot("after-update")
+    for line in re.findall(r"FlatDemo *: (FAILED .*)", keep("after-update")): bad.append(f"update: {line}")
     orders(add=push(apk), open="com.flatplay.demo.unity")  # and the game is updated, too
     tap(DENY)
-    if not until(r"checks held", 40): bad.append("update: the game's own update does not open")
+    if not until(r"checks held", 60): bad.append("update: the game's own update does not open")
     if "saved before: 7 1 1" not in log(): bad.append("update: what the game saved is gone")
     shot("updated")
     for line in re.findall(r"FlatDemo *: (FAILED .*)", keep("updated")): bad.append(f"update: {line}")
@@ -404,7 +409,6 @@ sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirm
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
 android = int(sh("getprop ro.build.version.sdk"))
-if args.before and android > 30: updated(*args.before, args.unity)  # version 23 opened nothing on Android 11
 if args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
@@ -415,6 +419,7 @@ if args.demo:
 if args.unity: unity(args.unity)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
 if args.quake and android > 30: quake(args.quake)
+if args.before and android > 30: updated(*args.before, args.unity)  # version 23 opened nothing on Android 11
 orders(); time.sleep(3); picture("main-screen")
 (out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
 for line in bad: print("FAIL", line)

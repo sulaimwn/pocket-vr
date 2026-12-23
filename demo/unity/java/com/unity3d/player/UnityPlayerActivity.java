@@ -174,7 +174,13 @@ public class UnityPlayerActivity extends Activity {
         if (request == 77 && data != null) answer = data.getIntExtra("answer", 0);
     }
 
+    private int waits;
     private void done(boolean microphone) {
+        // Android delivers these when it has time, which just after its start can take a while.
+        if (!(heard && Helper.stopped && answer == 7) && ++waits < 80) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> done(microphone), 250);
+            return;
+        }
         check("its service at work, which says " + helper, () -> "com.flatplay.demo.unity.Helper: from the game, 3, true".equals(helper));
         check("its service stopped by itself", () -> Helper.stopped);
         check("a message to itself", () -> heard);
