@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <link.h>
 #include <sys/mman.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <array>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -96,6 +98,22 @@ struct Driver {
   GLint count = 0;
   std::string all;  // its extensions, when the one above is missing among them
 };
+// setprop debug.flatplay.gl 1: what the driver has against the game's calls, each thing once.
+void GL_APIENTRY complaint(GLenum, GLenum type, GLuint, GLenum, GLsizei, const GLchar* words, const void*) {
+  static std::mutex mutex;
+  static std::set<std::string> told;
+  std::lock_guard lock(mutex);
+  if (type == GL_DEBUG_TYPE_ERROR_KHR && words && told.size() < 60 && told.insert(words).second) PHONE_WARN("OpenGL ES: %s", words);
+}
+void listen_to_driver() {
+  char on[PROP_VALUE_MAX]{};
+  if (__system_property_get("debug.flatplay.gl", on) <= 0 || *on != '1') return;
+  const auto listen = PFNGLDEBUGMESSAGECALLBACKKHRPROC(eglGetProcAddress("glDebugMessageCallbackKHR"));
+  if (!listen) return;
+  listen(complaint, nullptr);
+  glEnable(GL_DEBUG_OUTPUT_KHR);
+  PHONE_LOG("listening to the graphics driver");
+}
 const Driver& driver() {  // for a thread with a context
   static const Driver found = [] {
     Driver d;
@@ -109,6 +127,7 @@ const Driver& driver() {  // for a thread with a context
     }
     if (!views || smooth) d.all.clear();
     else PHONE_LOG("OpenGL ES draws both eyes at once only without smoothing: so does the game");
+    listen_to_driver();
     return d;
   }();
   return found;
