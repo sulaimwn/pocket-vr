@@ -187,7 +187,8 @@ def tap(what):
     """Presses a button of Android's own by its name in the layout, or by a pattern for it."""
     end = time.monotonic() + 40
     while time.monotonic() < end:
-        sh("uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
+        # Without the last one: what an earlier step saw is no place to press now.
+        sh("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
         found = re.search(r'resource-id="[^"]*' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
         if found:
             x0, y0, x1, y1 = map(int, found.groups())

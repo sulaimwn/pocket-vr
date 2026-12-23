@@ -74,7 +74,7 @@ jobs:
           echo "b971cd3d34dcaceae549eba71355a047cbea8105beaf84886bff6b5156aae1fc  quake.apk" | sha256sum -c
       - name: The version people have, to test the update from it
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download sent-37 --repo "$GITHUB_REPOSITORY" --dir before
+        run: gh release download sent-42 --repo "$GITHUB_REPOSITORY" --dir before
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.android }}
