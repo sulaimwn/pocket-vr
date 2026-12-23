@@ -27,6 +27,7 @@ import java.util.List;
 public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView message;
+    private String news = "";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -43,7 +44,9 @@ public final class MainActivity extends Activity {
             } else view.setPadding(edge, edge, edge, edge);
             return insets;
         });
+        all.setPadding(edge, edge, edge, edge);
         setContentView(all);
+        show("");
         orders(getIntent());
     }
 
@@ -63,17 +66,18 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        show(null);
+        show(news);
     }
 
-    private void show(String news) {
+    private void show(String told) {
+        news = told;
         list.removeAllViews();
         text("FlatPlay (test)", 26, true);
         text("Opens a Quest game inside this app. Nothing is changed or installed.", 15, false);
         button("Add a game file", v -> startActivityForResult(
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         button("Add the demo", v -> add(() -> getAssets().open("demo.apk"), false));
-        message = text(news == null ? "" : news, 16, false);
+        message = text(news, 16, false);
         File[] homes = Game.all(getDataDir()).listFiles();
         if (homes != null) for (File home : homes) {
             Game game = Game.read(home);
@@ -109,21 +113,21 @@ public final class MainActivity extends Activity {
     private interface Source { InputStream open() throws IOException; }
 
     private void add(Source source, boolean thenOpen) {
-        message.setText("Adding the game...");
+        show("Adding the game...");
         new Thread(() -> {
-            String news;
+            String result;
             Game added = null;
             try (InputStream in = source.open()) {
                 added = Importer.add(this, in);
-                news = added.label + " is ready.";
+                result = added.label + " is ready.";
             } catch (Importer.Refused e) {
-                news = e.getMessage();
+                result = e.getMessage();
             } catch (IOException | RuntimeException e) {
                 Log.w("FlatPlay", "adding a game", e);
-                news = "The game could not be added: " + e.getMessage();
+                result = "The game could not be added: " + e.getMessage();
             }
-            Log.i("FlatPlay", "add: " + news);
-            final String told = news;
+            Log.i("FlatPlay", "add: " + result);
+            final String told = result;
             final Game game = added;
             runOnUiThread(() -> {
                 show(told);
@@ -142,7 +146,7 @@ public final class MainActivity extends Activity {
         try {
             Game.select(getDataDir(), game);
         } catch (IOException e) {
-            message.setText("The game could not be opened: " + e.getMessage());
+            show("The game could not be opened: " + e.getMessage());
             return;
         }
         startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));

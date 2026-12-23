@@ -55,10 +55,12 @@ def push(file):
 def keep(name):
     text = log()
     (out / f"{name}-log.txt").write_text(text, encoding="utf-8")
-    steps = [line.split(": ", 1)[-1] for line in text.splitlines() if " FlatPlay" in line]
-    print(f"--- {name}\n  " + "\n  ".join(steps[-14:]), flush=True)
-    for line in text.splitlines():
-        if re.search(r"Accessing hidden (method|field)", line) and "denied" in line: print("  hidden:", line[-200:])
+    lines = text.splitlines()
+    print(f"--- {name}", flush=True)
+    for line in [l for l in lines if re.search(r" (FlatPlay|FlatPhone|FlatDemo) *:", l)][:60]: print("  " + line[31:230])
+    ours = set(re.findall(r"Start proc (\d+):" + re.escape(APP), text))
+    mine = [l for l in lines if l.split()[2:3] and l.split()[2] in ours]
+    for line in [l for l in mine if re.search(r"AndroidRuntime: |F DEBUG|F libc|Accessing hidden", l)][:40]: print("  ! " + line[31:260])
     return text
 
 
@@ -78,7 +80,7 @@ def squares(name):
 
 def demo(source, package, name):
     orders(add=source, open=package)
-    if not until(r"FlatDemo.*(frame 120|game failed)", 120) or "game failed" in log():
+    if not until(r"FlatDemo.*(frame 120|game failed)|FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped", 90) or not re.search("FlatDemo.*frame 120", log()):
         picture(f"{name}-stuck")
         keep(name)
         return bad.append(f"{name}: it did not run")
@@ -102,7 +104,7 @@ def quake(apk):
     # An emulator's ARM layer does not pass on the folder Quake's own code sets.
     sh("echo 'quake -basedir /sdcard/QuakeQuest -condebug' > /sdcard/QuakeQuest/commandline.txt")
     orders(add=push(apk), open="com.drbeef.quakequest")
-    if not until(r"FlatPhone.*session state 5", 90):
+    if not until(r"FlatPhone.*session state 5|FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped", 90) or "session state 5" not in log():
         picture("quake-stuck")
         keep("quake")
         return bad.append("quake: it did not start")
