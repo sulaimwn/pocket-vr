@@ -21,7 +21,8 @@ final class PhoneSettings {
         store = context.getSharedPreferences("flat_phone", Context.MODE_PRIVATE);
         // Gorilla Tag and its many kin know no other way to move.
         movesByHands = context.getPackageName().toLowerCase(java.util.Locale.ROOT).contains("gorilla");
-        handsOnly = needs("oculus.software.handtracking");
+        // Unity's and Unreal's say this only when they mean it. Godot's often do, and take controllers.
+        handsOnly = needs("oculus.software.handtracking") && !GameContext.game().has("libgodot_android.so");
         seesRoom = needs("com.oculus.feature.PASSTHROUGH");
         read();
     }

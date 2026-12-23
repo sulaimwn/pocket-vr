@@ -38,6 +38,9 @@ add_library(vrapi SHARED phone/old_names.cpp)
 file(STRINGS phone/old_names.txt old_cxx)
 file(STRINGS phone/old_unwind.txt old_unwind)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS phone/old_names.txt phone/old_unwind.txt)
+if(ANDROID_ABI STREQUAL "x86_64")  # its long double goes by another letter
+  list(FILTER old_cxx EXCLUDE REGEX "^_ZT[IS](PK?)?e$")
+endif()
 # The NDK's unwinder keeps its names to itself: a copy shows them.
 file(GLOB unwinder ${ANDROID_TOOLCHAIN_ROOT}/lib/clang/*/lib/linux/${CMAKE_SYSTEM_PROCESSOR}/libunwind.a)
 list(GET unwinder 0 unwinder)

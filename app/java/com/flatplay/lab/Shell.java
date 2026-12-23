@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ProviderInfo;
 import android.os.Build;
+import android.os.Looper;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -27,6 +28,12 @@ public final class Shell {
         Report.resume(data);
         Thread.UncaughtExceptionHandler android = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            // A rule for apps of this one's age, which older games' helpers break in the background: without them the game goes on.
+            if (thread != Looper.getMainLooper().getThread() && error instanceof IllegalArgumentException
+                    && String.valueOf(error.getMessage()).contains("one of FLAG_IMMUTABLE or FLAG_MUTABLE")) {
+                Report.failure("a helper of the game's gave up in " + thread.getName(), error);
+                return;
+            }
             Report.failure("the game stopped with an error in " + thread.getName(), error);
             if (android != null) android.uncaughtException(thread, error);
         });

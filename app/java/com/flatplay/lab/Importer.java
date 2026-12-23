@@ -223,6 +223,7 @@ final class Importer {
     // Android reads nothing of a file that is made for later versions of it.
     private static int needs(PackageManager packages, File apk) {
         ApplicationInfo unread = new ApplicationInfo();
+        unread.packageName = "";
         unread.sourceDir = unread.publicSourceDir = apk.getPath();
         try {
             AssetManager assets = packages.getResourcesForApplication(unread).getAssets();
