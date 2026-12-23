@@ -60,12 +60,21 @@ def forget():
     start = said.stat().st_size
 
 
+def calm():
+    """Android's question about a program that is not responding gets "Wait", as from a person: this machine
+    is slow, and games wait for the focus that the question takes, whichever program it is about."""
+    if "Not Responding" in sh("dumpsys window | grep mCurrentFocus"):
+        print("not responding, waiting:", sh("dumpsys window | grep mCurrentFocus").strip()[:160], flush=True)
+        tap("aerr_wait")
+
+
 def until(pattern, seconds):
-    end, seen = time.monotonic() + seconds, 0
+    end, seen, calmed = time.monotonic() + seconds, 0, time.monotonic()
     while time.monotonic() < end:
         text = log()
         if re.search(pattern, text[max(0, seen - 500):]): return True
         seen = len(text)
+        if time.monotonic() > calmed + 6: calm(); calmed = time.monotonic()
         time.sleep(1)
     return False
 
@@ -224,7 +233,7 @@ def unity(apk):
 
 def updated(before, old, apk):
     """Games that an older version of the app added, and what they saved, live through its update.
-    That version gets the test game of its own time; it could not open today's."""
+    That version gets the test game of its own time; it may not know what today's asks for."""
     files = f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow"
     adb("uninstall", APP)
     print("before:", adb("install", str(before)).strip(), flush=True); time.sleep(15); sh(files)
@@ -322,7 +331,7 @@ def game(apk, data, flat=False):
     for i, (what, do) in enumerate((("waited", lambda: time.sleep(20)), ("pressed-a", lambda: press(a)), ("pressed-a-again", lambda: press(a)),
                                     ("trigger", lambda: press(trigger)), ("menu-button", lambda: press(menu)), ("a-third", lambda: press(a)),
                                     ("stick-up", lambda: sh(f"input swipe {stick} 168 480 4000")), ("stick-right", lambda: sh(f"input swipe {stick} 247 559 3000"))), 2):
-        do(); time.sleep(6)
+        do(); time.sleep(6); calm()
         shot(f"{i}-{what}")
         if ended():
             bad.append(f"it ended after: {what}")
@@ -404,8 +413,7 @@ p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
 p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
-# A slow machine's own "System UI isn't responding" would take the focus that games wait for.
-sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed; settings put global hide_error_dialogs 1")
+sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
 android = int(sh("getprop ro.build.version.sdk"))
@@ -419,7 +427,7 @@ if args.demo:
 if args.unity: unity(args.unity)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
 if args.quake and android > 30: quake(args.quake)
-if args.before and android > 30: updated(*args.before, args.unity)  # version 23 opened nothing on Android 11
+if args.before: updated(*args.before, args.unity)
 orders(); time.sleep(3); picture("main-screen")
 (out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
 for line in bad: print("FAIL", line)

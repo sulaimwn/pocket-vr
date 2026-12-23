@@ -9,7 +9,7 @@ permissions:
 env:
   # The translator for 32-bit games, from the owner's fork of Venture at this commit (GPL-3.0). The fork's workflow
   # "Phone translator" builds it; tools/take_translator.sh keeps that build as a release here.
-  TRANSLATOR_COMMIT: fc852a553df592b8ef7f08249737cf43114e6d68
+  TRANSLATOR_COMMIT: 25be0f78efc593a152d010657ff3049ec2d15ecc
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -53,6 +53,7 @@ jobs:
         with: { name: apks, path: out/*.apk, retention-days: 30 }
   emulator:
     needs: build
+    if: "!contains(github.event.head_commit.message, '[build only]')"  # "Play some games" can try such a build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -73,7 +74,7 @@ jobs:
           echo "b971cd3d34dcaceae549eba71355a047cbea8105beaf84886bff6b5156aae1fc  quake.apk" | sha256sum -c
       - name: The version people have, to test the update from it
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download sent-23 --repo "$GITHUB_REPOSITORY" --dir before
+        run: gh release download sent-37 --repo "$GITHUB_REPOSITORY" --dir before
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.android }}
