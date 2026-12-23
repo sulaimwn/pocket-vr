@@ -74,8 +74,12 @@ public class UnityPlayerActivity extends Activity {
         check("its layouts", () -> {
             int layout = getResources().getIdentifier("words", "layout", getPackageName());
             words = (TextView) getLayoutInflater().inflate(layout, null);
+            return words.getText().toString().equals("from the game");
+        });
+        check("layouts made for the application", () -> {
+            int layout = getResources().getIdentifier("words", "layout", getPackageName());
             TextView other = (TextView) LayoutInflater.from(getApplicationContext()).inflate(layout, null);
-            return words.getText().toString().equals("from the game") && other.getText().toString().equals("from the game");
+            return other.getText().toString().equals("from the game");
         });
         check("folders to save in", () -> {
             for (File folder : new File[] {getFilesDir(), getCacheDir(), getExternalFilesDir(null), getExternalCacheDir(), getObbDir()}) {

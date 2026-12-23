@@ -126,6 +126,16 @@ final class GameContext extends ContextWrapper {
     }
     @Override public Resources getResources() { return resources; }
     @Override public AssetManager getAssets() { return resources.getAssets(); }
+    // The look goes with the resources: words and pictures in a layout are found through it.
+    private Resources.Theme look;
+    @Override public Resources.Theme getTheme() {
+        if (look == null) setTheme(about.applicationInfo.theme);
+        return look;
+    }
+    @Override public void setTheme(int id) {
+        if (look == null) look = resources.newTheme();
+        look.applyStyle(id != 0 ? id : android.R.style.Theme_DeviceDefault, true);
+    }
     @Override public ClassLoader getClassLoader() { return GameContext.class.getClassLoader(); }
     // Layouts are read with the resources of the context the reader was made for.
     @Override public Object getSystemService(String name) {
