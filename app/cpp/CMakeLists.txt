@@ -46,8 +46,9 @@ set(old_unwind _Unwind_Resume _Unwind_RaiseException _Unwind_DeleteException)
 # The NDK's unwinder keeps its names to itself: a copy shows them.
 file(GLOB unwinder ${ANDROID_TOOLCHAIN_ROOT}/lib/clang/*/lib/linux/${CMAKE_SYSTEM_PROCESSOR}/libunwind.a)
 list(GET unwinder 0 unwinder)
-list(TRANSFORM old_unwind REPLACE "(.+)" "--set-symbol-visibility=\\1=default" OUTPUT_VARIABLE shown)
-add_custom_command(OUTPUT ${made}/libunwind_shown.a COMMAND ${CMAKE_OBJCOPY} ${shown} ${unwinder} ${made}/libunwind_shown.a DEPENDS ${unwinder} VERBATIM)
+set(show ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/show_symbols.py)
+add_custom_command(OUTPUT ${made}/libunwind_shown.a
+  COMMAND ${Python3_EXECUTABLE} ${show} ${unwinder} ${made}/libunwind_shown.a ${old_unwind} DEPENDS ${show} ${unwinder} VERBATIM)
 add_custom_target(unwind_shown DEPENDS ${made}/libunwind_shown.a)
 add_dependencies(vrapi unwind_shown)
 list(JOIN old_cxx "; " names)
