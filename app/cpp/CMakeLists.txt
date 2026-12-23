@@ -25,10 +25,10 @@ endforeach()
 add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/layer.vert.inc ${made}/layer.frag.inc
   phone/runtime.cpp phone/actions.cpp phone/layers.cpp phone/compositor_gles.cpp phone/compositor_vulkan.cpp
   phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/components.cpp phone/vrapi.cpp
-  phone/hands.cpp phone/hand_tracking.cpp)
+  phone/hands.cpp phone/hand_tracking.cpp phone/extras.cpp)
 target_include_directories(openxr_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${made})
 target_include_directories(openxr_loader SYSTEM PRIVATE ${OPENXR_INCLUDE})
-target_link_libraries(openxr_loader PRIVATE android log EGL GLESv3 vulkan)
+target_link_libraries(openxr_loader PRIVATE android log EGL GLESv3 vulkan mediandk)
 option(FLAT_LAB "What an app store build leaves out (game_gles.cpp)" OFF)
 target_compile_definitions(openxr_loader PRIVATE FLAT_LAB=$<BOOL:${FLAT_LAB}>)
 target_link_options(openxr_loader PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/phone/exports.map)

@@ -8,11 +8,15 @@
 // aims, and on the right an orange panel with a white upper half. On the left
 // the same panel upside down, as a game that stores its rows the other way
 // submits it. The right eye, which a phone never shows, is all red, and its
-// picture starts before its image does, as OVRPlugin's may. PHONE_GAME_VULKAN picks Vulkan; without it
-// OpenGL ES, with one image array for both eyes.
+// picture starts before its image does, as OVRPlugin's may. Above ahead is a surface of Android's,
+// green over violet. After "setprop debug.flatdemo.show cube" there is only a sky: a cube with
+// orange over a colour for each side. PHONE_GAME_VULKAN picks Vulkan; without it OpenGL ES, with
+// one image array for both eyes.
 #include <android/log.h>
 #include <android/native_activity.h>
+#include <android/native_window_jni.h>
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 
 #include <atomic>
 #include <cmath>
@@ -57,6 +61,7 @@ using namespace flat::phone;
 
 struct Color { float r, g, b; };
 struct Square { float x0, y0, x1, y1; Color color; };  // clip coordinates, y up
+constexpr int kSide = 100;  // and more: the sides of a cube, as layers to draw on
 
 PFN_xrGetInstanceProcAddr g_get;
 XrInstance g_instance = XR_NULL_HANDLE;
@@ -165,13 +170,13 @@ struct Graphics {
     return true;
   }
   static float encoded(float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f; }
-  bool draw(const Image& image, int, int width, int height, Color background, const std::vector<Square>& squares) {
+  bool draw(const Image& image, int layer, int width, int height, Color background, const std::vector<Square>& squares) {
     VkImageViewCreateInfo views{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     views.image = image.image;
     views.viewType = VK_IMAGE_VIEW_TYPE_2D;
     // As Unity does with a Quest's sRGB images: it then encodes the colours itself.
     views.format = VK_FORMAT_R8G8B8A8_UNORM;
-    views.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    views.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, std::uint32_t(layer >= kSide ? layer - kSide : 0), 1};
     VkImageView view{};
     CHECK(vkCreateImageView(device, &views, nullptr, &view) == VK_SUCCESS);
     VkFramebufferCreateInfo buffers{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
@@ -253,6 +258,8 @@ struct Graphics {
     CHECK(eglGetCurrentContext() == context);  // the runtime gives it back
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     if (layer < 0) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image.image, 0);
+    else if (layer >= kSide)
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer - kSide), image.image, 0);
     else glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, image.image, 0, layer);
     CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
     glDisable(GL_SCISSOR_TEST);
@@ -291,12 +298,13 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
     XR(xrInitializeLoaderKHR(reinterpret_cast<XrLoaderInitInfoBaseHeaderKHR*>(&init)));
   }
   FN(xrCreateInstance);
-  const char* extensions[]{XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, kGraphics, XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME};
+  const char* extensions[]{XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, kGraphics, XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME,
+                           XR_KHR_ANDROID_SURFACE_SWAPCHAIN_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME};
   XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, nullptr, vm, activity->clazz};
   XrInstanceCreateInfo create{XR_TYPE_INSTANCE_CREATE_INFO, &android};
   std::strcpy(create.applicationInfo.applicationName, "Phone game");
   create.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 34);
-  create.enabledExtensionCount = 3;
+  create.enabledExtensionCount = std::uint32_t(std::size(extensions));
   create.enabledExtensionNames = extensions;
   XR(xrCreateInstance(&create, &g_instance));
 
@@ -383,11 +391,12 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
   XrViewConfigurationView sizes[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
   XR(xrEnumerateViewConfigurationViews(g_instance, system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &count, sizes));
   LOG("eye image %ux%u", sizes[0].recommendedImageRectWidth, sizes[0].recommendedImageRectHeight);
-  const auto make = [&](Chain& chain, int width, int height, int layers) {
+  const auto make = [&](Chain& chain, int width, int height, int layers, int faces = 1) {
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     info.format = Graphics::kFormat;
-    info.sampleCount = info.faceCount = info.mipCount = 1;
+    info.sampleCount = info.mipCount = 1;
+    info.faceCount = std::uint32_t(faces);
     info.width = std::uint32_t(chain.width = width);
     info.height = std::uint32_t(chain.height = height);
     info.arraySize = std::uint32_t(layers);
@@ -400,10 +409,38 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
     return true;
   };
   const int width = int(sizes[0].recommendedImageRectWidth), height = int(sizes[0].recommendedImageRectHeight);
-  Chain eyes[2], panel;
+  Chain eyes[2], panel, sky;
   CHECK(make(eyes[0], width, height, Graphics::kArray ? 2 : 1));
   if (!Graphics::kArray) CHECK(make(eyes[1], width, height, 1));
   CHECK(make(panel, 128, 64, 1));
+  char show[PROP_VALUE_MAX]{};
+  __system_property_get("debug.flatdemo.show", show);
+  const bool cube = !std::strcmp(show, "cube");
+  if (cube) CHECK(make(sky, 64, 64, 1, 6));
+  XrSwapchain page = XR_NULL_HANDLE;
+  {
+    FN(xrCreateSwapchainAndroidSurfaceKHR);
+    XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    info.width = info.height = 64;
+    jobject surface = nullptr;
+    XR(xrCreateSwapchainAndroidSurfaceKHR(session, &info, &page, &surface));
+    JNIEnv* env = nullptr;
+    vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    auto* window = ANativeWindow_fromSurface(env, surface);
+    CHECK(window);
+    ANativeWindow_setBuffersGeometry(window, 64, 64, WINDOW_FORMAT_RGBA_8888);
+    ANativeWindow_Buffer buffer{};
+    if (ANativeWindow_lock(window, &buffer, nullptr) == 0) {
+      for (int y = 0; y < buffer.height; ++y)
+        for (int x = 0; x < buffer.width; ++x)
+          static_cast<std::uint32_t*>(buffer.bits)[y * buffer.stride + x] = y < buffer.height / 2 ? 0xff64c800 : 0xffc80096;  // ABGR
+      ANativeWindow_unlockAndPost(window);
+    } else {
+      LOG("Android's surface cannot be drawn on");
+    }
+    ANativeWindow_release(window);
+  }
   const auto acquire = [&](Chain& chain, std::uint32_t& index) {
     XR(xrAcquireSwapchainImage(chain.handle, nullptr, &index));
     XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, XR_INFINITE_DURATION};
@@ -529,6 +566,16 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
       CHECK(acquire(panel, at));
       CHECK(graphics.draw(panel.images[at], -1, panel.width, panel.height, {1, 0.3f, 0}, {{-1, 0, 1, 1, {1, 1, 1}}}));
       XR(xrReleaseSwapchainImage(panel.handle, nullptr));
+      if (cube) {
+        CHECK(acquire(sky, at));
+        // The first row of a cube's side is its top one.
+        const float below = Graphics::kArray ? -1 : 0;
+        const Color sides[]{{0, 1, 0}, {0, 0, 1}, {1, 1, 1}, {0.2f, 0.2f, 0.2f}, {1, 1, 0}, {1, 0, 0}};
+        for (int side = 0; side < 6; ++side)
+          CHECK(graphics.draw(sky.images[at], kSide + side, sky.width, sky.height, sides[side],
+                              {{-1, below, 1, below + 1, {1, 0.3f, 0}}, {-0.8f, -1, -0.5f, 1, {0, 1, 1}}}));
+        XR(xrReleaseSwapchainImage(sky.handle, nullptr));
+      }
     }
     XrCompositionLayerProjection world{XR_TYPE_COMPOSITION_LAYER_PROJECTION, nullptr, 0, stage, 2, shown};
     XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
@@ -541,11 +588,17 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
     auto turned = quad;
     turned.next = &layout;
     turned.pose.position.x = -0.9f;
+    auto android = quad;
+    android.subImage = {page, {{0, 0}, {64, 64}}, 0};
+    android.pose.position = {0, 2.6f, -3};
     const XrCompositionLayerBaseHeader* layers[]{reinterpret_cast<XrCompositionLayerBaseHeader*>(&world),
                                                  reinterpret_cast<XrCompositionLayerBaseHeader*>(&quad),
-                                                 reinterpret_cast<XrCompositionLayerBaseHeader*>(&turned)};
+                                                 reinterpret_cast<XrCompositionLayerBaseHeader*>(&turned),
+                                                 reinterpret_cast<XrCompositionLayerBaseHeader*>(&android)};
+    XrCompositionLayerCubeKHR around{XR_TYPE_COMPOSITION_LAYER_CUBE_KHR, nullptr, 0, stage, XR_EYE_VISIBILITY_BOTH, sky.handle, 0, {0, 0, 0, 1}};
+    if (cube) layers[0] = reinterpret_cast<XrCompositionLayerBaseHeader*>(&around);
     XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO, nullptr, state.predictedDisplayTime, XR_ENVIRONMENT_BLEND_MODE_OPAQUE,
-                       state.shouldRender ? 3u : 0u, layers};
+                       !state.shouldRender ? 0u : cube ? 1u : 4u, layers};
     XR(xrEndFrame(session, &end));
     if (++frame % 120 == 0) LOG("frame %d", frame);
   }

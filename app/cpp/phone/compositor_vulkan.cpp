@@ -59,7 +59,7 @@ struct Device {
 class VulkanImages final : public Images {
  public:
   VulkanImages(std::shared_ptr<Device> device, const XrSwapchainCreateInfo& info)
-      : device_(std::move(device)), layers_(info.faceCount == 1 ? info.arraySize : 0), encode_(linear_format(info.format)),
+      : device_(std::move(device)), layers_(info.arraySize * info.faceCount), encode_(linear_format(info.format)),
         depth_(depth_format(info.format)),
         stencil_(info.format == VK_FORMAT_D24_UNORM_S8_UINT || info.format == VK_FORMAT_D32_SFLOAT_S8_UINT) {}
   // The compositor keeps the images of a frame until the GPU has drawn it.
@@ -650,7 +650,7 @@ class VulkanCompositor final : public Compositor {
     if (!barriers.empty())
       vkCmdPipelineBarrier(frame.commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
                            nullptr, 0, nullptr, std::uint32_t(barriers.size()), barriers.data());
-    const VkClearValue clear{{{0, 0, 0, 1}}};
+    const VkClearValue clear{{{behind.r, behind.g, behind.b, 1}}};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = pass_;
     pass.framebuffer = targets_[index].framebuffer;

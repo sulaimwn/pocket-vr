@@ -4,6 +4,7 @@ import android.annotation.TargetApi;
 import android.app.job.JobScheduler;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
@@ -232,6 +233,9 @@ final class GameContext extends ContextWrapper {
     @Override public String getPackageCodePath() { return game.apk().getPath(); }
     @Override public String getPackageResourcePath() { return game.apk().getPath(); }
     @Override public PackageManager getPackageManager() { return androidAsks() ? super.getPackageManager() : packages; }
+    @Override public ContentResolver getContentResolver() {
+        return game != null && game.asksBroker && Broker.asksFromNative() ? Broker.over(getBaseContext()) : super.getContentResolver();
+    }
     @Override public Resources getResources() { return resources; }
     @Override public AssetManager getAssets() { return resources.getAssets(); }
     // The look goes with the resources: words and pictures in a layout are found through it.

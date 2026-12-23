@@ -3,6 +3,8 @@ package com.flatplay.lab;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.FeatureInfo;
+import android.content.pm.PackageInfo;
 
 /** The player's choices for one game on a phone's screen, kept with the game's own data. */
 final class PhoneSettings {
@@ -12,13 +14,24 @@ final class PhoneSettings {
     boolean gyro, latchGrips, vibration, padLooks, showControls;
     boolean climbs;  // the grips reach out, hold on and pull; a tap pokes
     int rate, lines, leftStick;
-    private final boolean movesByHands;
+    int hands;               // what the player holds: 0 the controllers, 1 nothing
+    private final boolean movesByHands, handsOnly, seesRoom;
 
     PhoneSettings(Context context) {
         store = context.getSharedPreferences("flat_phone", Context.MODE_PRIVATE);
         // Gorilla Tag and its many kin know no other way to move.
         movesByHands = context.getPackageName().toLowerCase(java.util.Locale.ROOT).contains("gorilla");
+        handsOnly = needs("oculus.software.handtracking");
+        seesRoom = needs("com.oculus.feature.PASSTHROUGH");
         read();
+    }
+
+    // What the game's manifest says it cannot do without.
+    private static boolean needs(String feature) {
+        PackageInfo about = GameContext.about();
+        if (about != null && about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures)
+            if (feature.equals(f.name) && (f.flags & FeatureInfo.FLAG_REQUIRED) != 0) return true;
+        return false;
     }
 
     private void read() {
@@ -30,9 +43,10 @@ final class PhoneSettings {
         opacity = store.getFloat("opacity", 0.5f);
         scale = store.getFloat("scale", 1);
         gyro = store.getBoolean("gyro", false);
-        leftStick = store.getInt("leftStick", movesByHands ? PhoneRuntime.STICK_SWINGS_ARMS : PhoneRuntime.STICK_GAME);
+        hands = store.getInt("hands", handsOnly ? 1 : 0);
+        leftStick = store.getInt("leftStick", movesByHands ? PhoneRuntime.STICK_SWINGS_ARMS : handsOnly ? PhoneRuntime.STICK_WALKS : PhoneRuntime.STICK_GAME);
         latchGrips = store.getBoolean("latchGrips", true);
-        climbs = store.getBoolean("climbs", movesByHands);
+        climbs = store.getBoolean("climbs", movesByHands || handsOnly);
         vibration = store.getBoolean("vibration", true);
         padLooks = store.getBoolean("padLooks", true);
         showControls = store.getBoolean("showControls", true);
@@ -44,7 +58,7 @@ final class PhoneSettings {
         store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
                 .putFloat("reach", reach).putFloat("pull", pull).putFloat("opacity", opacity).putFloat("scale", scale)
                 .putBoolean("gyro", gyro).putInt("leftStick", leftStick).putBoolean("latchGrips", latchGrips)
-                .putBoolean("climbs", climbs)
+                .putBoolean("climbs", climbs).putInt("hands", hands)
                 .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks)
                 .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines).apply();
         apply();
@@ -72,6 +86,8 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.REACH, reach);
         PhoneRuntime.set(PhoneRuntime.LEFT_STICK_USE, leftStick);
         PhoneRuntime.set(PhoneRuntime.REFRESH_RATE, rate);
+        PhoneRuntime.set(PhoneRuntime.BARE_HANDS, hands);
+        PhoneRuntime.set(PhoneRuntime.SEES_ROOM, seesRoom ? 1 : 0);
         // A gorilla's arms are long. Elsewhere a hand reaches as far as the player set it.
         PhoneRuntime.set(PhoneRuntime.ARM_LENGTH, movesByHands ? 1.2f : Math.max(reach, 0.6f));
         PhoneRuntime.vibration = vibration;

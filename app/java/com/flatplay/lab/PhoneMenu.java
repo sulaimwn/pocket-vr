@@ -84,6 +84,7 @@ final class PhoneMenu {
         slider("Field of view", 50, 100, "%.0f°", () -> settings.fov, v -> settings.fov = v);
         slider("Height", 0.5f, 2.2f, "%.2f m", () -> settings.height, v -> settings.height = v);
         heading("Hands");
+        named("Play with", new String[] {"controllers", "bare hands (triggers pinch)"}, () -> settings.hands, v -> settings.hands = v);
         slider("Reach", 0.3f, 1.1f, "%.2f m", () -> settings.reach, v -> settings.reach = v);
         toggle("Reach, hold on and pull (for climbing)", () -> settings.climbs, v -> settings.climbs = v);
         slider("Pull strength", 0.4f, 2, "%.1f×", () -> settings.pull, v -> settings.pull = v);

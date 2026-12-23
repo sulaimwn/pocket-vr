@@ -41,15 +41,20 @@ public final class Shell {
         }
     }
 
-    // The headset this app stands in for. Unity's Oculus plugin and others ask who made
-    // the device and close the game anywhere else. Only this process sees it.
+    // The headset this app stands in for: a Quest 2, which the older and the newer games know
+    // (as runtime.cpp and vrapi.cpp say). Unity's Oculus plugin and others ask who made the
+    // device and close the game anywhere else, and engines choose their quality by its name.
+    // Only this process sees it.
     private static void standIn() {
-        try {
-            Field maker = Build.class.getField("MANUFACTURER");
-            maker.setAccessible(true);
-            maker.set(null, "Oculus");
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            Report.failure("the game will see the phone's maker", e);
+        String[][] all = {{"MANUFACTURER", "Oculus"}, {"BRAND", "oculus"}, {"MODEL", "Quest 2"}, {"DEVICE", "hollywood"}, {"PRODUCT", "hollywood"}};
+        for (String[] one : all) {
+            try {
+                Field field = Build.class.getField(one[0]);
+                field.setAccessible(true);
+                field.set(null, one[1]);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Report.failure("the game will see the phone's own " + one[0], e);
+            }
         }
     }
 

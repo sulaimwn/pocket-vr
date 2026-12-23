@@ -24,6 +24,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -245,7 +246,38 @@ final class Importer {
     private static void describe(Context context, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = context.getPackageManager().getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info), asksBroker(info, wide(context)), prepared);
+    }
+
+    /** Khronos' loader inside one of the game's own libraries. The engines most games are made with keep it apart. */
+    private static boolean asksBroker(PackageInfo info, String kind) throws IOException {
+        Set<String> all = libraries(info, kind);
+        for (String engine : new String[] {"libunity.so", "libUE4.so", "libUnreal.so", "libgodot_android.so"}) if (all.contains(engine)) return false;
+        byte[] sign = Broker.NAME.getBytes(StandardCharsets.US_ASCII);
+        try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
+            for (String library : all) {
+                if (Names.isOurs(library)) continue;
+                try (InputStream in = zip.getInputStream(zip.getEntry(kind + library))) {
+                    if (contains(in, sign)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean contains(InputStream in, byte[] sign) throws IOException {
+        byte[] piece = new byte[1 << 16];
+        int kept = 0;  // the end of the piece before, in which it may begin
+        for (int n; (n = in.read(piece, kept, piece.length - kept)) > 0; ) {
+            int size = kept + n;
+            next: for (int i = 0; i + sign.length <= size; i++) {
+                for (int j = 0; j < sign.length; j++) if (piece[i + j] != sign[j]) continue next;
+                return true;
+            }
+            kept = Math.min(size, sign.length - 1);
+            System.arraycopy(piece, size - kept, piece, 0, kept);
+        }
+        return false;
     }
 
     /** For 64-bit processors, or else for the older 32-bit ones. */

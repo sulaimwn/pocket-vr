@@ -12,6 +12,7 @@
 #include <vector>
 
 struct ANativeWindow;
+struct AImageReader;
 
 namespace flat::phone {
 // The surface the Java overlay shows. The generation changes with the window.
@@ -55,6 +56,20 @@ struct Draw {
   XrColor4f scale{1, 1, 1, 1}, bias{0, 0, 0, 0};
 };
 
+JNIEnv* java_env();  // of this thread (jni.cpp)
+// An Android surface that shows nothing, for a game to go on with.
+class BlindSurface {
+ public:
+  BlindSurface(std::uint32_t width, std::uint32_t height);
+  ~BlindSurface();
+  BlindSurface(const BlindSurface&) = delete;
+  BlindSurface& operator=(const BlindSurface&) = delete;
+  jobject surface = nullptr;  // null when there can be none
+
+ private:
+  AImageReader* reader_ = nullptr;
+};
+
 class Compositor {
  public:
   virtual ~Compositor() = default;
@@ -63,9 +78,12 @@ class Compositor {
   virtual XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count = 0) = 0;
   // A texture the game made itself and keeps. Its size and format may come later.
   virtual std::shared_ptr<Images> adopt(std::uint32_t /*texture*/) { return nullptr; }
+  // An Android surface as an image: a video or a page is drawn on it. Lives as long as its images. Null when there can be none.
+  virtual jobject create_surface(std::uint32_t /*width*/, std::uint32_t /*height*/, std::shared_ptr<Images>& /*out*/) { return nullptr; }
   // Row zero of an image is its bottom (OpenGL ES) or its top (Vulkan).
   virtual bool bottom_up() const = 0;
   virtual void present(std::span<const Draw> draws) = 0;
+  XrColor4f behind{0, 0, 0, 1};  // where nothing is drawn
 };
 // Each logs why and returns null when the binding cannot be used.
 std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding);

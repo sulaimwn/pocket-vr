@@ -28,6 +28,7 @@ enum class Setting {
   refresh_rate,   // Hz
   arm_length,     // metres from the eyes to the hand of a straight arm (reach())
   bare_hands,     // 1: the controllers are put away (hands.h)
+  sees_room,      // 1: the game needs a headset's cameras, and is told there are some (extras.cpp)
   count
 };
 

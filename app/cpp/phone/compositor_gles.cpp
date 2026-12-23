@@ -5,6 +5,8 @@
 #include <GLES3/gl32.h>
 #include <GLES2/gl2ext.h>
 #include <android/native_window.h>
+#include <android/surface_texture.h>
+#include <android/surface_texture_jni.h>
 
 #include <algorithm>
 #include <array>
@@ -30,6 +32,7 @@ void main() { gl_Position = position; uv = texcoord; }
 // ones without a colour space already hold what the screen shows.
 constexpr char kFragment[] = R"(precision highp float;
 uniform highp SAMPLER image;
+MORE
 uniform float layer;
 uniform vec4 scale, bias;
 uniform bool encode, opaque, premultiplied;
@@ -46,9 +49,22 @@ void main() {
 }
 )";
 
+enum Kind { kFlatImage, kArrayImage, kSurfaceImage, kCubeImage, kKinds };
+constexpr const char* kHeads[kKinds]{
+    "#define SAMPLER sampler2D\n#define MORE\n#define FETCH texture(image, uv)\n",
+    "#define SAMPLER sampler2DArray\n#define MORE\n#define FETCH texture(image, vec3(uv, layer))\n",
+    "#extension GL_OES_EGL_image_external_essl3 : require\n#define SAMPLER samplerExternalOES\n"
+    "#define MORE uniform mat4 turn;\n#define FETCH texture(image, (turn * vec4(uv, 0.0, 1.0)).xy)\n",
+    // A side of the cube at a time (layers.cpp), as OpenGL numbers and turns them.
+    "#define SAMPLER samplerCube\n"
+    "#define MORE vec3 towards(vec2 p, int side) { p = p * 2.0 - 1.0; "
+    "return side == 0 ? vec3(1.0, -p.y, -p.x) : side == 1 ? vec3(-1.0, -p.y, p.x) : side == 2 ? vec3(p.x, 1.0, p.y) : "
+    "side == 3 ? vec3(p.x, -1.0, -p.y) : side == 4 ? vec3(p.x, -p.y, 1.0) : vec3(-p.x, -p.y, -1.0); }\n"
+    "#define FETCH texture(image, towards(uv, int(layer)))\n",
+};
 struct Program {
   GLuint name = 0;
-  GLint layer = -1, scale = -1, bias = -1, encode = -1, opaque = -1, premultiplied = -1;
+  GLint layer = -1, scale = -1, bias = -1, encode = -1, opaque = -1, premultiplied = -1, turn = -1;
 };
 
 // Makes a context current for its scope, then gives the thread back its own.
@@ -103,7 +119,35 @@ class GlesImages final : public Images {
   }
   GlesImages(std::shared_ptr<Context> context, GLuint theirs)
       : context_(std::move(context)), names_{theirs}, fences_(1), array_(false), cube_(false), encode_(false), theirs_(true) {}
+  // An Android surface.
+  GlesImages(std::shared_ptr<Context> context, std::uint32_t width, std::uint32_t height)
+      : context_(std::move(context)), names_(1), fences_(1), array_(false), cube_(false), encode_(false) {
+    std::lock_guard lock(context_->mutex);
+    Scope scope(context_->display, context_->idle, context_->context);
+    auto* env = java_env();
+    if (!scope || !env || env->ExceptionCheck()) return;
+    glGenTextures(1, names_.data());
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, names_[0]);
+    const auto texture = env->FindClass("android/graphics/SurfaceTexture"), type = env->FindClass("android/view/Surface");
+    const auto drawn = env->NewObject(texture, env->GetMethodID(texture, "<init>", "(I)V"), jint(names_[0]));
+    if (!env->ExceptionCheck())
+      env->CallVoidMethod(drawn, env->GetMethodID(texture, "setDefaultBufferSize", "(II)V"), jint(width), jint(height));
+    const auto surface = env->ExceptionCheck() ? nullptr : env->NewObject(type, env->GetMethodID(type, "<init>", "(Landroid/graphics/SurfaceTexture;)V"), drawn);
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      return;
+    }
+    drawn_ = env->NewGlobalRef(drawn);
+    surface_ = env->NewGlobalRef(surface);
+    source_ = ASurfaceTexture_fromSurfaceTexture(env, drawn);
+    for (const auto local : {static_cast<jobject>(texture), static_cast<jobject>(type), drawn, surface}) env->DeleteLocalRef(local);
+  }
   ~GlesImages() override {
+    if (source_) ASurfaceTexture_release(source_);
+    if (auto* env = surface_ ? java_env() : nullptr) {
+      env->DeleteGlobalRef(surface_);
+      env->DeleteGlobalRef(drawn_);
+    }
     std::lock_guard lock(context_->mutex);
     Scope scope(context_->display, context_->idle, context_->context);
     if (!scope) return;
@@ -162,6 +206,11 @@ class GlesImages final : public Images {
   }
   // On the compositor's context: the GPU waits for the game's rendering.
   void wait(std::uint32_t index) {
+    if (source_) {
+      ASurfaceTexture_updateTexImage(source_);
+      ASurfaceTexture_getTransformMatrix(source_, turn_);
+      return;
+    }
     std::lock_guard lock(fence_mutex_);
     if (theirs_) {
       GLint format = 0;
@@ -174,9 +223,15 @@ class GlesImages final : public Images {
     glDeleteSync(fences_[index]);
     fences_[index] = nullptr;
   }
-  GLenum target() const { return cube_ ? GL_TEXTURE_CUBE_MAP : array_ ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D; }
+  GLenum target() const {
+    return source_ ? GL_TEXTURE_EXTERNAL_OES : cube_ ? GL_TEXTURE_CUBE_MAP : array_ ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+  }
+  Kind kind() const { return source_ ? kSurfaceImage : cube_ ? kCubeImage : array_ ? kArrayImage : kFlatImage; }
+  // Nothing was drawn on it yet.
+  bool empty() const { return source_ && ASurfaceTexture_getTimestamp(source_) == 0; }
+  const float* turn() const { return turn_; }
+  jobject surface() const { return surface_; }
   GLuint name(std::uint32_t index) const { return names_[index]; }
-  bool array() const { return array_; }
   bool encode() const { return encode_; }
 
  private:
@@ -184,6 +239,9 @@ class GlesImages final : public Images {
   std::vector<GLuint> names_;
   std::vector<GLsync> fences_;
   std::mutex fence_mutex_;
+  ASurfaceTexture* source_ = nullptr;
+  jobject drawn_ = nullptr, surface_ = nullptr;
+  float turn_[16]{};
   bool array_, cube_, encode_, theirs_ = false;
 };
 
@@ -207,8 +265,7 @@ class GlesCompositor final : public Compositor {
     std::lock_guard lock(context_->mutex);
     Scope scope(context_->display, context_->idle, context_->context);
     if (!scope) return false;
-    for (int array = 0; array < 2; ++array)
-      if (!link(programs_[array], array)) return false;
+    if (!link(programs_[kFlatImage], kFlatImage) || !link(programs_[kArrayImage], kArrayImage)) return false;
     glGenVertexArrays(1, &vertices_);
     glGenBuffers(1, &buffer_);
     glBindVertexArray(vertices_);
@@ -229,7 +286,6 @@ class GlesCompositor final : public Compositor {
   bool bottom_up() const override { return true; }
   XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count) override {
     if (!count && std::ranges::find(kFormats, info.format) == std::end(kFormats)) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
-    // A cube is made for the games that ask for one, and never drawn (layers.cpp).
     const bool cube = info.faceCount == 6 && info.arraySize == 1 && info.width == info.height;
     if ((info.faceCount != 1 && !cube) || info.sampleCount != 1 ||
         (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))
@@ -241,6 +297,12 @@ class GlesCompositor final : public Compositor {
   }
 
   std::shared_ptr<Images> adopt(std::uint32_t texture) override { return std::make_shared<GlesImages>(context_, texture); }
+
+  jobject create_surface(std::uint32_t width, std::uint32_t height, std::shared_ptr<Images>& out) override {
+    auto images = std::make_shared<GlesImages>(context_, width, height);
+    out = images;
+    return images->surface();
+  }
 
   void present(std::span<const Draw> draws) override {
     std::lock_guard lock(context_->mutex);
@@ -270,7 +332,7 @@ class GlesCompositor final : public Compositor {
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(0, 0, 0, 1);
+    glClearColor(behind.r, behind.g, behind.b, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     glBindVertexArray(vertices_);
@@ -281,8 +343,10 @@ class GlesCompositor final : public Compositor {
     for (const auto& draw : draws) {
       auto& images = static_cast<GlesImages&>(*draw.images);
       images.wait(draw.index);
-      const auto& program = programs_[images.array()];
+      auto& program = programs_[images.kind()];
+      if (images.empty() || (!program.name && !link(program, images.kind()))) continue;
       glUseProgram(program.name);
+      if (program.turn >= 0) glUniformMatrix4fv(program.turn, 1, GL_FALSE, images.turn());
       glBindTexture(images.target(), images.name(draw.index));
       glUniform1f(program.layer, float(draw.layer));
       glUniform4fv(program.scale, 1, &draw.scale.r);
@@ -311,10 +375,8 @@ class GlesCompositor final : public Compositor {
   }
 
  private:
-  static bool link(Program& out, bool array) {
-    const std::string head = std::string("#version 300 es\n#define SAMPLER ") +
-                             (array ? "sampler2DArray\n#define FETCH texture(image, vec3(uv, layer))\n"
-                                    : "sampler2D\n#define FETCH texture(image, uv)\n");
+  static bool link(Program& out, Kind kind) {
+    const std::string head = std::string("#version 300 es\n") + kHeads[kind];
     const auto compile = [](GLenum type, const std::string& text) {
       const auto shader = glCreateShader(type);
       const char* source = text.c_str();
@@ -346,6 +408,7 @@ class GlesCompositor final : public Compositor {
     out.encode = glGetUniformLocation(out.name, "encode");
     out.opaque = glGetUniformLocation(out.name, "opaque");
     out.premultiplied = glGetUniformLocation(out.name, "premultiplied");
+    out.turn = glGetUniformLocation(out.name, "turn");
     return true;
   }
   void drop_window() {
@@ -354,7 +417,7 @@ class GlesCompositor final : public Compositor {
   }
 
   std::shared_ptr<Context> context_;
-  std::array<Program, 2> programs_;
+  std::array<Program, kKinds> programs_;
   GLuint vertices_ = 0, buffer_ = 0, sampler_ = 0;
   EGLSurface surface_ = EGL_NO_SURFACE;
   std::uint64_t generation_ = 0;

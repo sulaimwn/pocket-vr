@@ -16,6 +16,7 @@ Rect picture(const XrSwapchainSubImage& sub, const LayerImage& image, bool botto
 // sampler repeats the edge there.
 XrResult check(const XrSwapchainSubImage& sub, const LayerContext& context, LayerImage& image) {
   if (!context.image(sub.swapchain, image) || image.faces != 1) return XR_ERROR_LAYER_INVALID;
+  if (!image.images) return XR_SUCCESS;  // it cannot be shown here, and is left out
   const auto& r = sub.imageRect;
   const std::int64_t width = image.width, height = image.height;
   if (r.extent.width <= 0 || r.extent.height <= 0 || r.offset.x >= width || r.offset.y >= height ||
@@ -44,6 +45,10 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
   for (std::uint32_t i = 0; i < info.layerCount; ++i) {
     const auto* header = info.layers[i];
     if (!header) return XR_ERROR_LAYER_INVALID;
+    if (header->type == XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB) {
+      if (context.room) context.room(reinterpret_cast<const XrCompositionLayerPassthroughFB*>(header)->layerHandle);
+      continue;
+    }
     XrPosef space;
     if (!context.space(header->space, space)) {
       if (header->space == XR_NULL_HANDLE) return XR_ERROR_HANDLE_INVALID;
@@ -165,10 +170,30 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
         }, draw.triangles);
         break;
       }
+      case XR_TYPE_COMPOSITION_LAYER_CUBE_KHR: {
+        const auto& layer = *reinterpret_cast<const XrCompositionLayerCubeKHR*>(header);
+        if (!context.image(layer.swapchain, image) || image.faces != 6) return XR_ERROR_LAYER_INVALID;
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) continue;
+        const auto turn = in_eye({layer.orientation, {}}).orientation;
+        // Each side as a picture of its own, without an end: it is only looked towards.
+        for (int side = 0; side < 6; ++side) {
+          auto one = draw;
+          one.images = image.images;
+          one.index = image.index;
+          one.layer = std::uint32_t(side);
+          add_grid(1, 1, project, {0, 0, 1, 1}, [&](float s, float t) {
+            const float x = 2 * s - 1, y = 1 - 2 * t;  // t runs down
+            const XrVector3f sides[]{{1, y, -x}, {-1, y, x}, {x, 1, -y}, {x, -1, y}, {x, y, 1}, {-x, y, -1}};
+            return rotate(turn, sides[side]);
+          }, one.triangles);
+          if (!one.triangles.empty()) out.push_back(std::move(one));
+        }
+        continue;
+      }
       default:
         return XR_ERROR_LAYER_INVALID;
     }
-    if (!draw.triangles.empty()) out.push_back(std::move(draw));
+    if (!draw.triangles.empty() && draw.images) out.push_back(std::move(draw));
   }
   return XR_SUCCESS;
 }

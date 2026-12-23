@@ -4,6 +4,8 @@
 #include "phone/runtime.h"
 
 #include <android/native_window_jni.h>
+#include <media/NdkImageReader.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <string>
@@ -14,6 +16,10 @@ JavaVM* g_vm = nullptr;
 jclass g_class = nullptr;
 jmethodID g_vibrate_method = nullptr;
 
+// A thread that was made known to Java here is forgotten when it ends.
+struct Known {
+  ~Known() { g_vm->DetachCurrentThread(); }
+};
 void java_vibrate(int milliseconds, int strength) {
   JNIEnv* env = nullptr;
   bool attached = false;
@@ -31,6 +37,40 @@ void java_vibrate(int milliseconds, int strength) {
 }
 
 }  // namespace
+
+namespace flat::phone {
+JNIEnv* java_env() {
+  JNIEnv* env = nullptr;
+  if (!g_vm || g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_EDETACHED) return env;
+  if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return nullptr;
+  thread_local const Known known;
+  return env;
+}
+
+// Everything drawn on it is taken and let go: whoever draws would wait for ever otherwise.
+BlindSurface::BlindSurface(std::uint32_t width, std::uint32_t height) {
+  auto* env = java_env();
+  if (!env || AImageReader_newWithUsage(std::int32_t(width), std::int32_t(height), AIMAGE_FORMAT_PRIVATE,
+                                        AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, 4, &reader_) != AMEDIA_OK)
+    return;
+  AImageReader_ImageListener listener{nullptr, [](void*, AImageReader* reader) {
+    AImage* image = nullptr;
+    int fence = -1;
+    if (AImageReader_acquireLatestImageAsync(reader, &image, &fence) != AMEDIA_OK) return;
+    AImage_deleteAsync(image, fence);
+  }};
+  AImageReader_setImageListener(reader_, &listener);
+  ANativeWindow* window = nullptr;  // the reader's own
+  if (AImageReader_getWindow(reader_, &window) != AMEDIA_OK) return;
+  const auto local = ANativeWindow_toSurface(env, window);
+  surface = env->NewGlobalRef(local);
+  env->DeleteLocalRef(local);
+}
+BlindSurface::~BlindSurface() {
+  if (auto* env = surface ? java_env() : nullptr) env->DeleteGlobalRef(surface);
+  if (reader_) AImageReader_delete(reader_);
+}
+}  // namespace flat::phone
 
 #define NATIVE(type, name) \
   extern "C" __attribute__((visibility("default"))) JNIEXPORT type JNICALL Java_com_flatplay_lab_PhoneRuntime_##name

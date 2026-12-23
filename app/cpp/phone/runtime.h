@@ -77,6 +77,7 @@ struct Swapchain : Object {
   bool waited = false, used = false;
   std::uint32_t next = 0, released = 0;
   bool any_released = false;
+  std::unique_ptr<BlindSurface> blind;  // in place of images
 };
 
 struct Action;
@@ -148,6 +149,8 @@ inline constexpr float kEyeDistance = 0.063f;
 Located locate_action(const Space& space, XrTime time);
 bool bare_hands();  // the player has put the controllers away (hand_tracking.cpp)
 PFN_xrVoidFunction find_hand_function(std::string_view name);
+bool shows_room(XrPassthroughLayerFB layer);  // extras.cpp
+PFN_xrVoidFunction find_extra_function(std::string_view name);
 XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 PFN_xrVoidFunction find_action_function(std::string_view name);
 

@@ -118,15 +118,17 @@ def keep(name):
 # Where the demo's squares are, for eyes 1.6 m up and a 75 degree view.
 SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
            "orange panel": ((255, 149, 0), (0.9, 1.92, -3)), "flipped panel": ((255, 149, 0), (-0.9, 2.08, -3))}
+SURFACE = {"Android's surface": ((0, 200, 100), (0, 2.68, -3)), "its lower half": ((150, 0, 200), (0, 2.52, -3))}  # OpenGL ES's
+SKY = {"the sky ahead": ((255, 149, 0), (0, 1.9, -1)), "its lower half": ((255, 0, 0), (0, 1.3, -1)), "its right side": ((0, 255, 255), (0.65, 1.4, -1))}
 CURVED = {"curved panel": ((255, 0, 255), (0, 2.8, -3)), "its lower half": ((0, 255, 255), (0, 2.6, -3))}  # only the older system's
 
 
-def squares(name):
+def squares(name, wanted=None):
     w, h, at = picture(name)
     if not at: return bad.append(f"{name}: the emulator gave no picture")
     if w <= h: return bad.append(f"{name}: the game is not on its side")
     half = h / 2 / math.tan(math.radians(37.5))
-    for what, (color, (x, y, z)) in {**SQUARES, **(CURVED if "vrapi" in name else {})}.items():
+    for what, (color, (x, y, z)) in (wanted or {**SQUARES, **(CURVED if "vrapi" in name else SURFACE if "gles" in name else {})}).items():
         seen = at(w / 2 + x / -z * half, h / 2 - (y - 1.6) / -z * half)
         if any(abs(a - b) > 12 for a, b in zip(seen, color)): bad.append(f"{name}: {what} should be {color}, it is {seen}")
 
@@ -154,6 +156,16 @@ def demo(source, package, name):
     pid = sh(f"pidof {APP}:game").strip()
     print(f"{name}: game process {pid}")
     keep(name)
+
+
+def sky(source, package, name):
+    """A cube around the player, which few games draw and many native ones insist on."""
+    sh("setprop debug.flatdemo.show cube")
+    orders(add=source, open=package)
+    if until(r"FlatDemo.*(frame 120|game failed)", 90): squares(name, SKY)
+    else: bad.append(f"{name}: it did not run")
+    keep(name)
+    sh("setprop debug.flatdemo.show ''")
 
 
 def tap(what):
@@ -248,8 +260,9 @@ def quake(apk):
     if "player entered the game" not in sh("cat /sdcard/QuakeQuest/id1/qconsole.log"): bad.append("quake: no game was started")
 
 
-def game(apk, data):
-    """Any game: does it reach the screen, does it live on, and what do its first minutes look like?"""
+def game(apk, data, flat=False):
+    """Any game: does it reach the screen, does it live on, and what do its first minutes look like?
+    A flat one starts with a menu of its own on the phone's screen, and plays in VR only later."""
     stick, a, trigger, menu = "168 559", "1374 612", "1455 331", "941 63"
     asked, wait = time.monotonic(), 240
     press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
@@ -257,6 +270,10 @@ def game(apk, data):
     orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it")
     over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
+    if flat:
+        if until(over, 60) or ended(): bad.append("it ended")
+        shot("1-menu"); keep("game")
+        return
     if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
         shot("1-stuck"); keep("game")
         return bad.append("it showed no picture")
@@ -324,8 +341,9 @@ def games(names):
                 time.sleep(20)
             installed = cpu
             drawn_by(about.get("angle", False))
+            sh(f"setprop debug.venture.a32 '{about.get('trace', '')}'")
             if "cts" in about: conformance(files[0], about["cts"])
-            else: game(files[0], files[1:])
+            else: game(files[0], files[1:], about.get("flat", False))
             (out / "ends.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
         except (subprocess.CalledProcessError, ValueError) as wrong: bad.append(str(wrong))
         for file in files: file.unlink()
@@ -349,6 +367,9 @@ if args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
+if args.demo:
+    sky("demo", "com.flatplay.demo.vulkan", "sky-vulkan")
+    sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
 if args.unity: unity(args.unity)
 if args.quake: quake(args.quake)
 orders(); time.sleep(3); picture("main-screen")

@@ -22,6 +22,8 @@ struct Chain {
   std::shared_ptr<phone::Images> images;
   std::vector<std::uint64_t> names;  // of the game's API
   std::map<int, std::shared_ptr<phone::Images>> given;  // the game's own textures, in place of ours
+  jobject surface = nullptr;         // Android's, which a video or a page is drawn on
+  std::unique_ptr<phone::BlindSurface> blind;
   Sampler sampler{1, 1, 1, 1, {}, 1};
 };
 }  // namespace flat::vrapi
@@ -772,11 +774,32 @@ VRAPI(int) vrapi_SetTextureSwapChainSamplerState(Chain* chain, const Sampler* st
   chain->sampler = *state;
   return kSuccess;
 }
-// Android views and videos in the game's world: not yet.
-VRAPI(Chain*) vrapi_CreateAndroidSurfaceSwapChain(int, int) { return once("a video or an Android view as a layer"), nullptr; }
-VRAPI(Chain*) vrapi_CreateAndroidSurfaceSwapChain2(int, int, bool) { return vrapi_CreateAndroidSurfaceSwapChain(0, 0); }
-VRAPI(Chain*) vrapi_CreateAndroidSurfaceSwapChain3(int, int, std::uint64_t) { return vrapi_CreateAndroidSurfaceSwapChain(0, 0); }
-VRAPI(jobject) vrapi_GetTextureSwapChainAndroidSurface(Chain*) { return nullptr; }
+// Videos and Android's pages in the game's world.
+VRAPI(Chain*) vrapi_CreateAndroidSurfaceSwapChain(int width, int height) {
+  Lock lock(g_lock);
+  auto& s = vr();
+  if (!connect(eglGetCurrentDisplay(), eglGetCurrentContext())) return nullptr;
+  width = std::max(width, 1), height = std::max(height, 1);
+  auto chain = std::make_unique<Chain>();
+  chain->surface = s.compositor->create_surface(std::uint32_t(width), std::uint32_t(height), chain->images);
+  if (chain->surface) {
+    chain->names.push_back(0);
+  } else {  // the game goes on, and the video is not seen
+    once("a video or an Android page is not shown");
+    chain->images.reset();
+    chain->blind = std::make_unique<BlindSurface>(std::uint32_t(width), std::uint32_t(height));
+    chain->surface = chain->blind->surface;
+  }
+  const auto out = chain.get();
+  s.chains.emplace(out, std::move(chain));
+  return out;
+}
+VRAPI(Chain*) vrapi_CreateAndroidSurfaceSwapChain2(int width, int height, bool) { return vrapi_CreateAndroidSurfaceSwapChain(width, height); }
+VRAPI(Chain*) vrapi_CreateAndroidSurfaceSwapChain3(int width, int height, std::uint64_t) { return vrapi_CreateAndroidSurfaceSwapChain(width, height); }
+VRAPI(jobject) vrapi_GetTextureSwapChainAndroidSurface(Chain* chain) {
+  Lock lock(g_lock);
+  return find(chain) ? chain->surface : nullptr;
+}
 
 // --- What the headset is -----------------------------------------------------------------
 VRAPI(float) vrapi_GetSystemPropertyFloat(const Java*, int property) {

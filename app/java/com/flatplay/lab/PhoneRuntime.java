@@ -14,7 +14,7 @@ final class PhoneRuntime {
     static final int LEFT_TRIGGER = 0, RIGHT_TRIGGER = 1, LEFT_GRIP = 2, RIGHT_GRIP = 3, X = 4, Y = 5, A = 6, B = 7,
             LEFT_STICK = 8, RIGHT_STICK = 9, MENU = 10, BUTTONS = 11;
     static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4,
-            ARM_LENGTH = 5;
+            ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7;
     static final int STICK_GAME = 0, STICK_WALKS = 1, STICK_SWINGS_ARMS = 2;
 
     static volatile boolean vibration = true;

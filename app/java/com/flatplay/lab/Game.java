@@ -33,6 +33,7 @@ final class Game {
     final List<String> services;
     final Map<String, String> names;  // of libraries: what it looks for, and which of ours that is
     final boolean wantsExtra;    // it keeps its data in a file beside its APK (Extra)
+    final boolean asksBroker;    // its loader is built in and asks Android for the headset's system (Broker)
     final boolean complete;      // false when it was added by a version that kept less about it
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
 
@@ -47,6 +48,7 @@ final class Game {
         names = new TreeMap<>();
         for (String pair : list(about.getProperty("names", ""))) names.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
         wantsExtra = Boolean.parseBoolean(about.getProperty("wantsExtra"));
+        asksBroker = Boolean.parseBoolean(about.getProperty("asksBroker"));
         complete = DETAILS.equals(about.getProperty("details"));
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
     }
@@ -80,7 +82,7 @@ final class Game {
     }
 
     static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
-            Map<String, String> names, boolean wantsExtra, boolean prepared) throws IOException {
+            Map<String, String> names, boolean wantsExtra, boolean asksBroker, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
@@ -92,6 +94,7 @@ final class Game {
         names.forEach((theirs, ours) -> pairs.add(theirs + "=" + ours));
         about.setProperty("names", String.join(",", pairs));
         about.setProperty("wantsExtra", Boolean.toString(wantsExtra));
+        about.setProperty("asksBroker", Boolean.toString(asksBroker));
         about.setProperty("details", DETAILS);
         about.setProperty("prepared", Boolean.toString(prepared));
         store(new File(home, "about"), about);

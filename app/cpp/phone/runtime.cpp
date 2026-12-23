@@ -183,14 +183,18 @@ namespace {
 API enumerate_extensions(const char* layer, std::uint32_t capacity, std::uint32_t* count, XrExtensionProperties* out) {
   if (layer && *layer) return XR_ERROR_API_LAYER_NOT_PRESENT;
   if (!count) return XR_ERROR_VALIDATION_FAILURE;
-  *count = std::uint32_t(std::size(kExtensions));
+  // A game that can do without the headset's cameras is not told of them, but may name them (PPSSPP does).
+  std::vector<Extension> all(std::begin(kExtensions), std::end(kExtensions));
+  if (rig().get(Setting::sees_room) < 0.5f)
+    std::erase_if(all, [](const Extension& e) { return std::string_view(e.name) == "XR_FB_passthrough"; });
+  *count = std::uint32_t(all.size());
   if (!capacity) return XR_SUCCESS;
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
   if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
-  for (std::size_t i = 0; i < std::size(kExtensions); ++i) {
+  for (std::size_t i = 0; i < all.size(); ++i) {
     if (out[i].type != XR_TYPE_EXTENSION_PROPERTIES) return XR_ERROR_VALIDATION_FAILURE;
-    std::snprintf(out[i].extensionName, sizeof(out[i].extensionName), "%s", kExtensions[i].name);
-    out[i].extensionVersion = kExtensions[i].version;
+    std::snprintf(out[i].extensionName, sizeof(out[i].extensionName), "%s", all[i].name);
+    out[i].extensionVersion = all[i].version;
   }
   return XR_SUCCESS;
 }
@@ -211,7 +215,10 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
     const std::string_view name = info->enabledExtensionNames[i];
     if (std::ranges::none_of(kExtensions, [&](const Extension& e) { return name == e.name; })) {
       PHONE_WARN("the game needs %s, which a phone does not have", info->enabledExtensionNames[i]);
-      return XR_ERROR_EXTENSION_NOT_PRESENT;
+      // Many native games name what a Quest has without asking first, and give up when one is refused.
+      // Few of them then use all of it.
+      if (!name.starts_with("XR_FB_") && !name.starts_with("XR_META") && !name.starts_with("XR_OCULUS_") && !name.starts_with("XR_EXT_"))
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
     }
     instance->extensions.emplace(name);
   }
@@ -314,11 +321,18 @@ API system_properties(XrInstance handle, XrSystemId system, XrSystemProperties* 
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
   out->systemId = kSystem;
   out->vendorId = 0;
-  std::snprintf(out->systemName, sizeof(out->systemName), "FlatPlay");
+  // Games and engines choose their quality by it. All that know any Quest know this one.
+  std::snprintf(out->systemName, sizeof(out->systemName), "Oculus Quest2");
   out->graphicsProperties = {kMaxImage, kMaxImage, kMaxLayers};
   out->trackingProperties = {XR_TRUE, XR_TRUE};
   if (auto* hands = chained_out<XrSystemHandTrackingPropertiesEXT>(out->next, XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT))
     hands->supportsHandTracking = XR_TRUE;
+  // Many games play either way, and play better without: only one that must have it is told there are cameras.
+  const bool room = rig().get(Setting::sees_room) > 0.5f;
+  if (auto* cameras = chained_out<XrSystemPassthroughPropertiesFB>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES_FB))
+    cameras->supportsPassthrough = room;
+  if (auto* cameras = chained_out<XrSystemPassthroughProperties2FB>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES2_FB))
+    cameras->capabilities = room ? XR_PASSTHROUGH_CAPABILITY_BIT_FB | XR_PASSTHROUGH_CAPABILITY_COLOR_BIT_FB : 0;
   return XR_SUCCESS;
 }
 #define CHECK_VIEWS(type) \
@@ -606,6 +620,8 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
     out = at.pose;
     return at.valid;
   };
+  bool room = false;
+  context.room = [&](XrPassthroughLayerFB layer) { room |= shows_room(layer); };
   // Says once why frames stop reaching the screen, and what the game sent.
   const auto dropped = [&](std::string why) {
     if (why == session->last_drop) return;
@@ -626,7 +642,10 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   if (draws.empty()) return XR_SUCCESS;
   lock.unlock();
   std::lock_guard drawing(session->present);
-  if (session->compositor) session->compositor->present(draws);
+  if (session->compositor) {
+    session->compositor->behind = room ? XrColor4f{0.17f, 0.18f, 0.20f, 1} : XrColor4f{0, 0, 0, 1};
+    session->compositor->present(draws);
+  }
   return XR_SUCCESS;
 }
 API locate_views(XrSession handle, const XrViewLocateInfo* info, XrViewState* state, std::uint32_t capacity,
@@ -766,6 +785,27 @@ API create_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwap
   *out = to_handle<XrSwapchain>(add_object(swapchain));
   return XR_SUCCESS;
 }
+// What a video or a page of Android's is drawn on.
+API create_surface_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwapchain* out, jobject* surface) {
+  CHECK_SESSION(handle);
+  if (!info || !out || !surface || !info->width || !info->height) return XR_ERROR_VALIDATION_FAILURE;
+  auto swapchain = std::make_shared<Swapchain>();
+  swapchain->info = *info;
+  swapchain->info.next = nullptr;
+  swapchain->info.faceCount = swapchain->info.arraySize = swapchain->info.mipCount = 1;
+  swapchain->any_released = true;  // it is never acquired: what was drawn last is shown
+  *surface = session->compositor->create_surface(info->width, info->height, swapchain->images);
+  if (!*surface) {
+    // One that takes what is drawn and shows it nowhere, so that the game goes on.
+    swapchain->images.reset();
+    swapchain->blind = std::make_unique<BlindSurface>(info->width, info->height);
+    *surface = swapchain->blind->surface;
+  }
+  PHONE_LOG("a surface of %ux%u for Android%s", info->width, info->height, swapchain->blind ? ", which is not shown" : "");
+  if (!*surface) return XR_ERROR_RUNTIME_FAILURE;
+  *out = to_handle<XrSwapchain>(add_object(swapchain));
+  return XR_SUCCESS;
+}
 #define CHECK_SWAPCHAIN(handle)              \
   Lock lock(g_lock);                         \
   auto swapchain = get<Swapchain>(handle);   \
@@ -778,6 +818,7 @@ API destroy_swapchain(XrSwapchain handle) {
 API swapchain_images(XrSwapchain handle, std::uint32_t capacity, std::uint32_t* count, XrSwapchainImageBaseHeader* out) {
   CHECK_SWAPCHAIN(handle);
   if (!count) return XR_ERROR_VALIDATION_FAILURE;
+  if (!swapchain->images) return XR_ERROR_CALL_ORDER_INVALID;  // Android's
   *count = swapchain->images->count();
   if (!capacity) return XR_SUCCESS;
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
@@ -787,6 +828,7 @@ API swapchain_images(XrSwapchain handle, std::uint32_t capacity, std::uint32_t* 
 API acquire_image(XrSwapchain handle, const XrSwapchainImageAcquireInfo*, std::uint32_t* index) {
   CHECK_SWAPCHAIN(handle);
   if (!index) return XR_ERROR_VALIDATION_FAILURE;
+  if (!swapchain->images) return XR_ERROR_CALL_ORDER_INVALID;
   const auto count = swapchain->images->count();
   const bool still = swapchain->info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
   if (swapchain->acquired.size() >= std::max(1u, count - 1) || (still && swapchain->used)) return XR_ERROR_CALL_ORDER_INVALID;
@@ -951,6 +993,7 @@ const Function kFunctions[]{
     {"xrDestroySpace", plain(destroy_space)},
     {"xrEnumerateSwapchainFormats", plain(swapchain_formats)},
     {"xrCreateSwapchain", plain(create_swapchain)},
+    {"xrCreateSwapchainAndroidSurfaceKHR", plain(create_surface_swapchain)},
     {"xrDestroySwapchain", plain(destroy_swapchain)},
     {"xrEnumerateSwapchainImages", plain(swapchain_images)},
     {"xrAcquireSwapchainImage", plain(acquire_image)},
@@ -975,6 +1018,7 @@ XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance, const char* name, PFN_xrVoid
     if (entry.name == name) *function = entry.function;
   if (!*function) *function = find_action_function(name);
   if (!*function) *function = find_hand_function(name);
+  if (!*function) *function = find_extra_function(name);
   if (!*function) PHONE_LOG("the game looked for %s", name);
   return *function ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
 }

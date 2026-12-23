@@ -90,9 +90,9 @@ NO_AVATAR(ovrAvatar_SetVisemeMultiplier) NO_AVATAR(ovrAvatar_SetVisemes) NO_AVAT
 NO_AVATAR(ovrAvatar_UpdateGazeTargets) NO_AVATAR(ovrAvatar_UpdateLights) NO_AVATAR(ovrAvatar_UpdatePoseFromPacket)
 NO_AVATAR(ovrAvatar_UpdateWorldTransform)
 
-// Meta's Interaction SDK counts what games use it for, with a part of the system it does
-// not check for. This takes any count and keeps none: whatever it is asked for, it hands
-// out itself.
+// Meta's Interaction SDK and newer avatars count what games use them for, with a part of the
+// system they do not check for. This takes any count and keeps none: whatever it is asked for,
+// it hands out itself.
 namespace {
 extern const void* const counter;
 const void* take() { return &counter; }
@@ -103,3 +103,4 @@ const void* const counter = functions;
 }  // namespace
 extern "C" __attribute__((visibility("default"))) const void* createTelemetryHandler(int) { return &counter; }
 extern "C" __attribute__((visibility("default"))) void destroyTelemetryHandler(int, const void*) {}
+extern "C" __attribute__((visibility("default"))) void destroyTelemetryEvent(long, const void*) {}
