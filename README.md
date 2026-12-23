@@ -19,6 +19,9 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   phone's shared storage instead, so its files are put there once the app may use all files.
 - `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
   `tests/open_test.py` opens these and real games on an emulator.
+  "Build and test" does so on GitHub for every push, with the free games of `tests/games.json` that the
+  commit's message names ("[games: rtcw lambda]", or "[games]" for all); "Play some games" plays a few
+  with a build that is there already, traced and repeated as wanted.
 - `tools/build.sh`: builds `out/flatplay.apk` and the demo games.
 
 How a game opens, in the `:game` process:

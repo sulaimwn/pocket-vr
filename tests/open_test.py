@@ -265,6 +265,28 @@ def quake(apk):
     if "player entered the game" not in sh("cat /sdcard/QuakeQuest/id1/qconsole.log"): bad.append("quake: no game was started")
 
 
+def threads(name):
+    """What every thread of the game is doing or waiting for."""
+    (out / f"{name}.txt").write_text(sh(f"pid=$(pidof {APP}:game); su 0 debuggerd -b $pid; su 0 debuggerd -j $pid"), encoding="utf-8")
+
+
+def again(times):
+    """Opens the same game over and over: does it always get to its first picture?"""
+    found = re.search(r"FlatPlay *: opening .* \(([\w.]+)\)", log())
+    took = []
+    for i in range(times if found else 0):
+        sh(f"am force-stop {APP}"); time.sleep(3)
+        orders(open=found.group(1))
+        begin = time.monotonic()
+        if until("the game's picture is on the screen", 90):
+            took.append(f"{time.monotonic() - begin:.0f}s")
+            continue
+        time.sleep(5); shot(f"again-{i}-stuck"); threads(f"again-{i}-threads"); keep(f"again-{i}")
+        took.append("never")
+        bad.append(f"start {i + 1} of {times} showed no picture")
+    print("started again:", *took, flush=True)
+
+
 def game(apk, data, flat=False):
     """Any game: does it reach the screen, does it live on, and what do its first minutes look like?
     A flat one starts with a menu of its own on the phone's screen, and plays in VR only later."""
@@ -282,7 +304,7 @@ def game(apk, data, flat=False):
     if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
         time.sleep(5)  # for what Android tells about a crash
         shot("1-stuck"); keep("game")
-        if not ended(): (out / "threads.txt").write_text(sh(f"pid=$(pidof {APP}:game); su 0 debuggerd -b $pid; su 0 debuggerd -j $pid"), encoding="utf-8")
+        if not ended(): threads("threads")
         return bad.append("it showed no picture")
     print(f"its first picture came after {time.monotonic() - asked:.0f}s", flush=True)
     time.sleep(15); shot("1-start")
@@ -351,6 +373,7 @@ def games(names):
             sh(f"setprop debug.venture.a32 '{args.trace or about.get('trace', '')}'")
             if "cts" in about: conformance(files[0], about["cts"])
             else: game(files[0], files[1:], about.get("flat", False))
+            again(args.again)
             (out / "ends.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
         except (subprocess.CalledProcessError, ValueError) as wrong: bad.append(str(wrong))
         for file in files: file.unlink()
@@ -364,7 +387,7 @@ p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--before", type=Path, nargs=2)
+p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())

@@ -6,6 +6,7 @@ on:
       run: { description: "The build's run", required: true }
       games: { description: "Names from tests/games.json", required: true }
       trace: { description: "What the translator notes (debug.venture.a32), instead of the list's", default: "" }
+      again: { description: "How often to open each once more", default: "0" }
 run-name: "${{ inputs.games }} with the build of ${{ inputs.run }} ${{ inputs.trace }}"
 permissions:
   contents: read
@@ -34,7 +35,7 @@ jobs:
           ram-size: 4096M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --games "${{ inputs.games }}" --trace "$TRACE"
+          script: python3 -u tests/open_test.py apks/flatplay.apk seen --games "${{ inputs.games }}" --trace "$TRACE" --again "${{ inputs.again }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: games-0, path: seen, retention-days: 14 }
