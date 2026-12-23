@@ -95,6 +95,9 @@ public class UnityPlayerActivity extends Activity {
             TextView other = (TextView) LayoutInflater.from(getApplicationContext()).inflate(layout, null);
             return other.getText().toString().equals("from the game");
         });
+        // For the test of an update of the app around it.
+        Log.i("FlatDemo", "saved before: " + getSharedPreferences(name + ".v2.playerprefs", 0).getInt("n", 0) + " "
+                + new File(getFilesDir(), "saved").length() + " " + new File(getExternalFilesDir(null), "saved").length());
         check("folders to save in", () -> {
             for (File folder : new File[] {getFilesDir(), getCacheDir(), getExternalFilesDir(null), getExternalCacheDir(), getObbDir()}) {
                 File file = new File(folder, "saved");

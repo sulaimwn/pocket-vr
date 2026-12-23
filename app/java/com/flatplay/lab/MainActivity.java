@@ -394,21 +394,24 @@ public final class MainActivity extends Activity {
             // is still being ended, the new start would end with it.
             stopGame();
             String wrong = "";
+            Game whole = game;
             try {
-                Children.prepare(game.complete ? game : Importer.complete(getApplicationContext(), game));
-                Game.select(getDataDir(), game);
+                if (!game.complete) whole = Importer.complete(getApplicationContext(), game);
+                Children.prepare(whole);
+                Game.select(getDataDir(), whole);
             } catch (Importer.Refused e) {
                 wrong = e.getMessage();
             } catch (IOException e) {
                 wrong = "The game could not be opened: " + e.getMessage();
             }
             final String told = wrong;
+            final Game ready = whole;
             // Asked for here, not in the middle of the game, which would stop for it.
-            List<String> wanted = ask ? wanted(game) : new ArrayList<>();
+            List<String> wanted = ask ? wanted(ready) : new ArrayList<>();
             MAIN.post(() -> {
                 busy = false;
                 tell(told);
-                if (told.isEmpty() && shown != null) shown.ask(game, wanted);
+                if (told.isEmpty() && shown != null) shown.ask(ready, wanted);
             });
         }, "open").start();
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opens games inside the test app on a running emulator and looks at the screen.
 
-  open_test.py flatplay.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk] [--quake quakequest.apk]
+  open_test.py flatplay.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-flatplay.apk]] [--quake quakequest.apk]
   open_test.py flatplay.apk out/ --game any.apk [--data its-data.obb]
   open_test.py flatplay.apk out/ --games "bugdom vip"    free games by their names in games.json
 
@@ -199,6 +199,26 @@ def unity(apk):
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
 
 
+def updated(before, apk):
+    """Games that an older version of the app added, and what they saved, live through its update."""
+    files = f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow"
+    adb("uninstall", APP)
+    print("before:", adb("install", str(before)).strip(), flush=True); time.sleep(15); sh(files)
+    orders(add=push(apk), open="com.flatplay.demo.unity")
+    tap("permission_deny_button")
+    if not until(r"checks held", 40): bad.append("update: the older version did not open the game")
+    sh("input keyevent KEYCODE_HOME"); time.sleep(3)
+    print("after:", adb("install", "-r", str(args.app)).strip(), flush=True); time.sleep(10); sh(files)
+    orders(open="com.flatplay.demo.unity")
+    tap("permission_deny_button")
+    if not until(r"checks held", 40): bad.append("update: the game no longer opens")
+    if "saved before: 7 1 1" not in log(): bad.append("update: what the game saved is gone")
+    shot("updated")
+    for line in re.findall(r"FlatDemo *: (FAILED .*)", keep("updated")): bad.append(f"update: {line}")
+    adb("uninstall", APP)
+    print("fresh:", adb("install", str(args.app)).strip(), flush=True); time.sleep(10)
+
+
 def quake(apk):
     d = int(re.search(r"(\d+)\s*$", sh("wm density")).group(1)) / 160
     w, h = 1560, 720
@@ -314,11 +334,12 @@ p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true"); p.add_argument("--games")
+p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--before", type=Path)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
+if args.before: updated(args.before, args.unity)
 if args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
