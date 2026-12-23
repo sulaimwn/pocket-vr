@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the test app and the demo games. Needs a JDK 17+, cmake, ninja, python3 and
 # an Android SDK in ANDROID_HOME (platform 36, build-tools 36, an NDK). build.sh [out]
+# TRANSLATOR: a folder with the two libraries for 32-bit games (.github/workflows/build.yml).
 set -euo pipefail
 cd "$(dirname "$0")/.."; ROOT=$PWD; OUT=${1:-$ROOT/out}; mkdir -p "$OUT"
 BT=${BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.0.0}; JAR=${ANDROID_JAR:-$ANDROID_HOME/platforms/android-36/android.jar}
@@ -40,6 +41,7 @@ java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
 javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find app/java "$W/made" -name '*.java')
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libno_camera.so; do "$STRIP" -o "$W/lib/arm64-v8a/$lib" "$OUT/native/$lib"; done
+[ -z "${TRANSLATOR:-}" ] || cp "$TRANSLATOR"/*.so "$W/lib/arm64-v8a/"
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (README)
   sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi

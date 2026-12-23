@@ -5,11 +5,37 @@ on:
 permissions:
   contents: read
 jobs:
+  # The translator for 32-bit games comes from the owner's fork of Venture (GPL-3.0), built once for each commit named here.
+  translator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { COMMIT: aadab69d3778b0e9161101260cea2cc0d8538197 }
+    steps:
+      - uses: actions/cache@v4
+        id: made
+        with: { path: translator, key: "translator-${{ env.COMMIT }}" }
+      - name: Build it
+        if: steps.made.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          git clone -q --filter=blob:none https://github.com/sulaimwn/Venture source && git -C source checkout -q "$COMMIT"
+          cmake -S source -B made -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/source/cmake/toolchains/android-arm64.cmake" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DVENTURE_ANDROID_ABI=arm64-v8a -DVENTURE_ANDROID_API=29 -DVENTURE_BUILD_LAUNCHER=OFF -DVENTURE_BUILD_RUNTIME=OFF -DVENTURE_BUILD_TESTS=OFF \
+            -DVENTURE_ANDROID_TRANSLATOR=ON -DVENTURE_ANDROID_GAME_LIBRARIES=ON
+          cmake --build made --target venture_a32 venture_a32_stub
+          mkdir -p translator && STRIP=$(find source made -name llvm-strip | head -1)
+          for lib in libventure_a32.so libventure_a32_stub.so; do "$STRIP" -o translator/$lib "$(find made -name $lib | head -1)"; done
+          cp source/LICENSE* translator/; ls -la translator
+      - uses: actions/upload-artifact@v4
+        with: { name: translator, path: translator, retention-days: 5 }
   build:
+    needs: translator
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: translator, path: translator }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - name: Tools
@@ -22,7 +48,7 @@ jobs:
         run: |
           [ -n "$KEY" ] || { echo "::error::FLATPLAY_KEY_BASE64 is not set"; exit 1; }
           mkdir -p ~/.flatplay && echo "$KEY" | base64 -d > ~/.flatplay/dev.keystore
-      - run: bash tools/build.sh
+      - run: TRANSLATOR=$PWD/translator bash tools/build.sh
       - name: The head and hands, tested on their own
         run: |
           sudo apt-get install -y doctest-dev > /dev/null
