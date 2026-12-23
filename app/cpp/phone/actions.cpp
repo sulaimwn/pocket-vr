@@ -68,7 +68,14 @@ bool known_profile(const Instance& instance, std::string_view profile) {
   constexpr std::string_view core[]{
       "/interaction_profiles/google/daydream_controller", "/interaction_profiles/htc/vive_pro",
       "/interaction_profiles/microsoft/xbox_controller",  "/interaction_profiles/oculus/go_controller"};
-  return std::ranges::find(kProfiles, profile) != std::end(kProfiles) || std::ranges::find(core, profile) != std::end(core);
+  // Since OpenXR 1.1 every headset takes these, too, and leaves them unused.
+  constexpr std::string_view later[]{
+      "/interaction_profiles/bytedance/pico_neo3_controller", "/interaction_profiles/bytedance/pico4_controller",
+      "/interaction_profiles/htc/vive_focus3_controller",     "/interaction_profiles/ml/ml2_controller",
+      "/interaction_profiles/samsung/odyssey_controller",     "/interaction_profiles/meta/touch_controller_quest_1_rift_s",
+      "/interaction_profiles/meta/touch_controller_rift_cv1"};
+  const auto among = [&](const auto& list) { return std::ranges::find(list, profile) != std::end(list); };
+  return among(kProfiles) || among(core) || (instance.api >= XR_MAKE_VERSION(1, 1, 0) && among(later));
 }
 
 // 0 or 1 for a hand's top-level path, 2 for none, -1 for another.

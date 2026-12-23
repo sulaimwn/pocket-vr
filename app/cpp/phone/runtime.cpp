@@ -489,6 +489,7 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
   auto session = std::make_shared<Session>();
   const auto* gles = chained<XrGraphicsBindingOpenGLESAndroidKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR);
   const bool later = gles && drawn_later(*instance, *gles);
+  if (gles && !later && gles->context == EGL_NO_CONTEXT) return XR_ERROR_GRAPHICS_DEVICE_INVALID;  // no picture of its could be seen
   if (gles && !later) session->compositor = make_gles_compositor(*gles);
   else if (const auto* vulkan = chained<XrGraphicsBindingVulkanKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR))
     session->compositor = make_vulkan_compositor(*vulkan);
@@ -697,7 +698,12 @@ constexpr std::array kReferences{XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPAC
                                  XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR, XR_REFERENCE_SPACE_TYPE_STAGE};
 API reference_spaces(XrSession handle, std::uint32_t capacity, std::uint32_t* count, XrReferenceSpaceType* out) {
   CHECK_SESSION(handle);
-  return copy_list(kReferences, capacity, count, out);
+  // The local floor is news to games of OpenXR 1.0 that did not ask for it.
+  const auto& asked = session->instance->extensions;
+  std::vector<XrReferenceSpaceType> all(kReferences.begin(), kReferences.end());
+  if (session->instance->api < XR_MAKE_VERSION(1, 1, 0) && !asked.contains("XR_EXT_local_floor"))
+    std::erase(all, XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR);
+  return copy_list(all, capacity, count, out);
 }
 API create_reference_space(XrSession handle, const XrReferenceSpaceCreateInfo* info, XrSpace* out) {
   CHECK_SESSION(handle);
@@ -849,7 +855,7 @@ API acquire_image(XrSwapchain handle, const XrSwapchainImageAcquireInfo*, std::u
   if (!swapchain->images) return XR_ERROR_CALL_ORDER_INVALID;
   const auto count = swapchain->images->count();
   const bool still = swapchain->info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
-  if (swapchain->acquired.size() >= std::max(1u, count - 1) || (still && swapchain->used)) return XR_ERROR_CALL_ORDER_INVALID;
+  if (swapchain->acquired.size() >= count || (still && swapchain->used)) return XR_ERROR_CALL_ORDER_INVALID;
   if (!swapchain->used && !swapchain->images->prepare()) return XR_ERROR_RUNTIME_FAILURE;
   *index = swapchain->next;
   swapchain->acquired.push_back(swapchain->next);
@@ -1027,11 +1033,38 @@ const Function kFunctions[]{
     {"xrGetDisplayRefreshRateFB", plain(get_refresh_rate)},
     {"xrRequestDisplayRefreshRateFB", plain(request_refresh_rate)},
 };
+
+// A headset has an extension's functions only for games that asked for it, and some games go by
+// what they find. The makers' marks at the ends tell most of them; these say which extension.
+struct Owner { std::string_view part, extension; };
+constexpr Owner kOwners[]{
+    {"PerformanceLevelEXT", "XR_EXT_performance_settings"}, {"ApplicationThreadKHR", "XR_KHR_android_thread_settings"},
+    {"ColorSpace", "XR_FB_color_space"}, {"OpenGLES", "XR_KHR_opengl_es_enable"},
+    {"xrGetVulkanGraphicsRequirementsKHR", "XR_KHR_vulkan_enable"}, {"ExtensionsKHR", "XR_KHR_vulkan_enable"},
+    {"GraphicsDeviceKHR", "XR_KHR_vulkan_enable"}, {"2KHR", "XR_KHR_vulkan_enable2"}, {"xrCreateVulkan", "XR_KHR_vulkan_enable2"},
+    {"xrLocateSpacesKHR", "XR_KHR_locate_spaces"}, {"AndroidSurface", "XR_KHR_android_surface_swapchain"},
+    {"FoveationProfileFB", "XR_FB_foveation"}, {"xrUpdateSwapchainFB", "XR_FB_swapchain_update_state"},
+    {"SwapchainStateFB", "XR_FB_swapchain_update_state"}, {"Timespec", "XR_KHR_convert_timespec_time"},
+    {"RefreshRate", "XR_FB_display_refresh_rate"}, {"HandMeshFB", "XR_FB_hand_tracking_mesh"}, {"Hand", "XR_EXT_hand_tracking"},
+    {"Passthrough", "XR_FB_passthrough"}, {"GeometryInstance", "XR_FB_passthrough"}, {"PerformanceMetrics", "XR_META_performance_metrics"},
+};
+bool asked_for(std::string_view name) {
+  if (!g_instance) return true;
+  if (name == "xrLocateSpaces") return g_instance->api >= XR_MAKE_VERSION(1, 1, 0);
+  if (name.empty() || name.back() < 'A' || name.back() > 'Z' || name == "xrInitializeLoaderKHR") return true;
+  for (const auto& owner : kOwners)
+    if (name.find(owner.part) != name.npos) return g_instance->extensions.contains(owner.extension);
+  return true;
+}
 }  // namespace
 
 XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance, const char* name, PFN_xrVoidFunction* function) {
   if (!name || !function) return XR_ERROR_VALIDATION_FAILURE;
   *function = nullptr;
+  if (!asked_for(name)) {
+    PHONE_LOG("the game looked for %s without asking for its extension", name);
+    return XR_ERROR_FUNCTION_UNSUPPORTED;
+  }
   for (const auto& entry : kFunctions)
     if (entry.name == name) *function = entry.function;
   if (!*function) *function = find_action_function(name);
