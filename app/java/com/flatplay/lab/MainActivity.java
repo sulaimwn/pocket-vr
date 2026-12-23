@@ -32,6 +32,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -208,7 +209,7 @@ public final class MainActivity extends Activity {
                 .setMessage("FlatPlay opens Quest games you already have inside this app and shows them on the phone's screen. "
                         + "It comes with no games, changes none, and downloads none. Games run with what this app is allowed to do, no more.\n\n"
                         + "It is not made by or connected to Meta.")
-                .setPositiveButton("Close", null);
+                .setPositiveButton("Close", null).setNegativeButton("Licences", (d, which) -> licences());
         if (!Report.read(getDataDir()).isEmpty()) dialog.setNeutralButton("Last game", (d, which) -> details());
         dialog.show();
     }
@@ -216,17 +217,33 @@ public final class MainActivity extends Activity {
     /** What the last game did, step by step. */
     private void details() {
         ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(this) : null;
+        read("Last game", Report.read(getDataDir()) + (end == null ? "" : "ended: " + FullReport.words(end))
+                + "\n\nThe report holds this app's and the game's own messages, and nothing else from your phone.")
+                .setPositiveButton("Send the report", (d, which) -> send()).setNegativeButton("Close", null).show();
+    }
+
+    private void licences() {
+        String text;
+        try (InputStream in = getAssets().open("licences.txt")) {
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            Importer.copy(in, all, null);
+            text = all.toString();
+        } catch (IOException none) {
+            text = "GPL-3.0";
+        }
+        read("Licences", text).setPositiveButton("Close", null).show();
+    }
+
+    private AlertDialog.Builder read(String title, String text) {
         TextView lines = new TextView(this);
-        lines.setText(Report.read(getDataDir()) + (end == null ? "" : "ended: " + FullReport.words(end))
-                + "\n\nThe report holds this app's and the game's own messages, and nothing else from your phone.");
+        lines.setText(text);
         lines.setTextSize(12);
         lines.setTypeface(Typeface.MONOSPACE);
         lines.setTextIsSelectable(true);
         lines.setPadding(dp(24), dp(12), dp(24), 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(lines);
-        new AlertDialog.Builder(this).setTitle("Last game").setView(scroll).setPositiveButton("Send the report", (d, which) -> send())
-                .setNegativeButton("Close", null).show();
+        return new AlertDialog.Builder(this).setTitle(title).setView(scroll);
     }
 
     // The screen may be a new one by the time some work is done.
