@@ -52,7 +52,7 @@ can do without is told there are no cameras. Bare hands (`hands.cpp`) are bent b
 do; games that take no controllers get them by themselves, others by the menu.
 
 `LAB=0 tools/build.sh` leaves out what an app store may not take: access to all files, which some
-games need for their levels; `app/cpp/phone/game_gles.cpp`, which answers two graphics set-up calls
-of games made from Meta's native samples in place of the driver, on phones whose driver lacks what
-those games look for; and the orders the tests give (`MainActivity.orders`), which only a computer
+games need for their levels; `app/cpp/phone/game_gles.cpp`, which answers a few graphics set-up calls
+of games made from Meta's native samples, and of Unity's, in place of the driver, on phones whose
+driver lacks what those games look for; and the orders the tests give (`MainActivity.orders`), which only a computer
 connected over adb may use anyway.
