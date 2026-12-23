@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
         });
         all.setPadding(edge, edge, edge, edge);
         setContentView(all);
+        Importer.recover(this);
         show("");
         orders(getIntent());
     }
@@ -80,7 +81,7 @@ public final class MainActivity extends Activity {
         message = text(news, 16, false);
         File[] homes = Game.all(getDataDir()).listFiles();
         if (homes != null) for (File home : homes) {
-            Game game = Game.read(home);
+            Game game = home.getName().startsWith(".") ? null : Game.read(home);
             if (game == null) continue;
             text(game.label, 20, true);
             text(game.name + (game.prepared ? " (copy from the older app)" : ""), 13, false);

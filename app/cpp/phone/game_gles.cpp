@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #include <array>
+#include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -156,7 +158,9 @@ int visit_library(dl_phdr_info* info, std::size_t, void* data) {
 
 void adapt_game_gles(const char* folder) {
 #ifdef __LP64__
-  std::string directory = folder;
+  // The linker names libraries by their real path, and /data/user/0 is another name for /data/data.
+  std::array<char, PATH_MAX> real{};
+  std::string directory = realpath(folder, real.data()) ? real.data() : folder;
   if (!directory.ends_with('/')) directory += '/';
   dl_iterate_phdr(visit_library, &directory);
 #endif

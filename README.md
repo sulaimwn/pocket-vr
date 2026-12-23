@@ -15,3 +15,7 @@ with public Android calls only?
 
 Rules: no hooks, no hidden Android calls, no faked answers about ownership or other
 apps, no Meta libraries, no game downloads.
+
+One exception to "no hooks" is left to settle before a release: `app/cpp/phone/game_gles.cpp`
+answers two graphics set-up calls of games made from Meta's native samples (QuakeQuest)
+in place of the driver, on phones whose driver lacks what those games look for.

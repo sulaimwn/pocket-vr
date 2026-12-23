@@ -18,6 +18,7 @@ import java.io.OutputStream;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -30,13 +31,57 @@ final class Importer {
 
     private static final String LIBRARIES = "lib/arm64-v8a/", ANDROID = "http://schemas.android.com/apk/res/android";
 
+    private static final String INCOMING = ".incoming-", REPLACED = ".replaced-";
+    private static final ReentrantLock BUSY = new ReentrantLock();
+
     private Importer() {}
 
     static Game add(Context context, InputStream source) throws IOException, Refused {
         File games = Game.all(context.getDataDir());
         games.mkdirs();
-        File incoming = new File(games, ".incoming");
-        delete(incoming);
+        BUSY.lock();
+        try {
+            finish(games);
+            return add(context, games, source);
+        } finally {
+            BUSY.unlock();
+        }
+    }
+
+    /** Puts right what an update left behind when Android ended this app halfway. */
+    static void recover(Context context) {
+        if (!BUSY.tryLock()) return;  // a game is being added right now
+        try {
+            finish(Game.all(context.getDataDir()));
+        } finally {
+            BUSY.unlock();
+        }
+    }
+
+    private static void finish(File games) {
+        File[] all = games.listFiles();
+        if (all == null) return;
+        for (File left : all) {
+            String name = left.getName();
+            if (name.startsWith(REPLACED)) {
+                File home = new File(games, name.substring(REPLACED.length()));
+                if (!home.exists()) {
+                    left.renameTo(home);
+                    continue;
+                }
+                File data = new File(left, "data"), kept = new File(home, "data");
+                if (data.exists() && !kept.exists() && !data.renameTo(kept)) continue;
+                delete(left);
+            } else if (name.startsWith(INCOMING)) {
+                delete(left);
+            }
+        }
+    }
+
+    private static Game add(Context context, File games, InputStream source) throws IOException, Refused {
+        // A new name each time: Android remembers a file's contents by where it is,
+        // and would answer with the last game added.
+        File incoming = new File(games, INCOMING + System.nanoTime());
         if (!incoming.mkdirs()) throw new IOException("no room for the game");
         try {
             File apk = new File(incoming, "game.apk");
@@ -46,12 +91,21 @@ final class Importer {
             String name = look(context, incoming, apk);
             apk.setReadOnly();
             File home = new File(games, name);
-            if (home.exists()) {  // a newer copy of the game keeps what it saved
-                File data = new File(home, "data");
-                if (data.exists() && !data.renameTo(new File(incoming, "data"))) throw new IOException("the saves cannot be kept");
-                delete(home);
+            // A newer copy of a game keeps what it saved. Until the new copy is in
+            // place the saves stay where they are.
+            File before = new File(games, REPLACED + name);
+            if (home.exists() && !home.renameTo(before)) throw new IOException("the game's older copy is in use");
+            if (!incoming.renameTo(home)) {
+                before.renameTo(home);
+                throw new IOException("the game cannot be stored");
             }
-            if (!incoming.renameTo(home)) throw new IOException("the game cannot be stored");
+            File data = new File(before, "data");
+            if (data.exists() && !data.renameTo(new File(home, "data"))) {
+                delete(home);
+                before.renameTo(home);
+                throw new IOException("the saves cannot be kept");
+            }
+            delete(before);
             return Game.read(home);
         } finally {
             delete(incoming);
