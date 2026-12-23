@@ -138,12 +138,16 @@ def unity(apk):
     """A game that starts as Unity's do: it checks its surroundings, then asks for the microphone itself."""
     sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
     file = push(apk)
+    data = "main.7.com.flatplay.demo.unity.obb"
+    sh(f"head -c 3000000 /dev/urandom > {DROP}/{data}; chmod 644 {DROP}/{data}")
     for answer, button in (("refused", "permission_deny_button"), ("allowed", "permission_allow_foreground_only_button")):
-        orders(add=file, open="com.flatplay.demo.unity")
+        # The second time only the game is new: its data file stays.
+        orders(add=f"{DROP}/{data},{file}" if answer == "refused" else file, open="com.flatplay.demo.unity")
         name = f"unity-{answer}"
         if not until(r"REQUEST_PERMISSIONS|FATAL EXCEPTION.*\n.*Process: com.flatplay", 60): bad.append(f"{name}: it did not ask")
         if not tap(button): bad.append(f"{name}: Android showed no question")
         if not until(r"checks held, \d+ failed, microphone " + answer, 20): bad.append(f"{name}: it did not get its answer")
+        if f"data files: [{data}]" not in log(): bad.append(f"{name}: it does not find its data file")
         time.sleep(1); picture(name)
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
 

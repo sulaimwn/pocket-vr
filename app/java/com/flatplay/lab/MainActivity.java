@@ -10,8 +10,8 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.res.AssetFileDescriptor;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -22,6 +22,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.format.DateUtils;
 import android.util.Log;
@@ -120,14 +121,18 @@ public final class MainActivity extends Activity {
     private void orders(Intent intent) {
         if (intent.getComponent() == null || !intent.getComponent().getClassName().equals("com.flatplay.lab.Orders")) return;
         String file = intent.getStringExtra("add"), open = intent.getStringExtra("open");
-        if (file != null) add(() -> file.equals("demo") ? getAssets().open("demo.apk") : new FileInputStream(file), 0, open != null);
+        if (file != null) {
+            List<Item> items = new ArrayList<>();
+            for (String one : file.split(",")) items.add(new Item(() -> one.equals("demo") ? getAssets().open("demo.apk") : new FileInputStream(one), one, 0));
+            add(items, open != null);
+        }
         else if (open != null && !open.contains("/") && !open.startsWith(".")) open(Game.read(new File(Game.all(getDataDir()), open)), false);
     }
 
     // --- The screen --------------------------------------------------------------------
     private void show() {
         view.clear();
-        Runnable add = this::pick, demo = () -> add(() -> getAssets().open("demo.apk"), 0, false);
+        Runnable add = this::pick, demo = () -> add(new ArrayList<>(Arrays.asList(new Item(() -> getAssets().open("demo.apk"), "demo.apk", 0))), false);
         view.header(busy ? null : add);
         if (busy) {
             view.working(doing);
@@ -238,42 +243,68 @@ public final class MainActivity extends Activity {
     }
 
     private void pick() {
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK);
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK);
     }
 
     // --- Adding ------------------------------------------------------------------------
     private interface Source { InputStream open() throws IOException; }
 
-    private void add(Source source, long size, boolean thenOpen) {
-        if (busy) return;
+    /** A file to add: a game, a game's data file, or an archive of these. */
+    private static final class Item {
+        final Source source;
+        final String name;
+        final long size;
+
+        Item(Source source, String name, long size) {
+            this.source = source;
+            this.name = name;
+            this.size = size;
+        }
+    }
+
+    private void add(List<Item> items, boolean thenOpen) {
+        if (busy || items.isEmpty()) return;
+        // A data file goes to its game, which may be among them.
+        items.sort(Comparator.comparing(item -> Extra.of(item.name) != null));
         work("Adding the game...");
         MainActivity app = this;
         new Thread(() -> {
-            String result;
+            StringBuilder troubles = new StringBuilder();
             Game added = null;
-            try (InputStream in = source.open()) {
-                added = Importer.add(app.getApplicationContext(), in, bytes -> MAIN.post(() -> {
-                    if (busy && shown != null) shown.view.progress("Adding the game... " + (bytes >> 20)
-                            + (size > 0 ? " of " + (size >> 20) : "") + " MB", (int) (bytes >> 20), (int) (size >> 20));
-                }), app::stopGame);
-                result = added.label + " is ready.";
-            } catch (Importer.Refused e) {
-                result = e.getMessage();
-            } catch (IOException | RuntimeException e) {
-                Log.w("FlatPlay", "adding a game", e);
-                result = "The game could not be added: " + e.getMessage();
+            for (int i = 0; i < items.size(); i++) {
+                Item item = items.get(i);
+                Extra extra = Extra.of(item.name);
+                String what = (extra != null ? "Adding the game's data" : "Adding the game") + (items.size() > 1 ? " (" + (i + 1) + " of " + items.size() + ")" : "") + "... ";
+                Importer.Progress progress = bytes -> MAIN.post(() -> {
+                    if (busy && shown != null) shown.view.progress(what + (bytes >> 20) + (item.size > 0 ? " of " + (item.size >> 20) : "") + " MB",
+                            (int) (bytes >> 20), (int) (item.size >> 20));
+                });
+                String result, trouble = null;
+                try (InputStream in = item.source.open()) {
+                    Game game = extra != null ? extra.add(app.getApplicationContext(), in, progress)
+                            : Importer.add(app.getApplicationContext(), in, progress, app::stopGame);
+                    added = game;
+                    result = game.label + " is ready.";
+                    if (extra != null) trouble = extra.mismatch(app.getApplicationContext(), game);
+                } catch (Importer.Refused e) {
+                    trouble = result = e.getMessage();
+                } catch (IOException | RuntimeException e) {
+                    Log.w("FlatPlay", "adding a game", e);
+                    trouble = result = "The game could not be added: " + e.getMessage();
+                }
+                Log.i("FlatPlay", "add: " + result);
+                if (trouble != null) troubles.append(troubles.length() == 0 ? "" : "\n\n").append(trouble);
             }
-            Log.i("FlatPlay", "add: " + result);
-            final String told = result;
             final Game game = added;
             MAIN.post(() -> {
                 busy = false;
                 if (game != null) {
-                    PICTURES.remove(game.name);  // it may be a newer copy with a new picture
-                    LOOKED.remove(game.name);
-                    Toast.makeText(app.getApplicationContext(), told, Toast.LENGTH_SHORT).show();
+                    PICTURES.clear();  // one may be a newer copy with a new picture
+                    LOOKED.clear();
+                    Toast.makeText(app.getApplicationContext(), game.label + " is ready.", Toast.LENGTH_SHORT).show();
                 }
-                tell(game == null ? told : "");
+                tell(troubles.toString());
                 if (game != null && thenOpen && shown != null) shown.open(game, false);
             });
         }, "add").start();
@@ -283,19 +314,30 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == ANSWER) next();
-        Uri file = data == null ? null : data.getData();
-        if (request != PICK || result != RESULT_OK || file == null) return;
+        if (request != PICK || result != RESULT_OK || data == null) return;
+        List<Item> items = new ArrayList<>();
+        ClipData several = data.getClipData();
+        if (several != null) for (int i = 0; i < several.getItemCount(); i++) items.add(item(several.getItemAt(i).getUri()));
+        else if (data.getData() != null) items.add(item(data.getData()));
+        add(items, false);
+    }
+
+    private Item item(Uri file) {
+        String name = null;
         long size = 0;
-        try (AssetFileDescriptor about = getContentResolver().openAssetFileDescriptor(file, "r")) {
-            if (about != null) size = about.getLength();
-        } catch (IOException | RuntimeException unknown) {
+        try (Cursor about = getContentResolver().query(file, new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+            if (about != null && about.moveToFirst()) {
+                name = about.getString(0);
+                size = about.getLong(1);
+            }
+        } catch (RuntimeException unknown) {
             // Then without a total.
         }
-        add(() -> {
+        return new Item(() -> {
             InputStream in = getContentResolver().openInputStream(file);
             if (in == null) throw new IOException("the file cannot be opened");
             return in;
-        }, size, false);
+        }, name, size);
     }
 
     private void remove(Game game) {
@@ -387,6 +429,16 @@ public final class MainActivity extends Activity {
             return;
         }
         String question = questions.remove(0);
+        if (question.equals(EXTRA)) {
+            new AlertDialog.Builder(this).setTitle(waiting.label + " is missing its data file")
+                    .setMessage("This game came as two files: its APK, and a big one whose name ends in .obb. Add that one too, with Add game.")
+                    .setPositiveButton("Choose the file", (dialog, which) -> {
+                        waiting = null;
+                        pick();
+                    })
+                    .setNegativeButton("Start anyway", (dialog, which) -> next()).setCancelable(false).show();
+            return;
+        }
         if (question.equals(Manifest.permission.RECORD_AUDIO)) {
             requestPermissions(new String[] {question}, ANSWER);  // without it the game has no voice chat
             return;
@@ -414,6 +466,7 @@ public final class MainActivity extends Activity {
     /** Each is asked once for a game; Android itself remembers a no about the microphone. */
     private List<String> wanted(Game game) {
         List<String> wanted = new ArrayList<>();
+        if (game.wantsExtra && !Extra.has(this, game)) wanted.add(EXTRA);
         PackageInfo about = getPackageManager().getPackageArchiveInfo(game.apk().getPath(), PackageManager.GET_PERMISSIONS);
         if (about == null || about.requestedPermissions == null) return wanted;
         List<String> asks = Arrays.asList(about.requestedPermissions);
@@ -430,7 +483,7 @@ public final class MainActivity extends Activity {
         return wanted;
     }
 
-    private static final String FILES = "android.permission.MANAGE_EXTERNAL_STORAGE";
+    private static final String FILES = "android.permission.MANAGE_EXTERNAL_STORAGE", EXTRA = "extra";
     private boolean canAskForFiles() {
         if (Build.VERSION.SDK_INT < 30) return false;
         try {

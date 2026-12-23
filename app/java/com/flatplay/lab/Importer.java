@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.XmlResourceParser;
+import android.os.Bundle;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -15,6 +16,7 @@ import android.system.OsConstants;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.ZipEntry;
@@ -115,6 +118,8 @@ final class Importer {
                 copy(source, out, progress);
                 Game.sync(out);
             }
+            List<String> inside = inside(apk);
+            if (!inside.isEmpty()) return addAll(context, games, apk, inside, progress, replacing);
             String name = look(context, incoming, apk);
             apk.setReadOnly();
             File home = new File(games, name);
@@ -141,6 +146,54 @@ final class Importer {
         }
     }
 
+    /** The games and data files in an archive, games first; empty for a game's own file. */
+    private static List<String> inside(File file) {
+        List<String> games = new ArrayList<>(), extras = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(file)) {
+            if (zip.getEntry("AndroidManifest.xml") != null) return games;
+            for (ZipEntry entry : Collections.list(zip.entries())) {
+                if (entry.getName().toLowerCase(Locale.ROOT).endsWith(".apk")) games.add(entry.getName());
+                else if (Extra.of(entry.getName()) != null) extras.add(entry.getName());
+            }
+        } catch (IOException e) {
+            return games;  // it is said later what this is not
+        }
+        games.addAll(extras);
+        return games;
+    }
+
+    private static Game addAll(Context context, File games, File archive, List<String> inside, Progress progress, Runnable replacing)
+            throws IOException, Refused {
+        Game last = null;
+        try (ZipFile zip = new ZipFile(archive)) {
+            for (String name : inside) {
+                try (InputStream in = zip.getInputStream(zip.getEntry(name))) {
+                    Extra extra = Extra.of(name);
+                    last = extra != null ? extra.add(context, in, progress) : add(context, games, in, progress, replacing);
+                }
+            }
+        }
+        return last;
+    }
+
+    /** Whether the game looks for its data in a file beside its APK. Unity and Unreal say so. */
+    private static boolean wantsExtra(PackageInfo info) throws IOException {
+        Bundle notes = info.applicationInfo.metaData;
+        if (notes != null) for (String maker : new String[] {"ue4", "unreal"}) {
+            String note = "com.epicgames." + maker + ".GameActivity.bPackageDataInsideApk";
+            if (notes.containsKey(note)) return !notes.getBoolean(note);
+        }
+        try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
+            ZipEntry settings = zip.getEntry("assets/bin/Data/settings.xml");
+            if (settings == null) return false;
+            ByteArrayOutputStream text = new ByteArrayOutputStream();
+            try (InputStream in = zip.getInputStream(settings)) {
+                copy(in, text, null);
+            }
+            return text.toString().toLowerCase(Locale.ROOT).contains("name=\"useobb\">true");
+        }
+    }
+
     private static PackageInfo read(PackageManager packages, File apk) throws Refused {
         PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES | PackageManager.GET_META_DATA);
         if (info == null || info.applicationInfo == null) throw new Refused("This is not a game file Android can read.");
@@ -151,7 +204,7 @@ final class Importer {
     private static void describe(PackageManager packages, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = packages.getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : Names.of(libraries(info)), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : Names.of(libraries(info)), wantsExtra(info), prepared);
     }
 
     private static Set<String> libraries(PackageInfo info) throws IOException {

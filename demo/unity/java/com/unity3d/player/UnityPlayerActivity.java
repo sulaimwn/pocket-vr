@@ -103,6 +103,7 @@ public class UnityPlayerActivity extends Activity {
             }
             return true;
         });
+        Log.i("FlatDemo", "data files: " + Arrays.toString(getObbDir().list((folder, file) -> file.endsWith(".obb"))));
         check("settings to save", () -> getSharedPreferences(name + ".v2.playerprefs", 0).edit().putInt("n", 7).commit()
                 && getApplicationContext().getSharedPreferences(name + ".v2.playerprefs", 0).getInt("n", 0) == 7);
         check("all files, as its app may", () -> Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager());
