@@ -129,6 +129,11 @@ class GlesImages final : public Images {
     if (!scope || !env || env->ExceptionCheck()) return;
     glGenTextures(1, names_.data());
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, names_[0]);
+    // The compositor has a sampler; some drivers still look at the texture's own, which wants smaller images.
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     const auto texture = env->FindClass("android/graphics/SurfaceTexture"), type = env->FindClass("android/view/Surface");
     const auto drawn = env->NewObject(texture, env->GetMethodID(texture, "<init>", "(I)V"), jint(names_[0]));
     if (!env->ExceptionCheck())
