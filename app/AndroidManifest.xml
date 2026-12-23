@@ -25,7 +25,7 @@
         <!-- The opened game's own start screen takes this one's place (GameFactory). -->
         <activity android:name=".GameActivity" android:exported="false" android:process=":game"
             android:launchMode="singleTask" android:taskAffinity="com.flatplay.lab.game"
-            android:screenOrientation="sensorLandscape" android:enableOnBackInvokedCallback="false"
+            android:screenOrientation="sensorLandscape" android:enableOnBackInvokedCallback="true"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode" />
     </application>

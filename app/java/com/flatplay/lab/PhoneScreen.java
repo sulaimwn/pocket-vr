@@ -92,6 +92,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         PhoneRuntime.visible(true);
         wrapInput(a);
         attachWhenReady(a, 0);
+        takeBack(a);
         gyroTime = 0;
         if (sensors != null) {
             Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
@@ -188,6 +189,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityDestroyed(Activity a) {
         if (a == activity) detach();
+        back = null;
     }
 
     @Override public void onActivityStarted(Activity a) {}
@@ -258,6 +260,19 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                         throw e.getCause();
                     }
                 }));
+    }
+
+    // Android 16 no longer sends Back as a key to apps made for it.
+    private Object back;
+
+    private void takeBack(Activity a) {
+        if (Build.VERSION.SDK_INT < 33 || back != null) return;
+        android.window.OnBackInvokedCallback taken = () -> {
+            if (menu == null) openMenu();
+            else closeMenu();
+        };
+        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, taken);
+        back = taken;
     }
 
     private static int padButton(int key) {
