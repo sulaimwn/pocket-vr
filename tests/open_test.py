@@ -2,16 +2,18 @@
 """Opens games inside the test app on a running emulator and looks at the screen.
 
   open_test.py flatplay.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk] [--quake quakequest.apk]
-  open_test.py flatplay.apk out/ --game any.apk
+  open_test.py flatplay.apk out/ --game any.apk [--data its-data.obb]
+  open_test.py flatplay.apk out/ --games "bugdom vip"    free games by their names in games.json
 
 --angle draws with the OpenGL ES of Chrome's makers instead of the emulator's own, which
-is older than what games for a headset ask for.
+is older than what games for a headset ask for. A 32-bit game needs flatplay-x86_64.apk
+beside flatplay.apk: the emulator's own ARM layer cannot run the translator.
 
 A demo passes when its coloured squares are where the player should see them,
 its picture is back after leaving, and nothing the app's own code did used a
 hidden Android call. QuakeQuest is played with touches, with a picture of each step.
 """
-import argparse, math, re, struct, subprocess, sys, time
+import argparse, hashlib, json, math, re, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
 APP = "com.flatplay.lab"
@@ -19,33 +21,78 @@ DROP = "/data/local/tmp/flat"
 bad: list[str] = []
 
 
+silent = 0
+
+
 def adb(*a, raw=False):
-    out = subprocess.run(["adb", *a], capture_output=True, timeout=180).stdout
+    global silent
+    try:
+        out, silent = subprocess.run(["adb", *a], capture_output=True, timeout=180).stdout, 0
+    except subprocess.TimeoutExpired:  # a busy emulator; one that stays silent is dead
+        out, silent = b"", silent + 1
+        print("no answer to", *a[:3], flush=True)
+        if silent == 3: raise SystemExit("the emulator stopped answering")
     return out if raw else out.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def sh(command): return adb("shell", command)
-def log(): return adb("logcat", "-d", "-v", "threadtime")
+
+
+# The phone's log is followed into a file: a game that says much would push its start out of Android's own.
+said, follower, start = Path(tempfile.mkdtemp()) / "log", None, 0
+
+
+def log():
+    """What was logged since the last forget()."""
+    global follower
+    if follower is None or follower.poll() is not None:
+        follower = subprocess.Popen(["adb", "logcat", "-v", "threadtime", "-T", "1"], stdout=said.open("ab"), stderr=subprocess.DEVNULL)
+        time.sleep(1)
+    with said.open("rb") as file:
+        file.seek(start)
+        return file.read().decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def forget():
+    global start
+    log(); time.sleep(0.5)  # for what is still on its way
+    start = said.stat().st_size
 
 
 def until(pattern, seconds):
-    end = time.monotonic() + seconds
+    end, seen = time.monotonic() + seconds, 0
     while time.monotonic() < end:
-        if re.search(pattern, log()): return True
+        text = log()
+        if re.search(pattern, text[max(0, seen - 500):]): return True
+        seen = len(text)
         time.sleep(1)
     return False
 
 
+def shot(name):
+    """Keeps what the screen shows. A busy emulator sometimes hands out nothing at first."""
+    for _ in range(4):
+        png = adb("exec-out", "screencap", "-p", raw=True)
+        if png.startswith(b"\x89PNG"): return (out / f"{name}.png").write_bytes(png)
+        time.sleep(3)
+    print(f"no picture of {name}", flush=True)
+
+
 def picture(name):
-    (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", raw=True))
-    raw = adb("exec-out", "screencap", raw=True)
-    w, h = struct.unpack_from("<II", raw)
-    body = raw[len(raw) - w * h * 4:]
-    return w, h, lambda x, y: tuple(body[(int(y) * w + int(x)) * 4:][:3])
+    """The same, and what colour is where."""
+    shot(name)
+    for _ in range(4):
+        raw = adb("exec-out", "screencap", raw=True)
+        w, h = struct.unpack_from("<II", raw) if len(raw) > 8 else (0, 0)
+        if w * h and len(raw) >= w * h * 4:
+            body = raw[len(raw) - w * h * 4:]
+            return w, h, lambda x, y: tuple(body[(int(y) * w + int(x)) * 4:][:3])
+        time.sleep(3)
+    return 0, 0, None
 
 
 def orders(**extras):
-    adb("logcat", "-c")
+    forget()
     sh(f"am start -n {APP}/.Orders " + " ".join(f"--es {k} '{v}'" for k, v in extras.items()))
 
 
@@ -76,6 +123,7 @@ CURVED = {"curved panel": ((255, 0, 255), (0, 2.8, -3)), "its lower half": ((0, 
 
 def squares(name):
     w, h, at = picture(name)
+    if not at: return bad.append(f"{name}: the emulator gave no picture")
     if w <= h: return bad.append(f"{name}: the game is not on its side")
     half = h / 2 / math.tan(math.radians(37.5))
     for what, (color, (x, y, z)) in {**SQUARES, **(CURVED if "vrapi" in name else {})}.items():
@@ -90,14 +138,13 @@ def demo(source, package, name):
         keep(name)
         return bad.append(f"{name}: it did not run")
     squares(name)
-    adb("logcat", "-c")  # a game may have been away for a moment while it started
+    forget()  # a game may have been away for a moment while it started
     sh("input keyevent KEYCODE_HOME")
     left = time.monotonic()
     if until(r"FlatDemo.*state 6", 60): print(f"{name}: left after {time.monotonic() - left:.0f}s")
     else:
         (out / f"{name}-leaving.txt").write_text(log(), encoding="utf-8"); picture(f"{name}-leaving")
         bad.append(f"{name}: leaving did not stop its session")
-    adb("logcat", "-c")
     orders(); time.sleep(4)
     if not tap_text("Continue"): bad.append(f"{name}: the game cannot be continued")
     elif not until(r"FlatDemo.*state 5", 30): bad.append(f"{name}: continuing did not bring it back")
@@ -179,20 +226,22 @@ def quake(apk):
 def game(apk, data):
     """Any game: does it reach the screen, does it live on, and what do its first minutes look like?"""
     stick, a, trigger, menu = "168 559", "1374 612", "1455 331", "941 63"
+    asked, wait = time.monotonic(), 240
     press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
     sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
     orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it")
     over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
-    if not until(r"the game's picture is on the screen|" + over, 240) or "picture is on the screen" not in log():
-        picture("1-stuck"); keep("game")
+    if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
+        shot("1-stuck"); keep("game")
         return bad.append("it showed no picture")
-    time.sleep(15); picture("1-start")
+    print(f"its first picture came after {time.monotonic() - asked:.0f}s", flush=True)
+    time.sleep(15); shot("1-start")
     for i, (what, do) in enumerate((("waited", lambda: time.sleep(20)), ("pressed-a", lambda: press(a)), ("pressed-a-again", lambda: press(a)),
                                     ("trigger", lambda: press(trigger)), ("menu-button", lambda: press(menu)), ("a-third", lambda: press(a)),
                                     ("stick-up", lambda: sh(f"input swipe {stick} 168 480 4000")), ("stick-right", lambda: sh(f"input swipe {stick} 247 559 3000"))), 2):
         do(); time.sleep(6)
-        picture(f"{i}-{what}")
+        shot(f"{i}-{what}")
         if ended():
             bad.append(f"it ended after: {what}")
             break
@@ -200,16 +249,78 @@ def game(apk, data):
     if not re.search("Showing the game on the screen", log()): bad.append("no picture reached the screen")
 
 
+def conformance(apk, plugins):
+    """Khronos' own exam for an OpenXR runtime, opened as any game is. What needs a person is left out."""
+    file = push(apk)
+    for i, plugin in enumerate(plugins):
+        sh(f"setprop debug.xr.conform.args 'exclude:[interactive] -G {plugin}'")
+        if i: orders(open="org.khronos.openxr.cts")
+        else: orders(add=file, open="it")
+        until(r"Execution result|the game stopped|Fatal signal|could not be added", 1200)
+        time.sleep(5)
+        text = "\n".join(l[31:] for l in log().splitlines() if re.search(r" (OpenXR_Conformance|FlatPhone|FlatPlay|AndroidRuntime|DEBUG|libc) *:", l))
+        (out / f"cts-{plugin}.txt").write_text(text, encoding="utf-8")
+        result = re.search(r"Execution result .*", text)
+        print(plugin, *re.findall(r"(?:test cases|assertions): .*", text), result.group(0) if result else "it did not finish", sep="\n  ", flush=True)
+        if not result or " 0 failures" not in result.group(0).replace("(", " "): bad.append(f"{plugin}: {result.group(0) if result else 'it did not finish'}")
+
+
+def drawn_by(angle):
+    if angle: sh(f"settings put global angle_gl_driver_selection_pkgs {APP}; settings put global angle_gl_driver_selection_values angle")
+    else: sh("settings delete global angle_gl_driver_selection_pkgs; settings delete global angle_gl_driver_selection_values")
+
+
+def fetch(url, sha256):
+    file = Path(url.rsplit("/", 1)[1])
+    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(file), url], check=True)
+    with file.open("rb") as f: found = hashlib.file_digest(f, "sha256").hexdigest()
+    if found != sha256: raise ValueError(f"{url} is another file than it was: {found}")
+    return file
+
+
+def games(names):
+    """Free games from their makers' own releases, each opened as it is in an app that was just installed."""
+    global out, bad
+    known = {g["name"]: g for g in json.loads(Path(__file__).with_name("games.json").read_text(encoding="utf-8"))}
+    results, top, installed = {}, out, "arm64-v8a"
+    time.sleep(20)  # until Android's sound service knows the app, too
+    for name in names:
+        print(f"=== {name}", flush=True)
+        about, files = known[name], []
+        out, bad = top / name, []
+        out.mkdir(parents=True, exist_ok=True)
+        try:
+            files = [fetch(f["url"], f["sha256"]) for f in [about, *about.get("data", [])]]
+            cpu = about.get("cpu", "arm64-v8a")
+            app = args.app if cpu == "arm64-v8a" else args.app.with_stem(f"{args.app.stem}-{cpu}")
+            sh(f"am force-stop {APP}; pm clear {APP}; rm -rf {DROP}")
+            if cpu != installed:
+                print(adb("install", "-r", str(app)).strip(), flush=True)
+                time.sleep(20)
+            installed = cpu
+            drawn_by(about.get("angle", False))
+            if "cts" in about: conformance(files[0], about["cts"])
+            else: game(files[0], files[1:])
+            (out / "ends.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
+        except (subprocess.CalledProcessError, ValueError) as wrong: bad.append(str(wrong))
+        for file in files: file.unlink()
+        results[name] = bad
+    out, bad = top, [f"{name}: {line}" for name, lines in results.items() for line in lines]
+    (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    for name, lines in results.items(): print(f"{name:14} {'; '.join(lines) or 'played'}")
+
+
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true")
+p.add_argument("--angle", action="store_true"); p.add_argument("--games")
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
-if args.angle: sh(f"settings put global angle_gl_driver_selection_pkgs {APP}; settings put global angle_gl_driver_selection_values angle")
-if args.game: game(args.game, args.data)
+drawn_by(args.angle)
+if args.games: games(args.games.split())
+elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
 if args.unity: unity(args.unity)
@@ -218,4 +329,5 @@ orders(); time.sleep(3); picture("main-screen")
 (out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
 for line in bad: print("FAIL", line)
 print("passed" if not bad else f"{len(bad)} problems")
+if follower: follower.terminate()
 sys.exit(1 if bad else 0)
