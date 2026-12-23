@@ -300,7 +300,7 @@ class VulkanCompositor final : public Compositor {
     }
     if (now.window) ANativeWindow_release(now.window);
     if (!surface_ || (!swapchain_ && !make_swapchain())) {
-      if (!std::exchange(told_, true)) PHONE_WARN("no screen to show the frame on: window %d, surface %d", now.window != nullptr, surface_ != VK_NULL_HANDLE);
+      if (!std::exchange(blind_, true)) PHONE_WARN("no screen to show the frame on: window %d, surface %d", now.window != nullptr, surface_ != VK_NULL_HANDLE);
       return;
     }
     const auto d = device_->device;
@@ -703,7 +703,7 @@ class VulkanCompositor final : public Compositor {
   }
 
   std::shared_ptr<Device> device_;
-  bool told_ = false;
+  bool blind_ = false;
   int missed_ = 0;
   std::vector<std::int64_t> formats_;
   VkSampler sampler_{};
