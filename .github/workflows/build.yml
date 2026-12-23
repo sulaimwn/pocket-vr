@@ -9,7 +9,7 @@ permissions:
 env:
   # The translator for 32-bit games, from the owner's fork of Venture at this commit (GPL-3.0). The fork's workflow
   # "Phone translator" builds it; tools/take_translator.sh keeps that build as a release here.
-  TRANSLATOR_COMMIT: 25be0f78efc593a152d010657ff3049ec2d15ecc
+  TRANSLATOR_COMMIT: c1170da98ea7c923782980f2db2272328deb97bb
 jobs:
   build:
     runs-on: ubuntu-24.04
