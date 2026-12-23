@@ -51,18 +51,23 @@ final class GamePackages extends PassingPackages {
         }
         return about;
     }
+    // Unity's older versions begin with VR only where the app that provides a headset's is
+    // installed. Here that is this one, and they are told so.
+    private static final String PROVIDER = "com.oculus.systemactivities";
+    private String known(String name) { return PROVIDER.equals(name) ? ours : name; }
+
     @Override public PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
-        return isGame(name) ? about(flags) : super.getPackageInfo(name, flags);
+        return isGame(name) ? about(flags) : super.getPackageInfo(known(name), flags);
     }
     @TargetApi(33) @Override public PackageInfo getPackageInfo(String name, PackageInfoFlags flags) throws NameNotFoundException {
-        return isGame(name) ? about(flags.getValue()) : super.getPackageInfo(name, flags);
+        return isGame(name) ? about(flags.getValue()) : super.getPackageInfo(known(name), flags);
     }
     @Override public ApplicationInfo getApplicationInfo(String name, int flags) throws NameNotFoundException {
-        return isGame(name) ? about.applicationInfo : super.getApplicationInfo(name, flags);
+        return isGame(name) ? about.applicationInfo : super.getApplicationInfo(known(name), flags);
     }
     @TargetApi(33) @Override public ApplicationInfo getApplicationInfo(String name, ApplicationInfoFlags flags)
             throws NameNotFoundException {
-        return isGame(name) ? about.applicationInfo : super.getApplicationInfo(name, flags);
+        return isGame(name) ? about.applicationInfo : super.getApplicationInfo(known(name), flags);
     }
     @Override public Resources getResourcesForApplication(String name) throws NameNotFoundException {
         return isGame(name) ? GameContext.current().getResources() : super.getResourcesForApplication(name);

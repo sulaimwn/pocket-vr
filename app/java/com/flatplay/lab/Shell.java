@@ -53,6 +53,13 @@ public final class Shell {
         }
     }
 
+    /** For the translator of 32-bit games. */
+    public static String[] environment() {
+        GameContext game = GameContext.current();
+        return new String[] {game.getPackageName(), game.getPackageCodePath(), game.getApplicationInfo().nativeLibraryDir,
+                game.getDataDir().getPath(), game.getCacheDir().getPath()};
+    }
+
     public static void before(Application application) {
         if (GameContext.game() == null) return;
         if (!GameContext.game().prepared) PhoneScreen.start(application);

@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.ZipEntry;
@@ -40,7 +41,7 @@ final class Importer {
         Refused(String why) { super(why); }
     }
 
-    private static final String LIBRARIES = "lib/arm64-v8a/", ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String WIDE = "lib/arm64-v8a/", NARROW = "lib/armeabi", ANDROID = "http://schemas.android.com/apk/res/android";
 
     private static final String INCOMING = ".incoming-", REPLACED = ".replaced-";
     private static final ReentrantLock BUSY = new ReentrantLock();
@@ -204,16 +205,22 @@ final class Importer {
     private static void describe(PackageManager packages, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = packages.getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : Names.of(libraries(info)), wantsExtra(info), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(info), wantsExtra(info), prepared);
     }
 
-    private static Set<String> libraries(PackageInfo info) throws IOException {
+    /** For 64-bit processors, or else for the older 32-bit ones. */
+    private static Set<String> libraries(PackageInfo info, String kind) throws IOException {
         Set<String> names = new HashSet<>();
         try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
             for (ZipEntry entry : Collections.list(zip.entries()))
-                if (entry.getName().startsWith(LIBRARIES) && entry.getName().endsWith(".so")) names.add(entry.getName().substring(LIBRARIES.length()));
+                if (entry.getName().startsWith(kind) && entry.getName().endsWith(".so"))
+                    names.add(entry.getName().substring(entry.getName().lastIndexOf('/') + 1));
         }
         return names;
+    }
+    private static Map<String, String> names(PackageInfo info) throws IOException {
+        Set<String> wide = libraries(info, WIDE);
+        return wide.isEmpty() ? Names.of(libraries(info, NARROW), true) : Names.of(wide, false);
     }
 
     /** For a game that was added by an older version of this app: what that did not keep. */
@@ -254,20 +261,23 @@ final class Importer {
         if (manifest.split) throw new Refused("This is only one part of a game. It needs the whole APK.");
         if (manifest.screen == null) throw new Refused("This file has no game to start.");
 
-        Set<String> names = libraries(info);
+        Set<String> names = libraries(info, WIDE);
         try (ZipFile zip = new ZipFile(apk)) {
-            boolean narrow = false;
-            for (ZipEntry entry : Collections.list(zip.entries())) narrow |= entry.getName().startsWith("lib/armeabi");
-            if (names.isEmpty())
-                throw new Refused(narrow ? "This is a 32-bit game. FlatPlay plays 64-bit games only for now." : "This game has no code for this phone.");
+            if (names.isEmpty()) {
+                Set<String> narrow = libraries(info, NARROW);
+                if (narrow.isEmpty()) throw new Refused("This game has no code for this phone.");
+                if (!new File(context.getApplicationInfo().nativeLibraryDir, Names.TRANSLATOR).exists())
+                    throw new Refused("This is a 32-bit game, which this version of FlatPlay cannot play.");
+                if (narrow.contains(Names.LOADER) && !narrow.contains(Names.OLD))
+                    throw new Refused("This is a 32-bit game for Quest's newer VR system. FlatPlay cannot play those yet.");
+            }
             boolean prepared = names.contains("libventure_phone_runtime.so");
             File libraries = new File(folder, "lib");
             if (!libraries.mkdirs()) throw new IOException("no room for the game's libraries");
             for (String library : names) {
-                if (library.contains("/")) continue;
                 if (!prepared && Names.isOurs(library)) continue;
                 File file = new File(libraries, library);
-                try (InputStream in = zip.getInputStream(zip.getEntry(LIBRARIES + library)); FileOutputStream out = new FileOutputStream(file)) {
+                try (InputStream in = zip.getInputStream(zip.getEntry(WIDE + library)); FileOutputStream out = new FileOutputStream(file)) {
                     copy(in, out, null);
                     Game.sync(out);
                 }
