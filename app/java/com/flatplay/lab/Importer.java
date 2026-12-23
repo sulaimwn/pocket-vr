@@ -268,8 +268,6 @@ final class Importer {
                 if (narrow.isEmpty()) throw new Refused("This game has no code for this phone.");
                 if (!new File(context.getApplicationInfo().nativeLibraryDir, Names.TRANSLATOR).exists())
                     throw new Refused("This is a 32-bit game, which this version of FlatPlay cannot play.");
-                if (narrow.contains(Names.LOADER) && !narrow.contains(Names.OLD))
-                    throw new Refused("This is a 32-bit game for Quest's newer VR system. FlatPlay cannot play those yet.");
             }
             boolean prepared = names.contains("libventure_phone_runtime.so");
             File libraries = new File(folder, "lib");

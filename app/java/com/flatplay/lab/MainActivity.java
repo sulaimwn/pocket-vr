@@ -347,6 +347,7 @@ public final class MainActivity extends Activity {
             Game selected = Game.selected(getDataDir());
             if (selected != null && selected.name.equals(game.name)) stopGame();
             Importer.delete(game.home);
+            Extra.remove(game.name);
             getSharedPreferences("asked", 0).edit().remove(game.name).apply();
             File outside = getExternalFilesDir(null);
             if (outside != null) Importer.delete(new File(outside, "games/" + game.name));
@@ -395,6 +396,25 @@ public final class MainActivity extends Activity {
         }, "open").start();
     }
 
+    // Its data file may be in the wrong place until this app is allowed to use the right one.
+    private void settle(Game game) {
+        work("Opening " + game.label + "...");
+        new Thread(() -> {
+            String wrong = "";
+            try {
+                Extra.settle(getApplicationContext(), game);
+            } catch (IOException e) {
+                wrong = "The game's data file could not be put in its place: " + e.getMessage();
+            }
+            final String told = wrong;
+            MAIN.post(() -> {
+                busy = false;
+                tell(told);
+                if (told.isEmpty() && shown != null) shown.start();
+            });
+        }, "settle").start();
+    }
+
     // Its first screen may be gone by now: whichever is there comes back.
     private void resume() {
         for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) {
@@ -424,8 +444,9 @@ public final class MainActivity extends Activity {
     private void next() {
         if (waiting == null) return;
         if (questions.isEmpty()) {
+            Game game = waiting;
             waiting = null;
-            start();
+            settle(game);
             return;
         }
         String question = questions.remove(0);
@@ -444,8 +465,10 @@ public final class MainActivity extends Activity {
             return;
         }
         String name = waiting.label;
+        boolean needed = waiting.wantsExtra && waiting.isUnreal();
         new AlertDialog.Builder(this).setTitle("Files on your phone")
-                .setMessage(name + " asks to use files on your phone. Some games keep their levels or saves there and stop without them; others do fine.\n\n"
+                .setMessage((needed ? name + " looks for its data file in your phone's storage, and cannot start without it.\n\n"
+                        : name + " asks to use files on your phone. Some games keep their levels or saves there and stop without them; others do fine.\n\n")
                         + "To allow it, switch on \"All files access\" for FlatPlay on the next screen. It counts for every game you open in FlatPlay.")
                 .setPositiveButton("Next", (dialog, which) -> {
                     try {
@@ -475,7 +498,8 @@ public final class MainActivity extends Activity {
         // Unity's games name the older permission whether or not they use it, and have a folder of their own.
         boolean files = asks.contains(FILES) || asks.contains(Manifest.permission.WRITE_EXTERNAL_STORAGE) && about.applicationInfo.targetSdkVersion < 30
                 && !new File(game.libraries(), "libunity.so").exists();
-        if (files && canAskForFiles() && !Environment.isExternalStorageManager()
+        if (game.wantsExtra && game.isUnreal() && canAskForFiles() && !Environment.isExternalStorageManager()) wanted.add(FILES);
+        else if (files && canAskForFiles() && !Environment.isExternalStorageManager()
                 && getSharedPreferences("asked", 0).getBoolean(game.name, true)) {
             getSharedPreferences("asked", 0).edit().putBoolean(game.name, false).apply();
             wanted.add(FILES);

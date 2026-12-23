@@ -65,6 +65,8 @@ final class Game {
 
     File apk() { return new File(home, "game.apk"); }
     File libraries() { return new File(home, "lib"); }
+
+    boolean isUnreal() { return new File(libraries(), "libUE4.so").exists() || new File(libraries(), "libUnreal.so").exists(); }
     File data() { return new File(home, "data"); }
 
     static File all(File appData) { return new File(appData, "files/games"); }

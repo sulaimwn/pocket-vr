@@ -176,12 +176,12 @@ def quake(apk):
     if "player entered the game" not in sh("cat /sdcard/QuakeQuest/id1/qconsole.log"): bad.append("quake: no game was started")
 
 
-def game(apk):
+def game(apk, data):
     """Any game: does it reach the screen, does it live on, and what do its first minutes look like?"""
     stick, a, trigger, menu = "168 559", "1374 612", "1455 331", "941 63"
     press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
     sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
-    orders(add=push(apk), open="it")
+    orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it")
     over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
     if not until(r"the game's picture is on the screen|" + over, 240) or "picture is on the screen" not in log():
@@ -203,12 +203,13 @@ def game(apk):
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
-p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--angle", action="store_true")
+p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
+p.add_argument("--angle", action="store_true")
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
 if args.angle: sh(f"settings put global angle_gl_driver_selection_pkgs {APP}; settings put global angle_gl_driver_selection_values angle")
-if args.game: game(args.game)
+if args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
 if args.unity: unity(args.unity)
