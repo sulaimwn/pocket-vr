@@ -371,12 +371,14 @@ def games(names):
             installed = cpu
             drawn_by(about.get("angle", False))
             sh(f"setprop debug.venture.a32 '{args.trace or about.get('trace', '')}'")
+            for name_, value in about.get("props", {}).items(): sh(f"setprop {name_} '{value}'")
             if "cts" in about: conformance(files[0], about["cts"])
             else: game(files[0], files[1:], about.get("flat", False))
             again(args.again)
             (out / "ends.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
         except (subprocess.CalledProcessError, ValueError) as wrong: bad.append(str(wrong))
         for file in files: file.unlink()
+        for name_ in about.get("props", {}): sh(f"setprop {name_} ''")
         results[name] = bad
     out, bad = top, [f"{name}: {line}" for name, lines in results.items() for line in lines]
     (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
@@ -389,7 +391,8 @@ p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
 p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
-sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
+# A slow machine's own "System UI isn't responding" would take the focus that games wait for.
+sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed; settings put global hide_error_dialogs 1")
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
 if args.before: updated(*args.before, args.unity)
