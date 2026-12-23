@@ -175,6 +175,22 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
+    // Some games bring the phone's bars back. Those the player swiped in go by themselves and do not count.
+    private long barsLooked;
+    private void keepBarsHidden(long time) {
+        if (Build.VERSION.SDK_INT < 30 || activity == null || time - barsLooked < 500_000_000L) return;
+        barsLooked = time;
+        View decor = activity.getWindow().getDecorView();
+        android.view.WindowInsets insets = decor.getRootWindowInsets();
+        if (insets == null || !insets.isVisible(android.view.WindowInsets.Type.systemBars())) return;
+        activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        hideBars(decor);
+        android.view.WindowInsetsController bars = decor.getWindowInsetsController();
+        if (bars == null) return;
+        bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(android.view.WindowInsets.Type.systemBars());
+    }
+
     @Override
     public void onActivityPaused(Activity a) {
         if (activity != null && activity != a) return;  // another activity of the game took over
@@ -352,6 +368,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         padTime = time;
         // Slow near the middle, 150 degrees a second at the edge.
         float speed = 2.6f * settings.lookSpeed * dt;
+        keepBarsHidden(time);
         if (padX != 0 || padY != 0)
             PhoneRuntime.look(-padX * Math.abs(padX) * speed, padY * Math.abs(padY) * speed * 0.7f);
     }

@@ -2,6 +2,7 @@ package com.flatplay.lab;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -21,6 +22,16 @@ public final class Screens {
 
     public static void after(Activity screen) { Report.step("the game's start screen is up"); }
 
+    /** Games made for a headset ask for any way up; on a phone they are played on its side. */
+    public static int turned(int way) {
+        switch (way) {
+            case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
+            case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:
+            case ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE: return way;
+            default: return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        }
+    }
+
     /** Why a game's start screen cannot have a child; null when it can. */
     static String cannotOpen(ClassLoader loader, String name) {
         Class<?> type;
@@ -39,7 +50,7 @@ public final class Screens {
         for (Class<?> c = type; c != null && c != Activity.class; c = c.getSuperclass())
             for (Method m : c.getDeclaredMethods())
                 if (Modifier.isFinal(m.getModifiers()) && (m.getName().equals("onCreate") && m.getParameterCount() == 1
-                        || m.getName().equals("attachBaseContext"))) return c.getName() + "." + m.getName() + " is final";
+                        || m.getName().equals("attachBaseContext") || m.getName().equals("setRequestedOrientation"))) return c.getName() + "." + m.getName() + " is final";
         return null;
     }
 }

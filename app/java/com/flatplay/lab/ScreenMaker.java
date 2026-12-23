@@ -25,12 +25,13 @@ import java.util.zip.Adler32;
  *   public class TheirScreen$FlatPlay extends TheirScreen {
  *       public void attachBaseContext(Context c) { super.attachBaseContext(Screens.wrap(c)); }
  *       public void onCreate(Bundle b) { Screens.before(this); super.onCreate(b); Screens.after(this); }
+ *       public void setRequestedOrientation(int way) { super.setRequestedOrientation(Screens.turned(way)); }
  *   }
  *
  * The game's APK stays as it is. Uses only java.*, for GameFactory.
  */
 final class ScreenMaker {
-    private static final String FILE = "screen-1.dex";  // a new number when what is written changes
+    private static final String FILE = "screen-2.dex";  // a new number when what is written changes
     private static final String OURS = "Lcom/flatplay/lab/Screens;", CONTEXT = "Landroid/content/Context;",
             BUNDLE = "Landroid/os/Bundle;", ACTIVITY = "Landroid/app/Activity;";
 
@@ -81,9 +82,11 @@ final class ScreenMaker {
         Method parentNew = new Method(parent, "<init>", "V"), ownNew = new Method(own, "<init>", "V");
         Method parentAttach = new Method(parent, "attachBaseContext", "V", CONTEXT), ownAttach = new Method(own, "attachBaseContext", "V", CONTEXT);
         Method parentCreate = new Method(parent, "onCreate", "V", BUNDLE), ownCreate = new Method(own, "onCreate", "V", BUNDLE);
-        Method wrap = new Method(OURS, "wrap", CONTEXT, CONTEXT);
+        Method parentTurn = new Method(parent, "setRequestedOrientation", "V", "I"), ownTurn = new Method(own, "setRequestedOrientation", "V", "I");
+        Method wrap = new Method(OURS, "wrap", CONTEXT, CONTEXT), turned = new Method(OURS, "turned", "I", "I");
         Method before = new Method(OURS, "before", "V", ACTIVITY), after = new Method(OURS, "after", "V", ACTIVITY);
-        List<Method> methods = new ArrayList<>(Arrays.asList(parentNew, ownNew, parentAttach, ownAttach, parentCreate, ownCreate, wrap, before, after));
+        List<Method> methods = new ArrayList<>(Arrays.asList(parentNew, ownNew, parentAttach, ownAttach, parentCreate, ownCreate, parentTurn, ownTurn,
+                wrap, before, after, turned));
 
         // Every table is sorted, each by the numbers of the one before.
         TreeSet<String> names = new TreeSet<>(), types = new TreeSet<>();
@@ -118,7 +121,8 @@ final class ScreenMaker {
         int attachCode = code(out, 2, 2, 0x1071, methods.indexOf(wrap), 0x0001, 0x010c, 0x206f, methods.indexOf(parentAttach), 0x0010, 0x000e);
         int createCode = code(out, 2, 2, 0x1071, methods.indexOf(before), 0x0000, 0x206f, methods.indexOf(parentCreate), 0x0010,
                 0x1071, methods.indexOf(after), 0x0000, 0x000e);
-        map.add(new int[] {0x2001, 3, codeAt});
+        int turnCode = code(out, 2, 2, 0x1071, methods.indexOf(turned), 0x0001, 0x010a, 0x206f, methods.indexOf(parentTurn), 0x0010, 0x000e);
+        map.add(new int[] {0x2001, 4, codeAt});
 
         // The lists of what methods take.
         int listsAt = align(out), lists = 0;
@@ -147,12 +151,17 @@ final class ScreenMaker {
 
         // The class's own methods: first the one that makes it, then the others in their order.
         int insideAt = out.position();
-        for (int count : new int[] {0, 0, 1, 2}) number(out, count);
+        for (int count : new int[] {0, 0, 1, 3}) number(out, count);
         number(out, methods.indexOf(ownNew)); number(out, 0x10001); number(out, newCode);
-        int attach = methods.indexOf(ownAttach), create = methods.indexOf(ownCreate);
-        boolean attachFirst = attach < create;
-        number(out, Math.min(attach, create)); number(out, 1); number(out, attachFirst ? attachCode : createCode);
-        number(out, Math.abs(create - attach)); number(out, 1); number(out, attachFirst ? createCode : attachCode);
+        TreeMap<Integer, Integer> others = new TreeMap<>();
+        others.put(methods.indexOf(ownAttach), attachCode);
+        others.put(methods.indexOf(ownCreate), createCode);
+        others.put(methods.indexOf(ownTurn), turnCode);
+        int last = 0;
+        for (Integer method : others.keySet()) {
+            number(out, method - last); number(out, 1); number(out, others.get(method));
+            last = method;
+        }
         map.add(new int[] {0x2000, 1, insideAt});
 
         int mapAt = align(out);

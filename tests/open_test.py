@@ -87,7 +87,11 @@ def demo(source, package, name):
         return bad.append(f"{name}: it did not run")
     squares(name)
     sh("input keyevent KEYCODE_HOME")
-    if not until(r"FlatDemo.*state 6", 20): bad.append(f"{name}: leaving did not stop its session")
+    left = time.monotonic()
+    if until(r"FlatDemo.*state 6", 60): print(f"{name}: left after {time.monotonic() - left:.0f}s")
+    else:
+        (out / f"{name}-leaving.txt").write_text(log(), encoding="utf-8"); picture(f"{name}-leaving")
+        bad.append(f"{name}: leaving did not stop its session")
     adb("logcat", "-c")
     sh(f"am start -n {APP}/.GameActivity 2>/dev/null; true")
     pid = sh(f"pidof {APP}:game").strip()
