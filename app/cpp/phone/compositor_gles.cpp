@@ -54,7 +54,8 @@ constexpr const char* kHeads[kKinds]{
     "#define SAMPLER sampler2D\n#define MORE\n#define FETCH texture(image, uv)\n",
     "#define SAMPLER sampler2DArray\n#define MORE\n#define FETCH texture(image, vec3(uv, layer))\n",
     "#extension GL_OES_EGL_image_external_essl3 : require\n#define SAMPLER samplerExternalOES\n"
-    "#define MORE uniform mat4 turn;\n#define FETCH texture(image, (turn * vec4(uv, 0.0, 1.0)).xy)\n",
+    // A headset takes its first row, the top, for OpenGL's first, the bottom: games turn it over.
+    "#define MORE uniform mat4 turn;\n#define FETCH texture(image, (turn * vec4(uv.x, 1.0 - uv.y, 0.0, 1.0)).xy)\n",
     // A side of the cube at a time (layers.cpp), as OpenGL numbers and turns them.
     "#define SAMPLER samplerCube\n"
     "#define MORE vec3 towards(vec2 p, int side) { p = p * 2.0 - 1.0; "
@@ -446,8 +447,8 @@ class GlesPixels final : public SurfacePixels {
     std::lock_guard lock(context_->mutex);
     Scope scope(context_->display, context_->idle, context_->context);
     if (!scope || !images_.surface() || !GlesCompositor::link(program_, kSurfaceImage)) return false;
-    // The framebuffer's first row is the lowest: the picture's top goes there.
-    const Vertex corners[]{{-1, -1, 0, 1, 0, 1}, {1, -1, 0, 1, 1, 1}, {-1, 1, 0, 1, 0, 0}, {1, 1, 0, 1, 1, 0}};
+    // The picture's first row goes to the framebuffer's.
+    const Vertex corners[]{{-1, -1, 0, 1, 0, 0}, {1, -1, 0, 1, 1, 0}, {-1, 1, 0, 1, 0, 1}, {1, 1, 0, 1, 1, 1}};
     glGenVertexArrays(1, &vertices_);
     glGenBuffers(1, &buffer_);
     glBindVertexArray(vertices_);

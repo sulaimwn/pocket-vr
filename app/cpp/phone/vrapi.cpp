@@ -336,28 +336,25 @@ class Layers {
     bool valid() const { return scale_x != 0 && scale_y != 0; }
   };
   // Half a turn is one image wide, a unit of height one image high, and the
-  // middle is ahead. Images begin at the bottom in OpenGL, at the top in Vulkan.
+  // middle is ahead. The image's first row is on top, whichever graphics API made
+  // it: OpenGL's games turn theirs over, by either matrix.
   void add_cylinder(const Curved& layer) {
     const auto& eye = layer.eye[0];
     const Place place(eye.place);
     if (!place.valid() || !start(layer.layer, eye.chain, eye.index)) return;
-    Vec rows[]{row(eye.rays, 0), row(eye.rays, 1), row(eye.rays, 2)};
-    float middle = eye.rays.m[1][3];
-    if (dot(rows[0], cross(rows[1], rows[2])) < 0) rows[1] = rows[1] * -1, middle = -middle;  // a mirrored one is shown upright
-    const auto point = undo(rows[0], rows[1], rows[2]);
+    const auto point = undo(row(eye.rays, 0), row(eye.rays, 1), row(eye.rays, 2));
     if (!point) return;
     const auto pose = seen(layer.layer, layer.head);
     const auto& r = eye.rect;
-    const float up = vr().vulkan ? -1 : 1;
     add_grid(32, 1, project_, {r.x, r.y, r.x + r.width, r.y + r.height}, [&](float s, float t) {
       const float angle = ((r.x + r.width * s - place.x) / place.scale_x - 0.5f) * kPi;
-      const float height = up * ((r.y + r.height * t - place.y) / place.scale_y - 0.5f);
-      const Vec p = (*point)(std::sin(angle) - eye.rays.m[0][3], height - middle, -std::cos(angle) - eye.rays.m[2][3]);
+      const float height = 0.5f - (r.y + r.height * t - place.y) / place.scale_y;
+      const Vec p = (*point)(std::sin(angle) - eye.rays.m[0][3], height - eye.rays.m[1][3], -std::cos(angle) - eye.rays.m[2][3]);
       return pose.position + rotate(pose.orientation, p);
     }, draw_.triangles);
     finish();
   }
-  // The whole turn is one image wide and half a turn, from pole to pole, one image high.
+  // The whole turn is one image wide and half a turn, from pole to pole, one image high. The first row is on top.
   void add_sphere(const Sphere& layer) {
     const auto& eye = layer.eye[0];
     const Place place(eye.place);
@@ -372,10 +369,9 @@ class Layers {
     };
     const auto [s0, s1] = range(r.x, r.width, place.scale_x, place.x);
     const auto [t0, t1] = range(r.y, r.height, place.scale_y, place.y);
-    const float upward = vr().vulkan ? -1 : 1;
     add_grid(48, 24, project_, {s0 * place.scale_x + place.x, t0 * place.scale_y + place.y, s1 * place.scale_x + place.x, t1 * place.scale_y + place.y},
              [&](float s, float t) {
-               const float across = (s0 + (s1 - s0) * s - 0.5f) * 2 * kPi, up = upward * (t0 + (t1 - t0) * t - 0.5f) * kPi;
+               const float across = (s0 + (s1 - s0) * s - 0.5f) * 2 * kPi, up = (0.5f - t0 - (t1 - t0) * t) * kPi;
                return rotate(turn, (*point)(std::cos(up) * std::sin(across), std::sin(up), -std::cos(up) * std::cos(across)));
              }, draw_.triangles);
     finish();

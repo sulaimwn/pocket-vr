@@ -218,6 +218,7 @@ struct Graphics {
     vkDestroyImageView(device, view, nullptr);
     return true;
   }
+  void look(const Image&) {}
 };
 #else
 constexpr const char* kGraphics = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
@@ -276,6 +277,17 @@ struct Graphics {
     CHECK(glGetError() == GL_NO_ERROR);
     return true;
   }
+  bool looked = false;
+  // Some emulators draw both eyes into the first one's picture: the tests have to know.
+  void look(GLuint texture) {
+    if (std::exchange(looked, true)) return;
+    std::uint8_t c[4]{};
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, 0);
+    glReadPixels(2, 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, c);
+    LOG("the left eye's own picture starts with %d %d %d", c[0], c[1], c[2]);
+  }
+  void look(const Image& image) { look(image.image); }
 };
 #endif
 
@@ -560,6 +572,7 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
         shown[e].fov = views[e].fov;
         shown[e].subImage = {chain.handle, {{e ? -32 : 0, 0}, {width + (e ? 0 : 1), height}}, std::uint32_t(Graphics::kArray ? e : 0)};
       }
+      if (Graphics::kArray) graphics.look(eyes[0].images[index[0]]);
       XR(xrReleaseSwapchainImage(eyes[0].handle, nullptr));
       if (!Graphics::kArray) XR(xrReleaseSwapchainImage(eyes[1].handle, nullptr));
       std::uint32_t at = 0;
@@ -588,7 +601,10 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
     auto turned = quad;
     turned.next = &layout;
     turned.pose.position.x = -0.9f;
+    // As CitraVR does on a Quest: in OpenGL's order such a picture is upside down.
+    const XrCompositionLayerImageLayoutFB over{XR_TYPE_COMPOSITION_LAYER_IMAGE_LAYOUT_FB, nullptr, XR_COMPOSITION_LAYER_IMAGE_LAYOUT_VERTICAL_FLIP_BIT_FB};
     auto android = quad;
+    if (Graphics::kArray) android.next = &over;
     android.subImage = {page, {{0, 0}, {64, 64}}, 0};
     android.pose.position = {0, 2.6f, -3};
     const XrCompositionLayerBaseHeader* layers[]{reinterpret_cast<XrCompositionLayerBaseHeader*>(&world),

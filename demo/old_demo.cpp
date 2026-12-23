@@ -55,6 +55,19 @@ struct Colour { float r, g, b; };
 struct Square { float x0, y0, x1, y1; Colour colour; };  // clip coordinates
 GLuint g_framebuffer;
 
+struct {
+  bool looked = false;
+  // Some emulators draw both eyes into the first one's picture: the tests have to know.
+  void look(GLuint texture) {
+    if (std::exchange(looked, true)) return;
+    std::uint8_t c[4]{};
+    glBindFramebuffer(GL_FRAMEBUFFER, g_framebuffer);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, 0);
+    glReadPixels(2, 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, c);
+    LOG("the left eye's own picture starts with %d %d %d", c[0], c[1], c[2]);
+  }
+} g_first;
+
 bool draw(unsigned texture, int layer, int width, int height, Colour background, const std::vector<Square>& squares) {
   glBindFramebuffer(GL_FRAMEBUFFER, g_framebuffer);
   if (layer < 0) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
@@ -202,6 +215,7 @@ bool play(ANativeActivity* activity) {
         squares.push_back({clip(x - m.size, 0), clip(y - m.size, 1), clip(x + m.size, 0), clip(y + m.size, 1), m.colour});
       }
       CHECK(draw(vrapi_GetTextureSwapChainHandle(eyes, index), eye, width, height, eye ? Colour{1, 0, 0} : Colour{0.02f, 0.03f, 0.06f}, squares));
+      if (eye) g_first.look(vrapi_GetTextureSwapChainHandle(eyes, index));
       Matrix rays{};
       set_row(rays, 0, {0.5f * project.m[0][0], 0, 0.5f * project.m[0][2] - 0.5f});
       set_row(rays, 1, {0, 0.5f * project.m[1][1], 0.5f * project.m[1][2] - 0.5f});
@@ -220,7 +234,8 @@ bool play(ANativeActivity* activity) {
     Curved bent{world.layer, tracking.head, {}};
     bent.layer.type = kCylinder;
     const float turn = 0.2f, times = kPi / turn;  // it covers so much of a circle, of which an image is half
-    Matrix place{{{times, 0, 0.5f - 0.5f * times, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    // Turned over as the port of Return to Castle Wolfenstein does: OpenGL's first row is the lowest, this layer's the top.
+    Matrix place{{{times, 0, 0.5f - 0.5f * times, 0}, {0, -1, 1, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     bent.eye[0] = bent.eye[1] = {curved, 0, curve_rays(head, {0, 2.7f, 0}, 3, 0.4f), {0, 0, 1, 1}, place};
     const Layer* const layers[]{&world.layer, &right.layer, &left.layer, &bent.layer};
     const Frame submit{0, 1, std::uint64_t(frame), time, 0, 4, layers};

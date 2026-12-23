@@ -18,6 +18,7 @@ from pathlib import Path
 
 APP = "com.flatplay.lab"
 DROP = "/data/local/tmp/flat"
+DENY = r"permission_deny\w*button"  # the second time it has another name
 bad: list[str] = []
 
 
@@ -116,7 +117,7 @@ def keep(name):
 
 
 # Where the demo's squares are, for eyes 1.6 m up and a 75 degree view.
-SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
+SQUARES = {"red ahead": ((255, 0, 0), (0, 1.65, -3)), "the left eye's room": ((39, 48, 69), (0.45, 2.35, -3)), "white panel": ((255, 255, 255), (0.9, 2.08, -3)),
            "orange panel": ((255, 149, 0), (0.9, 1.92, -3)), "flipped panel": ((255, 149, 0), (-0.9, 2.08, -3))}
 SURFACE = {"Android's surface": ((0, 200, 100), (0, 2.68, -3)), "its lower half": ((150, 0, 200), (0, 2.52, -3))}  # not the older system's
 SKY = {"the sky ahead": ((255, 149, 0), (0, 1.9, -1)), "its lower half": ((255, 0, 0), (0, 1.3, -1)), "its right side": ((0, 255, 255), (0.65, 2.1, -1))}
@@ -130,7 +131,12 @@ def squares(name, wanted=None):
     half = h / 2 / math.tan(math.radians(37.5))
     for what, (color, (x, y, z)) in (wanted or {**SQUARES, **(CURVED if "vrapi" in name else SURFACE)}).items():
         seen = at(w / 2 + x / -z * half, h / 2 - (y - 1.6) / -z * half)
-        if any(abs(a - b) > 12 for a, b in zip(seen, color)): bad.append(f"{name}: {what} should be {color}, it is {seen}")
+        if "left eye" in what and re.search(r"left eye's own picture starts with (?!3\d 4\d [67]\d)", log()):
+            print(f"{name}: this emulator draws the right eye over the left one"); continue
+        if all(abs(a - b) <= 12 for a, b in zip(seen, color)): continue
+        line = f"{name}: {what} should be {color}, it is {seen}"
+        if not wanted and what in SURFACE and android < 31: print(line, "(Android 11's emulator shows no such picture)")
+        else: bad.append(line)
 
 
 def demo(source, package, name):
@@ -169,7 +175,7 @@ def sky(source, package, name):
 
 
 def tap(what):
-    """Presses a button of Android's own by its name in the layout."""
+    """Presses a button of Android's own by its name in the layout, or by a pattern for it."""
     end = time.monotonic() + 40
     while time.monotonic() < end:
         sh("uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
@@ -202,7 +208,7 @@ def unity(apk):
     file = push(apk)
     data = "main.7.com.flatplay.demo.unity.obb"
     sh(f"head -c 3000000 /dev/urandom > {DROP}/{data}; chmod 644 {DROP}/{data}")
-    for answer, button in (("refused", "permission_deny_button"), ("allowed", "permission_allow_foreground_only_button")):
+    for answer, button in (("refused", DENY), ("allowed", "permission_allow_foreground_only_button")):
         # The second time only the game is new: its data file stays.
         orders(add=f"{DROP}/{data},{file}" if answer == "refused" else file, open="com.flatplay.demo.unity")
         name = f"unity-{answer}"
@@ -223,16 +229,16 @@ def updated(before, old, apk):
     adb("uninstall", APP)
     print("before:", adb("install", str(before)).strip(), flush=True); time.sleep(15); sh(files)
     orders(add=push(old), open="com.flatplay.demo.unity")
-    tap("permission_deny_button")
+    tap(DENY)
     if not until(r"checks held", 40): bad.append("update: the older version did not open the game")
     keep("before-update")
     sh("input keyevent KEYCODE_HOME"); time.sleep(3)
     print("after:", adb("install", "-r", str(args.app)).strip(), flush=True); time.sleep(10); sh(files)
     orders(open="com.flatplay.demo.unity")
-    tap("permission_deny_button")
+    tap(DENY)
     if not until(r"checks held", 40): bad.append("update: the game no longer opens")
     orders(add=push(apk), open="com.flatplay.demo.unity")  # and the game is updated, too
-    tap("permission_deny_button")
+    tap(DENY)
     if not until(r"checks held", 40): bad.append("update: the game's own update does not open")
     if "saved before: 7 1 1" not in log(): bad.append("update: what the game saved is gone")
     shot("updated")
@@ -364,11 +370,13 @@ def games(names):
             files = [fetch(f["url"], f["sha256"]) for f in [about, *about.get("data", [])]]
             cpu = about.get("cpu", "arm64-v8a")
             app = args.app if cpu == "arm64-v8a" else args.app.with_stem(f"{args.app.stem}-{cpu}")
+            grant = f"pm grant {APP} android.permission.RECORD_AUDIO"  # nobody is here to answer
             sh(f"am force-stop {APP}; pm clear {APP}; rm -rf {DROP}")
             if cpu != installed:
                 print(adb("install", "-r", str(app)).strip(), flush=True)
                 time.sleep(20)
             installed = cpu
+            sh(grant)
             drawn_by(about.get("angle", False))
             sh(f"setprop debug.venture.a32 '{args.trace or about.get('trace', '')}'")
             for name_, value in about.get("props", {}).items(): sh(f"setprop {name_} '{value}'")
@@ -395,7 +403,8 @@ args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed; settings put global hide_error_dialogs 1")
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
-if args.before: updated(*args.before, args.unity)
+android = int(sh("getprop ro.build.version.sdk"))
+if args.before and android > 30: updated(*args.before, args.unity)  # version 23 opened nothing on Android 11
 if args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
@@ -405,7 +414,7 @@ if args.demo:
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
 if args.unity: unity(args.unity)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
-if args.quake and int(sh("getprop ro.build.version.sdk")) > 30: quake(args.quake)
+if args.quake and android > 30: quake(args.quake)
 orders(); time.sleep(3); picture("main-screen")
 (out / "report.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
 for line in bad: print("FAIL", line)

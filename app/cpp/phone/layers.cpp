@@ -107,7 +107,8 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerCylinderKHR*>(header);
         if (const auto result = use(layer.subImage); XR_FAILED(result)) return result;
-        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT || layer.aspectRatio <= 0) continue;
+        // Below zero it is upside down: some games turned Android's surfaces over like that, as others give a panel a height below zero.
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT || layer.aspectRatio == 0) continue;
         const auto pose = in_eye(layer.pose);
         // Radius zero or infinite: a cylinder around the eye.
         const bool endless = layer.radius <= 0 || !std::isfinite(layer.radius);
