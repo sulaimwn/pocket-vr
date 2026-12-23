@@ -59,6 +59,15 @@ class Rig {
   // hand reaches along the line of sight through it; released, it returns.
   void hold(int hand, float x, float y);
   void release(int hand);
+  // For games that move by the hands. The arm stretches along the line of sight
+  // through a point of the screen until the game says the hand touched something
+  // (its vibration) or the arm is straight. There the hand stays, wherever the
+  // player looks, and is moved by pull(): metres across and up the view it began in.
+  void reach(int hand, float x, float y);
+  void pull(int hand, float across, float up);
+  void let(int hand);
+  // The game made this hand vibrate. True when that ended a reach.
+  bool touched(int hand);
   // The right hand points at the screen point and pulls its trigger once.
   void tap(float x, float y);
   void recenter();
@@ -84,6 +93,12 @@ class Rig {
     XrVector3f position, direction;  // from the eyes, after smoothing
     HandState state;
   };
+  struct Arm {
+    bool active = false, settled = false;  // settled: touching, or as far as it goes
+    float length = 0;
+    XrQuaternionf view{0, 0, 0, 1};        // of the head when it began
+    XrVector3f along{}, drag{};            // in the stage, from the eyes
+  };
   struct Tap {
     float x, y;
     std::int64_t start = 0, pressed = 0, released = 0;
@@ -103,6 +118,7 @@ class Rig {
   std::array<std::array<Press, std::size_t(Button::count)>, std::size_t(Source::count)> presses_{};
   std::array<std::array<XrVector2f, 2>, std::size_t(Source::count)> sticks_{};
   std::array<Hand, 2> hands_;
+  std::array<Arm, 2> arms_;
   std::deque<Tap> taps_;
   float stride_ = 0;    // of the running arms, in steps
   float jump_ = -1;     // seconds into a jump, or none

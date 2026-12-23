@@ -57,6 +57,10 @@ final class PhoneRuntime {
     static native void stick(int source, int hand, float x, float y);
     static native void hold(int hand, float x, float y);
     static native void release(int hand);
+    /** The arm stretches along the line of sight until its hand touches something, and stays there (rig.h). */
+    static native void reach(int hand, float x, float y);
+    static native void pull(int hand, float across, float up);
+    static native void let(int hand);
     static native void tap(float x, float y);
     static native void recenter();
     /** How many pictures of the game the screen has shown. */

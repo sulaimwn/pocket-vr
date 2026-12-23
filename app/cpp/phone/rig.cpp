@@ -13,13 +13,16 @@ constexpr float kFocus = 4;
 const XrQuaternionf kGripFromAim = about_x(60 * kPi / 180);
 constexpr XrVector3f kGripOffset{0, -0.01f, 0.05f};
 // How quickly a hand follows its finger, and velocities follow the hands.
-constexpr float kFollow = 0.035f, kReturn = 0.10f, kVelocity = 0.03f;
+constexpr float kReachFollow = 0.015f, kFollow = 0.035f, kReturn = 0.10f, kVelocity = 0.03f;
 // A tap points, presses, lets go, then rests, each at least this long (nanoseconds).
 constexpr std::int64_t kTapPoint = 100'000'000, kTapPress = 130'000'000, kTapRest = 150'000'000;
 constexpr float kTapReach = 0.35f, kWalkSpeed = 1.4f;
 // The running arms: strides a second, how far a hand is drawn back, how far
 // below the eyes it presses and how high it swings forward (metres).
 constexpr float kSteps = 2, kStride = 0.7f, kArm = 0.85f, kLift = 0.35f, kSwing = 0.012f;
+// An arm that reaches: where it starts from, how fast and how far it goes, how
+// firmly it then presses, and the furthest a pull takes the hand (metres).
+constexpr float kArmFrom = 0.3f, kArmSpeed = 4.5f, kArmLength = 1.2f, kPress = 0.03f, kArmLimit = 1.35f;
 // A jump: arms up, thrown down, then done (seconds).
 constexpr float kJumpLift = 0.12f, kJumpDown = 0.22f, kJumpEnd = 0.34f;
 
@@ -101,6 +104,34 @@ void Rig::release(int hand) {
   std::lock_guard lock(mutex_);
   hands_[hand].held = false;
 }
+void Rig::reach(int hand, float x, float y) {
+  if (hand < 0 || hand > 1) return;
+  std::lock_guard lock(mutex_);
+  const auto view = multiply(about_y(yaw_), about_x(pitch_));
+  arms_[hand] = {true, false, kArmFrom, view, rotate(view, ray(std::clamp(x, -1.f, 1.f), std::clamp(y, -1.f, 1.f))), {}};
+}
+void Rig::pull(int hand, float across, float up) {
+  if (hand < 0 || hand > 1 || !std::isfinite(across) || !std::isfinite(up)) return;
+  std::lock_guard lock(mutex_);
+  auto& arm = arms_[hand];
+  if (!arm.active) return;
+  arm.drag = arm.drag + rotate(arm.view, {across, up, 0});
+  if (length(arm.drag) > 0.06f) arm.settled = true;  // pulling means it is where it should be
+}
+void Rig::let(int hand) {
+  if (hand < 0 || hand > 1) return;
+  std::lock_guard lock(mutex_);
+  arms_[hand].active = false;
+}
+bool Rig::touched(int hand) {
+  if (hand < 0 || hand > 1) return false;
+  std::lock_guard lock(mutex_);
+  auto& arm = arms_[hand];
+  if (!arm.active || arm.settled) return false;
+  arm.settled = true;
+  arm.length += kPress;
+  return true;
+}
 void Rig::tap(float x, float y) {
   std::lock_guard lock(mutex_);
   if (taps_.size() < 4) taps_.push_back({std::clamp(x, -1.f, 1.f), std::clamp(y, -1.f, 1.f)});
@@ -147,6 +178,7 @@ void Rig::release_all() {
   sticks_ = {};
   taps_.clear();
   for (auto& h : hands_) h.held = false;
+  arms_ = {};
 }
 
 XrVector3f Rig::ray(float x, float y) const {
@@ -230,7 +262,21 @@ RigState Rig::advance(std::int64_t now) {
       position = direction * (taps ? kTapReach : settings_[std::size_t(Setting::reach)]);
       follow = kFollow;
     }
-    if (swinging && !h.held && !taps) {
+    auto& arm = arms_[i];
+    if (arm.active) {
+      if (!arm.settled) {
+        arm.length = std::min(kArmLength, arm.length + kArmSpeed * dt);
+        arm.settled = arm.length >= kArmLength;
+      }
+      auto at = arm.along * arm.length + arm.drag;
+      if (const float far = length(at); far > kArmLimit) at = at * (kArmLimit / far);
+      // It stays in the room while the head turns.
+      const auto level = inverse(state_.head.orientation);
+      position = rotate(level, at);
+      direction = rotate(level, arm.along);
+      follow = kReachFollow;
+    }
+    if (swinging && !h.held && !taps && !arm.active) {
       // Down is down wherever the player looks.
       const auto level = inverse(state_.head.orientation);
       position = rotate(level, swing(i));
@@ -238,6 +284,12 @@ RigState Rig::advance(std::int64_t now) {
       follow = kSwing;
     }
     // A tap must point at its target before the trigger goes down.
+    // A settled hand has nothing to catch up with but its pull: turning the head must not drag it.
+    if (arm.active) {
+      const auto turn = multiply(inverse(state_.head.orientation), before.head.orientation);
+      h.position = rotate(turn, h.position);
+      h.direction = rotate(turn, h.direction);
+    }
     const float t = first || taps ? 1 : blend(dt, follow);
     h.position = h.position + (position - h.position) * t;
     h.direction = normalized(h.direction + (direction - h.direction) * t);

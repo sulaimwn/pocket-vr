@@ -255,3 +255,46 @@ TEST_CASE("binding paths name the inputs of a Touch controller, and of others by
   CHECK_FALSE(parse_input("/user/head/input/system/click"));
   CHECK_FALSE(parse_input("/user/gamepad/input/a/click"));
 }
+
+TEST_CASE("an arm reaches along the line of sight and stops where the game feels it") {
+  Rig rig;
+  Clock clock{rig};
+  clock.run(60);
+  rig.reach(1, 0, 0);
+  const auto s = clock.run(7);  // on its way
+  const float z = s.hands[1].aim.position.z;
+  CHECK(z < -0.5f);
+  CHECK(z > -1.1f);
+  CHECK(rig.touched(1));
+  CHECK_FALSE(rig.touched(1));  // once
+  CHECK_FALSE(rig.touched(0));
+  const auto held = clock.run(30).hands[1].aim.position;
+  CHECK(held.z > -1.1f);
+  CHECK(length(held - clock.run(30).hands[1].aim.position) < 1e-3f);
+
+  // Looking about leaves it where it is.
+  for (int i = 0; i < 30; ++i) {
+    rig.look(0.03f, -0.01f);
+    CHECK(length(clock.run().hands[1].aim.position - held) < 5e-3f);
+  }
+  // Pulled down in the view it began in, whatever is looked at now.
+  rig.pull(1, 0, -0.5f);
+  CHECK(clock.run(30).hands[1].aim.position.y == doctest::Approx(held.y - 0.5f).epsilon(0.02));
+  rig.let(1);
+  CHECK(length(clock.run(90).hands[1].aim.position - held) > 0.3f);  // back at the player's side
+}
+
+TEST_CASE("an arm that meets nothing stops when it is straight, and pulls from the floor ahead") {
+  Rig rig;
+  Clock clock{rig};
+  rig.look(0, -45 * kPi / 180);
+  clock.run(60);
+  rig.reach(0, 0, 0);
+  const auto s = clock.run(60);
+  CHECK(length(s.hands[0].aim.position - s.head.position) == doctest::Approx(1.2f).epsilon(0.02));
+  CHECK_FALSE(rig.touched(0));
+  rig.pull(0, 0, -0.4f);  // looking down, dragging down draws the hand to the player
+  CHECK(clock.run(30).hands[0].aim.position.z > s.hands[0].aim.position.z + 0.2f);
+  rig.release_all();
+  CHECK(length(clock.run(90).hands[0].aim.position - s.head.position) < 0.7f);
+}

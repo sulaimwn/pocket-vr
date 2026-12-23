@@ -85,8 +85,9 @@ final class PhoneMenu {
         slider("Height", 0.5f, 2.2f, "%.2f m", () -> settings.height, v -> settings.height = v);
         heading("Hands");
         slider("Reach", 0.3f, 1.1f, "%.2f m", () -> settings.reach, v -> settings.reach = v);
+        slider("Pull strength (games you climb in)", 0.4f, 2, "%.1f×", () -> settings.pull, v -> settings.pull = v);
         toggle("Tap a grip to keep it closed", () -> settings.latchGrips, v -> settings.latchGrips = v);
-        named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms, L3 jumps"},
+        named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms, L3 jumps, grips reach and pull"},
                 () -> settings.leftStick, v -> settings.leftStick = v);
         toggle("Vibration", () -> settings.vibration, v -> settings.vibration = v);
         heading("Controls");

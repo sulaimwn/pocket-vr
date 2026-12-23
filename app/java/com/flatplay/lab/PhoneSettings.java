@@ -8,7 +8,7 @@ import android.content.SharedPreferences;
 final class PhoneSettings {
     private final SharedPreferences store;
 
-    float lookSpeed, fov, height, reach, opacity, scale;
+    float lookSpeed, fov, height, reach, pull, opacity, scale;
     boolean gyro, latchGrips, vibration, padLooks, showControls;
     int rate, lines, leftStick;
     private final boolean movesByHands;
@@ -25,6 +25,7 @@ final class PhoneSettings {
         fov = store.getFloat("fov", 75);
         height = store.getFloat("height", 1.6f);
         reach = store.getFloat("reach", 0.6f);
+        pull = store.getFloat("pull", 1);
         opacity = store.getFloat("opacity", 0.5f);
         scale = store.getFloat("scale", 1);
         gyro = store.getBoolean("gyro", false);
@@ -37,9 +38,12 @@ final class PhoneSettings {
         lines = store.getInt("lines", 900);
     }
 
+    /** The arms carry the player: the grips reach out and pull. */
+    boolean climbs() { return leftStick == PhoneRuntime.STICK_SWINGS_ARMS; }
+
     void save() {
         store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
-                .putFloat("reach", reach).putFloat("opacity", opacity).putFloat("scale", scale)
+                .putFloat("reach", reach).putFloat("pull", pull).putFloat("opacity", opacity).putFloat("scale", scale)
                 .putBoolean("gyro", gyro).putInt("leftStick", leftStick).putBoolean("latchGrips", latchGrips)
                 .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks)
                 .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines).apply();

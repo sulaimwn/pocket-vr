@@ -63,6 +63,7 @@ final class PhoneControls extends View {
         long start;
         boolean moved, grabs;
         int hand = -1;  // the hand it holds
+        int arm = -1;   // the arm it reaches and pulls with
     }
 
     private final Control[] controls = {
@@ -162,7 +163,7 @@ final class PhoneControls extends View {
             }
             text.setColor(on ? Color.BLACK : Color.WHITE);
             text.setAlpha(Math.min(255, alpha + 60));
-            String label = c.kind == MODE && hands ? "Hands" : c.label;
+            String label = c.kind == MODE && hands ? "Hands" : settings.climbs() && grips(c) ? "Grab" : c.label;
             text.setTextSize(c.r * (label.length() > 2 ? 0.55f : 0.8f));
             canvas.drawText(label, c.x, c.y - (text.ascent() + text.descent()) / 2, text);
         }
@@ -243,6 +244,11 @@ final class PhoneControls extends View {
             int hand = x < getWidth() / 2f ? 0 : 1;
             for (int i = 0; i < fingers.size(); i++)
                 if (fingers.valueAt(i).hand == hand) return;  // that hand is held already
+            if (settings.climbs()) {
+                finger.arm = finger.hand = hand;
+                PhoneRuntime.reach(hand, across(x), upward(y));
+                return;
+            }
             finger.hand = hand;
             // Down again right after letting go: the hand closes too.
             finger.grabs = finger.start - lifted[hand] < AGAIN_MILLIS;
@@ -258,8 +264,15 @@ final class PhoneControls extends View {
             c.since = finger.start;
             c.pressed = true;
             PhoneRuntime.button(PhoneRuntime.TOUCH, c.kind, 1);
+            if (settings.climbs() && grips(c)) {
+                finger.arm = c.hand;
+                // Where the player looks, a little to the hand's own side.
+                PhoneRuntime.reach(c.hand, c.hand == 0 ? -0.12f : 0.12f, 0);
+            }
         }
     }
+
+    private static boolean grips(Control c) { return c.kind == PhoneRuntime.LEFT_GRIP || c.kind == PhoneRuntime.RIGHT_GRIP; }
 
     private void move(Finger finger, float x, float y) {
         float dx = x - finger.x, dy = y - finger.y;
@@ -274,7 +287,11 @@ final class PhoneControls extends View {
             }
             return;
         }
-        if (c != null && c.kind == STICK) {
+        if (finger.arm >= 0) {
+            // A third of the screen's height is a whole arm's length.
+            float metres = 3 * settings.pull / getHeight();
+            PhoneRuntime.pull(finger.arm, dx * metres, -dy * metres);
+        } else if (c != null && c.kind == STICK) {
             float tiltX = (x - c.x) / c.r, tiltY = (c.y - y) / c.r;
             float length = (float) Math.hypot(tiltX, tiltY);
             if (length > 1) {
@@ -299,6 +316,7 @@ final class PhoneControls extends View {
     private void up(Finger finger, float x, float y) {
         long now = SystemClock.uptimeMillis();
         Control c = finger.control;
+        if (finger.arm >= 0) PhoneRuntime.let(finger.arm);
         if (editing) {
             if (c == null) return;
             if (finger.moved) settings.setPlace(c.name, c.x / getWidth(), c.y / getHeight());
@@ -306,7 +324,9 @@ final class PhoneControls extends View {
             return;
         }
         if (c == null) {
-            if (finger.hand >= 0) {
+            if (finger.arm >= 0) {
+                lifted[finger.arm] = 0;
+            } else if (finger.hand >= 0) {
                 PhoneRuntime.release(finger.hand);
                 if (finger.grabs) press(grip(finger.hand), false);
                 lifted[finger.hand] = now;
@@ -321,7 +341,7 @@ final class PhoneControls extends View {
             host.openMenu();
         } else if (c.kind >= 0) {
             c.pressed = false;
-            boolean grip = c.kind == PhoneRuntime.LEFT_GRIP || c.kind == PhoneRuntime.RIGHT_GRIP;
+            boolean grip = grips(c) && !settings.climbs();
             // A short press of a grip keeps the hand closed until the next.
             c.latched = grip && settings.latchGrips && now - c.since < LATCH_MILLIS && !c.latched;
             PhoneRuntime.button(PhoneRuntime.TOUCH, c.kind, c.latched ? 1 : 0);
@@ -351,6 +371,8 @@ final class PhoneControls extends View {
         }
         PhoneRuntime.release(0);
         PhoneRuntime.release(1);
+        PhoneRuntime.let(0);
+        PhoneRuntime.let(1);
         invalidate();
     }
 }
