@@ -299,7 +299,10 @@ class VulkanCompositor final : public Compositor {
       if (now.window) open_window(now.window);
     }
     if (now.window) ANativeWindow_release(now.window);
-    if (!surface_ || (!swapchain_ && !make_swapchain())) return;
+    if (!surface_ || (!swapchain_ && !make_swapchain())) {
+      if (!std::exchange(told_, true)) PHONE_WARN("no screen to show the frame on: window %d, surface %d", now.window != nullptr, surface_ != VK_NULL_HANDLE);
+      return;
+    }
     const auto d = device_->device;
     auto& frame = frames_[next_];
     vkWaitForFences(d, 1, &frame.fence, VK_TRUE, UINT64_MAX);
@@ -307,7 +310,11 @@ class VulkanCompositor final : public Compositor {
     std::uint32_t index = 0;
     // A full queue drops this frame: xrWaitFrame paces the game, not the screen.
     auto result = vkAcquireNextImageKHR(d, swapchain_, 20'000'000, frame.acquired, VK_NULL_HANDLE, &index);
-    if (result == VK_TIMEOUT || result == VK_NOT_READY) return;
+    if (result == VK_TIMEOUT || result == VK_NOT_READY) {
+      if (++missed_ == 30) PHONE_WARN("the screen takes no frames");
+      return;
+    }
+    missed_ = 0;
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) return lose_swapchain(result);
     vkResetFences(d, 1, &frame.fence);
     record(frame, index, draws);
@@ -696,6 +703,8 @@ class VulkanCompositor final : public Compositor {
   }
 
   std::shared_ptr<Device> device_;
+  bool told_ = false;
+  int missed_ = 0;
   std::vector<std::int64_t> formats_;
   VkSampler sampler_{};
   VkDescriptorSetLayout set_layout_{};

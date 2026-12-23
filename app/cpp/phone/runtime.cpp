@@ -8,6 +8,7 @@
 #include "phone/layers.h"
 #include "phone/math.h"
 
+#include <atomic>
 #include <openxr/openxr_reflection.h>
 
 #include <algorithm>
@@ -549,7 +550,18 @@ API begin_frame(XrSession handle, const XrFrameBeginInfo*) {
   session->begun.notify_all();
   return dropped ? XR_FRAME_DISCARDED : XR_SUCCESS;
 }
+XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info);
+// A game may not tell anyone that its frames are refused: say each reason once.
 API end_frame(XrSession handle, const XrFrameEndInfo* info) {
+  const auto result = finish_frame(handle, info);
+  static std::atomic<int> last{1};
+  if (last.exchange(int(result)) != int(result)) {
+    if (XR_FAILED(result)) PHONE_WARN("a frame is refused: %d", int(result));
+    else PHONE_LOG("frames are taken, the first with %u layers", info->layerCount);
+  }
+  return result;
+}
+XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   CHECK_SESSION(handle);
   if (!info) return XR_ERROR_VALIDATION_FAILURE;
   if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
@@ -787,6 +799,21 @@ API release_image(XrSwapchain handle, const XrSwapchainImageReleaseInfo*) {
   return XR_SUCCESS;
 }
 
+// Drawing the edges less sharply. It is a wish, and a phone's picture is drawn sharp
+// everywhere, but Meta's plugin counts on making a profile for it.
+struct FoveationProfile : Object {};
+API create_foveation(XrSession handle, const XrFoveationProfileCreateInfoFB* info, XrFoveationProfileFB* out) {
+  CHECK_SESSION(handle);
+  if (!info || !out || info->type != XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB) return XR_ERROR_VALIDATION_FAILURE;
+  *out = to_handle<XrFoveationProfileFB>(add_object(std::make_shared<FoveationProfile>()));
+  return XR_SUCCESS;
+}
+API destroy_foveation(XrFoveationProfileFB handle) {
+  Lock lock(g_lock);
+  if (!get<FoveationProfile>(handle)) return XR_ERROR_HANDLE_INVALID;
+  remove_object((std::uint64_t)(handle));
+  return XR_SUCCESS;
+}
 // How a picture is to be smoothed. The phone's screen smooths them all; Meta's plugin
 // calls these for every panel, whether or not it found them.
 API update_swapchain(XrSwapchain handle, const XrSwapchainStateBaseHeaderFB* state) {
@@ -914,6 +941,8 @@ const Function kFunctions[]{
     {"xrAcquireSwapchainImage", plain(acquire_image)},
     {"xrWaitSwapchainImage", plain(wait_image)},
     {"xrReleaseSwapchainImage", plain(release_image)},
+    {"xrCreateFoveationProfileFB", plain(create_foveation)},
+    {"xrDestroyFoveationProfileFB", plain(destroy_foveation)},
     {"xrUpdateSwapchainFB", plain(update_swapchain)},
     {"xrGetSwapchainStateFB", plain(swapchain_state)},
     {"xrConvertTimespecTimeToTimeKHR", plain(time_from_timespec)},
