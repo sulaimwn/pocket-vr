@@ -11,7 +11,12 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   Which parts of it games lean on was learnt from [Venture](https://github.com/Villagers654/Venture)
   (GPL-3.0); none of the headset maker's files are used.
 - 32-bit games run through a translator, a library from the owner's fork of Venture
-  (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way.
+  (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
+  each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,
+  whichever of the two VR systems it uses.
+- Data files (`.obb`) are added like games, alone, together with one, or in one archive with it
+  (`Extra`). They are kept in the game's own folder, where Unity asks for them. Unreal looks in the
+  phone's shared storage instead, so its files are put there once the app may use all files.
 - `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
   `tests/open_test.py` opens these and real games on an emulator.
 - `tools/build.sh`: builds `out/flatplay.apk` and the demo games.
