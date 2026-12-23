@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Our own drawing: a phone on its side with a play sign between two thumb sticks. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#ff72d5c4" android:strokeWidth="4" android:strokeLineJoin="round"
+        android:pathData="M29,38 h50 a5,5 0 0 1 5,5 v22 a5,5 0 0 1 -5,5 h-50 a5,5 0 0 1 -5,-5 v-22 a5,5 0 0 1 5,-5 z" />
+    <path android:fillColor="#ff72d5c4" android:pathData="M49,46 L62,54 L49,62 z" />
+    <path android:fillColor="#ffeef4f5" android:pathData="M36,54 m-4,0 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0" />
+    <path android:fillColor="#ffeef4f5" android:pathData="M72,54 m-4,0 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0" />
+</vector>

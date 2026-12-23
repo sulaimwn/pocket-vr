@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -18,42 +20,49 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
+import android.text.format.DateUtils;
 import android.util.Log;
-import android.view.View;
 import android.view.WindowInsets;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** The test app's one screen: add a game, open it, and see how far it got. */
+/** The library: the player's games, adding one, playing, and what went wrong. */
 public final class MainActivity extends Activity {
     private static final int PICK = 1, MICROPHONE = 2;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     // One thing at a time, also when Android makes this screen anew meanwhile.
     private static boolean busy;
-    private static String news = "";
+    private static String doing = "", news = "";
     private static MainActivity shown;
+    private static final Map<String, Bitmap> PICTURES = new ConcurrentHashMap<>();
 
-    private LinearLayout list;
-    private TextView message;
+    private LibraryView view;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         shown = this;
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        view = new LibraryView(this, content);
         ScrollView all = new ScrollView(this);
-        all.addView(list);
+        all.addView(content);
+        all.setFillViewport(true);
         int edge = dp(20);
         all.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -65,7 +74,7 @@ public final class MainActivity extends Activity {
         all.setPadding(edge, edge, edge, edge);
         setContentView(all);
         Importer.recover(this);
-        show(news);
+        show();
         if (state == null) orders(getIntent());
     }
 
@@ -78,9 +87,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        show(news);
+        show();
         // A game that was just quit takes a moment to end.
         MAIN.postDelayed(redraw, 2000);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        show();  // as many tiles in a row as fit
     }
 
     @Override
@@ -95,7 +110,7 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private final Runnable redraw = () -> { if (!busy) show(news); };
+    private final Runnable redraw = () -> { if (!busy) show(); };
 
     // For the tests: --es add <file, or demo> and --es open <package>. They come by another
     // name of this screen, which only the test build has and only a computer over adb may use.
@@ -107,50 +122,121 @@ public final class MainActivity extends Activity {
     }
 
     // --- The screen --------------------------------------------------------------------
-    private void show(String told) {
-        news = told;
-        list.removeAllViews();
-        text("FlatPlay (test)", 26, true);
-        text("Opens a Quest game inside this app. Nothing is changed or installed.", 15, false);
-        if (!busy) {
-            button("Add a game file", v -> startActivityForResult(
-                    new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK));
-            button("Add the demo", v -> add(() -> getAssets().open("demo.apk"), 0, false));
+    private void show() {
+        view.clear();
+        Runnable add = this::pick, demo = () -> add(() -> getAssets().open("demo.apk"), 0, false);
+        view.header(busy ? null : add);
+        if (busy) {
+            view.working(doing);
+            return;
         }
-        message = text(news, 16, false);
-        if (busy) return;
-        Game selected = Game.selected(getDataDir());
-        int playing = Running.now(getDataDir());
+        if (!news.isEmpty()) view.note(news, true, "OK", (Runnable) () -> {
+            news = "";
+            show();
+        });
+        String trouble = Trouble.of(this);
+        if (trouble != null) view.note(trouble, true, "Send the report", (Runnable) this::send, "Details", (Runnable) this::details, "Close", (Runnable) () -> {
+            Trouble.dismiss(this);
+            show();
+        });
+        List<Game> games = games();
+        if (games.isEmpty()) view.empty(add, demo);
+        else {
+            Game selected = Game.selected(getDataDir());
+            String running = selected != null && Running.now(getDataDir()) != 0 ? selected.name : null;
+            if (running != null) view.note(selected.label + " is still running.", false, "Continue", (Runnable) this::resume,
+                    "Start again", (Runnable) () -> open(selected, true));
+            view.games(games, PICTURES, running, new LibraryView.Tiles() {
+                @Override public void open(Game game) {
+                    if (game.name.equals(running)) resume();
+                    else MainActivity.this.open(game, true);
+                }
+                @Override public void more(Game game) { MainActivity.this.more(game); }
+            });
+            load(games);
+        }
+        view.footer(this::about);
+    }
+
+    private List<Game> games() {
+        List<Game> games = new ArrayList<>();
         File[] homes = Game.all(getDataDir()).listFiles();
         if (homes != null) for (File home : homes) {
             Game game = home.getName().startsWith(".") ? null : Game.read(home);
-            if (game == null) continue;
-            text(game.label, 20, true);
-            text(game.name + (game.prepared ? " (copy from the older app)" : ""), 13, false);
-            if (game.starter != null) text("It has start-up code of its own that FlatPlay does not run yet, so it may not open.", 13, false);
-            boolean on = playing != 0 && selected != null && selected.name.equals(game.name);
-            if (on) button("Continue", v -> startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
-            button(on ? "Start again" : "Play", v -> open(game, true));
-            button("Remove", v -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
-                    .setMessage("Its copy in FlatPlay and everything it saved here are deleted. Your own file stays.")
-                    .setPositiveButton("Remove", (dialog, which) -> remove(game)).setNegativeButton("Keep", null).show());
+            if (game != null) games.add(game);
         }
-        String report = Report.read(getDataDir());
-        if (!report.isEmpty()) {
-            text("Last game", 20, true);
-            button("Send the report", v -> send());
-            text("It holds this app's and the game's own messages, and nothing else from your phone.", 13, false);
-            ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(this) : null;
-            TextView lines = text(report + (end == null ? "" : "ended: " + FullReport.words(end)), 12, false);
-            lines.setTypeface(Typeface.MONOSPACE);
-            lines.setTextIsSelectable(true);
-        }
+        // The one played or added last comes first.
+        games.sort(Comparator.comparingLong((Game g) -> -g.used()).thenComparing(g -> g.label, String.CASE_INSENSITIVE_ORDER));
+        return games;
+    }
+
+    private void load(List<Game> games) {
+        List<Game> without = new ArrayList<>();
+        for (Game game : games) if (!PICTURES.containsKey(game.name) && LOOKED.add(game.name)) without.add(game);
+        if (without.isEmpty()) return;
+        new Thread(() -> {
+            for (Game game : without) {
+                Bitmap picture = Icons.of(getApplicationContext(), game);
+                if (picture != null) PICTURES.put(game.name, picture);
+            }
+            MAIN.post(() -> { if (shown != null && !busy) shown.show(); });
+        }, "pictures").start();
+    }
+    private static final Set<String> LOOKED = ConcurrentHashMap.newKeySet();
+
+    private void more(Game game) {
+        StringBuilder about = new StringBuilder(game.name).append("\n").append(game.size() >> 20).append(" MB on this phone");
+        if (game.played() != 0) about.append("\nLast played ").append(DateUtils.getRelativeTimeSpanString(game.played()));
+        if (game.prepared) about.append("\nA copy made by the older app");
+        if (game.starter != null) about.append("\n\nIt has start-up code of its own that FlatPlay doesn't run yet, so it may not open.");
+        new AlertDialog.Builder(this).setTitle(game.label).setMessage(about).setPositiveButton("Play", (dialog, which) -> open(game, true))
+                .setNeutralButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
+                        .setMessage("Its copy in FlatPlay and everything it saved here are deleted. Your own file stays.")
+                        .setPositiveButton("Remove", (d, w) -> remove(game)).setNegativeButton("Keep", null).show())
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void about() {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(FullReport.version(this))
+                .setMessage("FlatPlay opens Quest games you already have inside this app and shows them on the phone's screen. "
+                        + "It comes with no games, changes none, and downloads none. Games run with what this app is allowed to do, no more.\n\n"
+                        + "It is not made by or connected to Meta.")
+                .setPositiveButton("Close", null);
+        if (!Report.read(getDataDir()).isEmpty()) dialog.setNeutralButton("Last game", (d, which) -> details());
+        dialog.show();
+    }
+
+    /** What the last game did, step by step. */
+    private void details() {
+        ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(this) : null;
+        TextView lines = new TextView(this);
+        lines.setText(Report.read(getDataDir()) + (end == null ? "" : "ended: " + FullReport.words(end))
+                + "\n\nThe report holds this app's and the game's own messages, and nothing else from your phone.");
+        lines.setTextSize(12);
+        lines.setTypeface(Typeface.MONOSPACE);
+        lines.setTextIsSelectable(true);
+        lines.setPadding(dp(24), dp(12), dp(24), 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(lines);
+        new AlertDialog.Builder(this).setTitle("Last game").setView(scroll).setPositiveButton("Send the report", (d, which) -> send())
+                .setNegativeButton("Close", null).show();
     }
 
     // The screen may be a new one by the time some work is done.
     private static void tell(String told) {
-        if (shown != null) shown.show(told);
-        else news = told;
+        news = told;
+        if (shown != null) shown.show();
+    }
+
+    private void work(String what) {
+        busy = true;
+        news = "";
+        doing = what;
+        show();
+    }
+
+    private void pick() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK);
     }
 
     // --- Adding ------------------------------------------------------------------------
@@ -158,16 +244,15 @@ public final class MainActivity extends Activity {
 
     private void add(Source source, long size, boolean thenOpen) {
         if (busy) return;
-        busy = true;
-        show("Adding the game...");
+        work("Adding the game...");
         MainActivity app = this;
         new Thread(() -> {
             String result;
             Game added = null;
             try (InputStream in = source.open()) {
                 added = Importer.add(app.getApplicationContext(), in, bytes -> MAIN.post(() -> {
-                    if (busy && shown != null) shown.message.setText("Adding the game... " + (bytes >> 20)
-                            + (size > 0 ? " of " + (size >> 20) : "") + " MB");
+                    if (busy && shown != null) shown.view.progress("Adding the game... " + (bytes >> 20)
+                            + (size > 0 ? " of " + (size >> 20) : "") + " MB", (int) (bytes >> 20), (int) (size >> 20));
                 }), app::stopGame);
                 result = added.label + " is ready.";
             } catch (Importer.Refused e) {
@@ -181,7 +266,12 @@ public final class MainActivity extends Activity {
             final Game game = added;
             MAIN.post(() -> {
                 busy = false;
-                tell(told);
+                if (game != null) {
+                    PICTURES.remove(game.name);  // it may be a newer copy with a new picture
+                    LOOKED.remove(game.name);
+                    Toast.makeText(app.getApplicationContext(), told, Toast.LENGTH_SHORT).show();
+                }
+                tell(game == null ? told : "");
                 if (game != null && thenOpen && shown != null) shown.open(game, false);
             });
         }, "add").start();
@@ -207,8 +297,7 @@ public final class MainActivity extends Activity {
 
     private void remove(Game game) {
         if (busy) return;
-        busy = true;
-        show("Removing " + game.label + "...");
+        work("Removing " + game.label + "...");
         new Thread(() -> {
             Game selected = Game.selected(getDataDir());
             if (selected != null && selected.name.equals(game.name)) stopGame();
@@ -221,7 +310,9 @@ public final class MainActivity extends Activity {
                     deleteSharedPreferences(file.substring(0, file.length() - 4));
             MAIN.post(() -> {
                 busy = false;
-                tell(game.label + " is removed.");
+                PICTURES.remove(game.name);
+                LOOKED.remove(game.name);
+                tell("");
             });
         }, "remove").start();
     }
@@ -233,8 +324,7 @@ public final class MainActivity extends Activity {
             Log.w("FlatPlay", "no such game");
             return;
         }
-        busy = true;
-        show("Opening " + game.label + "...");
+        work("Opening " + game.label + "...");
         new Thread(() -> {
             // Each game gets a process of its own, made for it. Sent while the last one
             // is still being ended, the new start would end with it.
@@ -257,6 +347,8 @@ public final class MainActivity extends Activity {
             });
         }, "open").start();
     }
+
+    private void resume() { startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
 
     private void start() {
         startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -294,8 +386,7 @@ public final class MainActivity extends Activity {
     // --- The report --------------------------------------------------------------------
     private void send() {
         if (busy) return;
-        busy = true;
-        show("Writing the report...");
+        work("Writing the report...");
         new Thread(() -> {
             String wrong = "";
             try {
@@ -318,22 +409,4 @@ public final class MainActivity extends Activity {
 
     // --- Small things ------------------------------------------------------------------
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
-
-    private TextView text(String s, int size, boolean bold) {
-        TextView view = new TextView(this);
-        view.setText(s);
-        view.setTextSize(size);
-        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
-        view.setPadding(0, dp(6), 0, dp(4));
-        list.addView(view);
-        return view;
-    }
-
-    private void button(String s, View.OnClickListener action) {
-        Button view = new Button(this);
-        view.setText(s);
-        view.setAllCaps(false);
-        view.setOnClickListener(action);
-        list.addView(view);
-    }
 }

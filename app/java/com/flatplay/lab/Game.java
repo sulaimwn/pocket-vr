@@ -57,6 +57,21 @@ final class Game {
         Properties p = new Properties();
         p.setProperty("home", game.home.getName());
         store(selection(appData), p);
+        store(new File(game.home, "played"), new Properties());
+    }
+
+    /** When it was last opened, 0 for never. */
+    long played() { return new File(home, "played").lastModified(); }
+
+    /** When it was last opened or added. */
+    long used() { return Math.max(played(), new File(home, "about").lastModified()); }
+
+    /** What its copy here takes, without what it saved. */
+    long size() {
+        long sum = apk().length();
+        File[] all = libraries().listFiles();
+        if (all != null) for (File library : all) sum += library.length();
+        return sum;
     }
 
     static Game selected(File appData) {

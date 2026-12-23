@@ -1,0 +1,48 @@
+package com.flatplay.lab;
+
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.os.Build;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+/** Whether the last game ended badly, in words for the player, until they have seen it. */
+final class Trouble {
+    private Trouble() {}
+
+    private static File seen(Context context) { return new File(context.getDataDir(), "files/seen.pid"); }
+
+    static void dismiss(Context context) {
+        try {
+            Files.write(seen(context).toPath(), Integer.toString(Running.last(context.getDataDir())).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            // It is told once more.
+        }
+    }
+
+    /** Null when there is nothing to tell. */
+    static String of(Context context) {
+        File data = context.getDataDir();
+        int pid = Running.last(data);
+        Game game = Game.selected(data);
+        if (pid == 0 || game == null || Running.process(data) != 0) return null;
+        try {
+            if (new String(Files.readAllBytes(seen(context).toPath()), StandardCharsets.UTF_8).equals(Integer.toString(pid))) return null;
+        } catch (IOException never) {
+            // Nothing was dismissed yet.
+        }
+        String report = Report.read(data);
+        if (report.contains("no way to open this game")) return game.label + " starts in a way FlatPlay can't open yet.";
+        if (report.contains("closed itself before")) return game.label + " closed itself before it showed a picture.";
+        ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(context) : null;
+        int why = end == null ? 0 : end.getReason();
+        if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
+                || why == ApplicationExitInfo.REASON_CRASH_NATIVE) return game.label + " crashed.";
+        if (why == ApplicationExitInfo.REASON_ANR) return game.label + " stopped answering, so Android closed it.";
+        if (why == ApplicationExitInfo.REASON_LOW_MEMORY) return "Android closed " + game.label + " because it needed the memory.";
+        return null;
+    }
+}

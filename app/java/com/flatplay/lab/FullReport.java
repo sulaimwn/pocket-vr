@@ -49,6 +49,10 @@ final class FullReport {
     }
 
     static String about(Context context) {
+        return version(context) + " on " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE;
+    }
+
+    static String version(Context context) {
         String version = "?";
         try {
             PackageInfo own = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
@@ -56,7 +60,7 @@ final class FullReport {
         } catch (PackageManager.NameNotFoundException ignored) {
             // It is this app.
         }
-        return "FlatPlay " + version + " on " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE;
+        return "FlatPlay " + version;
     }
 
     /** What Android noted about the end of the last game's process; null while it runs. */
