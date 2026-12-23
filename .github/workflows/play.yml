@@ -1,0 +1,40 @@
+# Free games with the app of a finished build: to look into one of them without building again.
+name: Play some games
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "The build's run", required: true }
+      games: { description: "Names from tests/games.json", required: true }
+      trace: { description: "What the translator notes (debug.venture.a32), instead of the list's", default: "" }
+run-name: "${{ inputs.games }} with the build of ${{ inputs.run }} ${{ inputs.trace }}"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: apks, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - name: Enable KVM, and make room for the emulator's disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift "$ANDROID_HOME/ndk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { TRACE: "${{ inputs.trace }}" }
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 7168M
+          ram-size: 4096M
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 -u tests/open_test.py apks/flatplay.apk seen --games "${{ inputs.games }}" --trace "$TRACE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: games-0, path: seen, retention-days: 14 }

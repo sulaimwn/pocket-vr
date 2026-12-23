@@ -276,6 +276,7 @@ def game(apk, data, flat=False):
         return
     if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
         shot("1-stuck"); keep("game")
+        if not ended(): (out / "threads.txt").write_text(sh(f"pid=$(pidof {APP}:game); su 0 debuggerd -b $pid; su 0 debuggerd -j $pid"), encoding="utf-8")
         return bad.append("it showed no picture")
     print(f"its first picture came after {time.monotonic() - asked:.0f}s", flush=True)
     time.sleep(15); shot("1-start")
@@ -341,7 +342,7 @@ def games(names):
                 time.sleep(20)
             installed = cpu
             drawn_by(about.get("angle", False))
-            sh(f"setprop debug.venture.a32 '{about.get('trace', '')}'")
+            sh(f"setprop debug.venture.a32 '{args.trace or about.get('trace', '')}'")
             if "cts" in about: conformance(files[0], about["cts"])
             else: game(files[0], files[1:], about.get("flat", False))
             (out / "ends.txt").write_text(sh(f"dumpsys activity exit-info {APP}"), encoding="utf-8")
@@ -357,7 +358,7 @@ p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--before", type=Path)
+p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--before", type=Path)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
