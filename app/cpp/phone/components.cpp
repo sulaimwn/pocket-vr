@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/components.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace flat::phone {
@@ -27,8 +28,16 @@ std::optional<Input> parse_input(std::string_view path) {
   out.component = Component::absent;
   if (name == "grip" || name == "grip_surface" || name == "palm_ext") {
     if (pose) out.component = Component::grip_pose;
-  } else if (name == "aim" || name == "pinch_ext" || name == "poke_ext") {
+  } else if (name == "aim") {
     if (pose) out.component = Component::aim_pose;
+  } else if (name == "poke_ext") {
+    if (pose) out.component = Component::poke_pose;
+  } else if (part == "ready_ext") {
+    out.component = Component::ready;
+  } else if (name == "pinch_ext" && pose) {
+    out.component = Component::pinch_pose;
+  } else if (name == "pinch_ext" || name == "aim_activate_ext") {
+    if (press) out.component = Component::pinch;
   } else if (name == "trigger" || name == "select" || name == "pinch") {
     if (press) out.component = Component::trigger;
   } else if (name == "squeeze" || name == "grasp_ext") {
@@ -64,6 +73,8 @@ Value read(const HandState& hand, Component component) {
     case Component::primary: return on(hand.primary);
     case Component::secondary: return on(hand.secondary);
     case Component::menu: return on(hand.menu);
+    case Component::pinch: return {hand.pointing ? 0 : std::max(hand.trigger, hand.squeeze), 0};
+    case Component::ready: return on(true);
     // The thumb rests there while it presses nothing: a closed fist grips.
     case Component::thumbrest: return on(hand.squeeze > 0.5f && !hand.primary && !hand.secondary);
     default: return {};

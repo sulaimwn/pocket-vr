@@ -1,5 +1,7 @@
 package com.flatplay.lab;
 
+import android.content.Context;
+import android.content.Intent;
 import android.system.ErrnoException;
 import android.system.Os;
 
@@ -61,5 +63,10 @@ final class Running {
         } catch (ErrnoException gone) {
             return 0;
         }
+    }
+
+    /** Android starts a service again that is only gone with its process: also in the next game's. */
+    static void stopServices(Context app) {
+        for (int i = 0; i < Parts.SERVICES; i++) app.stopService(new Intent().setClassName(app, Parts.SERVICE + i));
     }
 }

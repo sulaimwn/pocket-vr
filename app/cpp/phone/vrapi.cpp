@@ -3,6 +3,7 @@
 // as the OpenXR runtime. Games reach it by the name libvrapi.so (old_names.cpp).
 #include "phone/vrapi.h"
 
+#include "phone/hands.h"
 #include "phone/math.h"
 #include "phone/runtime.h"
 #include "phone/surface.h"
@@ -20,6 +21,7 @@ namespace flat::vrapi {
 struct Chain {
   std::shared_ptr<phone::Images> images;
   std::vector<std::uint64_t> names;  // of the game's API
+  std::map<int, std::shared_ptr<phone::Images>> given;  // the game's own textures, in place of ours
   Sampler sampler{1, 1, 1, 1, {}, 1};
 };
 }  // namespace flat::vrapi
@@ -33,6 +35,7 @@ using Name = std::uint64_t;
 struct System {
   bool ready = false, vulkan = false;
   bool early = false;  // the game knows only Gear VR's one simple controller and square eyes
+  bool wide = false;   // it asks how far it sees to the sides, too
   SystemVulkan device{};
   Name context = 0;  // the one the compositor shares, or its queue
   std::shared_ptr<Compositor> compositor;
@@ -60,6 +63,7 @@ struct System {
   RigState input;
   bool asked[2]{true, true};
   std::int64_t shaking[2]{};
+  float shaken[2]{};  // how strongly
 };
 System& vr() {
   [[clang::no_destroy]] static System value;
@@ -229,7 +233,8 @@ class Layers {
   explicit Layers(std::span<const Layer* const> all) : project_(rig().fov()) {
     // The picture is what the game drew: the others are seen from where it drew it.
     for (const auto* layer : all)
-      if (layer && layer->type == kPicture && !(layer->flags & kWithHead)) {
+      if (layer && layer->type == kPicture && !(layer->flags & kWithHead) &&
+          reinterpret_cast<std::uintptr_t>(reinterpret_cast<const Picture*>(layer)->eye[0].chain) > 2) {  // not the system's own
         eye_ = normal(reinterpret_cast<const Picture*>(layer)->head.pose);
         placed_ = true;
         break;
@@ -266,6 +271,7 @@ class Layers {
     }
     draw_.images = chain->images;
     draw_.index = std::uint32_t(index);
+    if (const auto own = chain->given.find(index); own != chain->given.end()) draw_.images = own->second, draw_.index = 0;
     return true;
   }
   void finish() {
@@ -476,11 +482,16 @@ void read_touch(int hand, Controller& out) {
   out.raw_stick = {h.stick.x, h.stick.y};
   const bool pushed = std::hypot(h.stick.x, h.stick.y) >= 0.1f;
   if (pushed) out.stick = out.raw_stick;
-  out.buttons = on(h.primary, right ? kA : kX) | on(h.secondary, right ? kB : kY) | on(h.stick_click, kStick) | on(h.menu, kMenu) |
+  out.buttons = on(h.primary, right ? kA : kX) | on(h.secondary, right ? kB : kY) | on(h.menu, kMenu) |
+                on(h.stick_click, kStick | (right ? kRightThumb : kLeftThumb)) |  // some plugins read one name of it, some the other
                 on(h.trigger > 0.55f, kTrigger) | on(h.squeeze > 0.55f, kGrip);
   // As in components.cpp: a finger rests on a button by pressing it.
   out.touches = on(h.trigger > 0, kTouchTrigger) | on(pushed || h.stick_click, kTouchStick) | on(h.primary, right ? kTouchA : kTouchX) |
-                on(h.secondary, right ? kTouchB : kTouchY) | on(h.squeeze > 0.5f && !h.primary && !h.secondary, kTouchRest);
+                on(h.secondary, right ? kTouchB : kTouchY) |
+                on(h.squeeze > 0.5f && !h.primary && !h.secondary, kTouchRest | (right ? kTouchRightRest : kTouchLeftRest));
+  // What touches nothing is stretched: the hands of many games point, and put their thumbs up.
+  if (!(out.touches & kTouchTrigger)) out.touches |= kPoints;
+  if (!(out.touches & ~(kTouchTrigger | kPoints))) out.touches |= kThumbUp;
 }
 
 void shake_hand(int hand, float strength, std::int64_t duration) {
@@ -492,8 +503,10 @@ void shake_hand(int hand, float strength, std::int64_t duration) {
     until = 0;
     return;
   }
-  // Games of this time say so every frame for as long as it lasts.
-  if (until - now > duration / 2) return;
+  // Some games say so every frame for as long as it lasts, some once.
+  auto& before = vr().shaken[hand];
+  if (until - now > duration / 2 && std::abs(strength - before) < 0.05f) return;
+  before = strength;
   until = now + duration;
   lock.unlock();
   const int hands[]{hand};
@@ -733,8 +746,20 @@ VRAPI(int) vrapi_GetTextureSwapChainLength(Chain* chain) {
 }
 VRAPI(unsigned) vrapi_GetTextureSwapChainHandle(Chain* chain, int index) { return unsigned(image_name(chain, index)); }
 VRAPI(VkImage) vrapi_GetTextureSwapChainBufferVulkan(Chain* chain, int index) { return VkImage(image_name(chain, index)); }
-VRAPI(int) vrapi_GetTextureSwapChainBufferFoveationVulkan(Chain*, int, VkImage*, std::uint32_t*, std::uint32_t*) { return kUnsupported; }
-VRAPI(void) vrapi_SetTextureSwapChainHandle(Chain*, int, unsigned) { once("a game's own image as a layer"); }
+// Meta's plugin reads the answers without asking whether there were any.
+VRAPI(int) vrapi_GetTextureSwapChainBufferFoveationVulkan(Chain*, int, VkImage* image, std::uint32_t* width, std::uint32_t* height) {
+  if (image) *image = VK_NULL_HANDLE;
+  if (width) *width = 0;
+  if (height) *height = 0;
+  return kUnsupported;
+}
+// Games of Gear VR's first years draw on textures of their own.
+VRAPI(void) vrapi_SetTextureSwapChainHandle(Chain* chain, int index, unsigned texture) {
+  Lock lock(g_lock);
+  if (!find(chain) || !texture || index < 0 || !vr().compositor) return;
+  chain->given[index] = vr().compositor->adopt(texture);
+  if (!chain->given[index]) chain->given.erase(index);
+}
 VRAPI(int) vrapi_GetTextureSwapChainSamplerState(Chain* chain, Sampler* out) {
   Lock lock(g_lock);
   if (!find(chain) || !out) return kInvalid;
@@ -759,8 +784,9 @@ VRAPI(float) vrapi_GetSystemPropertyFloat(const Java*, int property) {
   const float x = 2 * fov.angleRight * 180 / kPi, y = 2 * fov.angleUp * 180 / kPi;
   switch (property) {
     case 4: return rig().get(Setting::refresh_rate);
-    case 7: return vr().early ? std::max(x, y) : x;
-    case 8: return vr().early ? std::max(x, y) : y;
+    case 7: return vr().wide = true, vr().early ? std::max(x, y) : x;
+    // A headset sees as far up as to the sides: a game that asks for this one alone means both.
+    case 8: return vr().early || !vr().wide ? std::max(x, y) : y;
     default: return once("an unknown number of the system", property), 0.f;
   }
 }
@@ -870,24 +896,31 @@ VRAPI(int) vrapi_EnumerateInputDevices(Mobile* mobile, std::uint32_t index, Devi
   Lock lock(g_lock);
   if (!valid(mobile) || !out) return kInvalid;
   if (index >= (vr().early ? 1u : 2u)) return kNoDevice;
-  *out = {kController, vr().early ? 2 : index + 1};
+  if (bare_hands() && !vr().early) *out = {kHand, index + 3};
+  else *out = {kController, vr().early ? 2 : index + 1};
   return kSuccess;
 }
 VRAPI(int) vrapi_GetInputDeviceCapabilities(Mobile* mobile, Device* device) {
   Lock lock(g_lock);
   if (!valid(mobile) || !device) return kInvalid;
-  const auto hand = hand_of(device->id);
-  if (device->type != kController || !hand) return kNoDevice;
-  auto& out = *reinterpret_cast<Capabilities*>(device);
-  out = {*device};
-  const auto side = *hand ? kRight : kLeft;
-  if (vr().early) {
-    out.can = kTurns | kMoves | side;
-    out.buttons = kA | kMenu | kBack;
-    out.pad_x = out.pad_y = 300;
-    out.pad_width = out.pad_height = 0.04f;
+  if (device->type == kHand && (device->id == 3 || device->id == 4)) {
+    *reinterpret_cast<HandCapabilities*>(device) = {*device, device->id == 3 ? 1u : 2u, 15};
     return kSuccess;
   }
+  const auto hand = hand_of(device->id);
+  if (device->type != kController || !hand) return kNoDevice;
+  const auto side = *hand ? kRight : kLeft;
+  if (vr().early) {
+    Capabilities all{*device};
+    all.can = kTurns | kMoves | side;
+    all.buttons = kA | kMenu | kBack;
+    all.pad_x = all.pad_y = 300;
+    all.pad_width = all.pad_height = 0.04f;
+    std::memcpy(static_cast<void*>(device), &all, offsetof(Capabilities, shake_samples));  // it ended there then
+    return kSuccess;
+  }
+  auto& out = *reinterpret_cast<Capabilities*>(device);
+  out = {*device};
   out.can = kTurns | kMoves | side | kTriggerValue | kGripValue | kShakes | kShakesInSteps | kHasStick | kTouchModel;
   out.buttons = kTrigger | kGrip | kStick | (*hand ? kA | kB : kX | kY | kMenu);
   out.shake_samples = 256;
@@ -898,14 +931,24 @@ VRAPI(int) vrapi_GetInputDeviceCapabilities(Mobile* mobile, Device* device) {
 VRAPI(int) vrapi_GetCurrentInputState(Mobile* mobile, std::uint32_t id, State* state) {
   Lock lock(g_lock);
   if (!valid(mobile) || !state) return kInvalid;
+  if (state->type == kHand && (id == 3 || id == 4)) {
+    if (!bare_hands()) return kNoDevice;
+    const auto& h = controller(int(id) - 3);
+    auto& out = *reinterpret_cast<HandInput*>(state);
+    out = {{kHand, vrapi_GetTimeInSeconds()}, {pinch(h)}, compose(inverse(origin()), h.aim), kPointerValid};
+    if (out.pinch[0] > 0.7f) out.status |= kIndexPinches;
+    if (id == 4) out.status |= kBetterHand;
+    if (h.menu) out.status |= kMenuPinched;
+    return kSuccess;
+  }
   const auto hand = hand_of(id);
-  if (state->type != kController || !hand) return kNoDevice;
-  auto& out = *reinterpret_cast<Controller*>(state);
-  out = {{kController, vrapi_GetTimeInSeconds()}};
+  if (state->type != kController || !hand || (bare_hands() && !vr().early)) return kNoDevice;
+  Controller out{{kController, vrapi_GetTimeInSeconds()}};
   out.battery = 100;
   out.recentered = std::uint8_t(vr().recentered);
   if (vr().early) read_early(out);
   else read_touch(*hand, out);
+  std::memcpy(static_cast<void*>(state), &out, vr().early ? offsetof(Controller, trigger) : sizeof(out));
   return kSuccess;
 }
 VRAPI(int) vrapi_GetInputTrackingState(Mobile* mobile, std::uint32_t id, double at, Tracking* out) {
@@ -923,7 +966,7 @@ VRAPI(int) vrapi_SetRemoteEmulation(Mobile*, bool) { return kSuccess; }
 VRAPI(int) vrapi_SetHapticVibrationSimple(Mobile* mobile, std::uint32_t id, float strength) {
   const auto hand = hand_of(id);
   if (!valid(mobile) || !hand) return kInvalid;
-  shake_hand(*hand, strength, 100'000'000);
+  shake_hand(*hand, strength, 2'000'000'000);  // until it is stopped, but no longer than that
   return kSuccess;
 }
 VRAPI(int) vrapi_SetHapticVibrationBuffer(Mobile* mobile, std::uint32_t id, const Shaking* shaking) {
@@ -933,14 +976,98 @@ VRAPI(int) vrapi_SetHapticVibrationBuffer(Mobile* mobile, std::uint32_t id, cons
   shake_hand(*hand, steps.empty() ? 0 : float(std::ranges::max(steps)) / 255, std::int64_t(steps.size()) * 4'000'000);
   return kSuccess;
 }
-// Bare hands: the phone stands in for a headset with controllers.
-VRAPI(int) vrapi_GetHandPose(Mobile*, std::uint32_t, double, void*) { return kNoDevice; }
-VRAPI(int) vrapi_GetHandSkeleton(Mobile*, int, void*) { return kUnsupported; }
-VRAPI(int) vrapi_GetHandMesh(Mobile*, int, void*) { return kUnsupported; }
+
+// --- Bare hands --------------------------------------------------------------------------
+// Its bones, by OpenXR's joints: the wrist twice, four of the thumb, three of each finger
+// but four of the little one, and the five tips.
+constexpr int kBoneJoint[24]{1, 1, 2, 2, 3, 4, 7, 8, 9, 12, 13, 14, 17, 18, 19, 21, 22, 23, 24, 5, 10, 15, 20, 25};
+constexpr int kBoneParent[24]{-1, 0, 0, 2, 3, 4, 0, 6, 7, 0, 9, 10, 0, 12, 13, 0, 15, 16, 17, 5, 8, 11, 14, 18};
+constexpr int kSkinned = 19;
+// Its bones lie along X, OpenXR's along Z.
+XrQuaternionf bone_turn(int hand) {
+  constexpr float h = 0.70710678f;
+  return hand ? XrQuaternionf{0, -h, 0, h} : XrQuaternionf{h, 0, -h, 0};
+}
+// A bone from its parent, turned that way.
+XrPosef bone_pose(const Joints& joints, int bone, int hand) {
+  const auto turn = bone_turn(hand), back = inverse(turn);
+  auto pose = joints[std::size_t(kBoneJoint[bone])].pose;
+  if (kBoneParent[bone] >= 0) pose = compose(inverse(joints[std::size_t(kBoneJoint[kBoneParent[bone]])].pose), pose);
+  return {multiply(multiply(back, pose.orientation), turn), rotate(back, pose.position)};
+}
+VRAPI(int) vrapi_GetHandPose(Mobile* mobile, std::uint32_t id, double at, HandHeader* header) {
+  Lock lock(g_lock);
+  if (!valid(mobile) || !header || header->version != kHandVersion) return kInvalid;
+  if (id != 3 && id != 4) return kNoDevice;
+  const int hand = id == 4;
+  auto& out = *reinterpret_cast<HandPose*>(header);
+  out = {{kHandVersion, 0}};
+  out.wanted_time = at;
+  out.seen_time = vrapi_GetTimeInSeconds();
+  out.scale = 1;
+  if (!bare_hands()) return kSuccess;
+  const auto joints = bare_hand(rig_at(when(at)).hands[std::size_t(hand)], hand);
+  out.tracked = 1;
+  out.root = compose(inverse(origin()), joints[XR_HAND_JOINT_WRIST_EXT].pose);
+  out.root.orientation = multiply(out.root.orientation, bone_turn(hand));
+  for (int bone = 0; bone < 24; ++bone) out.turns[bone] = bone ? bone_pose(joints, bone, hand).orientation : kIdentity.orientation;
+  out.sure = 1;
+  for (auto& finger : out.fingers_sure) finger = 1;
+  return kSuccess;
+}
+VRAPI(int) vrapi_GetHandSkeleton(Mobile* mobile, int side, std::uint32_t* header) {
+  if (!valid(mobile) || !header || *header != kHandVersion || side < 1 || side > 2) return kInvalid;
+  const int hand = side - 1;
+  const auto& joints = open_hand(hand);
+  auto& out = *reinterpret_cast<HandSkeleton*>(header);
+  out = {kHandVersion, 24, kSkinned};
+  for (int bone = 0; bone < 24; ++bone) {
+    out.poses[bone] = bone_pose(joints, bone, hand);
+    out.parents[bone] = std::int16_t(kBoneParent[bone]);
+    if (bone >= kSkinned) continue;
+    // As far as the next joint of its finger.
+    const int joint = kBoneJoint[bone];
+    const auto end = joint == XR_HAND_JOINT_WRIST_EXT ? kIdentity : compose(inverse(joints[std::size_t(joint)].pose), joints[std::size_t(joint + 1)].pose);
+    out.capsule[bone] = {std::int16_t(bone), {{}, rotate(inverse(bone_turn(hand)), end.position)}, joints[std::size_t(joint)].radius};
+  }
+  return kSuccess;
+}
+VRAPI(int) vrapi_GetHandMesh(Mobile* mobile, int side, std::uint32_t* header) {
+  if (!valid(mobile) || !header || *header != kHandVersion || side < 1 || side > 2) return kInvalid;
+  const int hand = side - 1;
+  const auto& mesh = hand_mesh(hand);
+  auto& out = *reinterpret_cast<HandSurface*>(header);
+  std::memset(static_cast<void*>(&out), 0, sizeof(out));
+  out.version = kHandVersion;
+  out.vertices = std::uint32_t(mesh.vertices.size());
+  out.indices = std::uint32_t(mesh.indices.size());
+  if (mesh.vertices.size() > std::size(out.position) || mesh.indices.size() > std::size(out.index)) return kUnsupported;
+  const auto back = inverse(bone_turn(hand));
+  for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+    const auto& v = mesh.vertices[i];
+    out.position[i] = rotate(back, v.position);
+    out.normal[i] = rotate(back, v.normal);
+    out.uv[i] = {v.uv.x, v.uv.y};
+    // The palm's bones move with the wrist: only the thumb's and the little finger's are bones here.
+    int bone = 0;
+    for (int k = kSkinned - 1; k > 0; --k)
+      if (kBoneJoint[k] == v.joint) bone = k;
+    out.bones[i][0] = std::int16_t(bone);
+    out.weights[i] = {1, 0, 0, 0};
+  }
+  std::ranges::copy(mesh.indices, out.index);
+  return kSuccess;
+}
+// The names of their first version.
+VRAPI(int) vrapi_HandGetPose(Mobile* mobile, std::uint32_t id, double at, HandHeader* out) { return vrapi_GetHandPose(mobile, id, at, out); }
+VRAPI(int) vrapi_HandGetSkeleton(Mobile* mobile, std::uint32_t id, std::uint32_t* out) { return vrapi_GetHandSkeleton(mobile, int(id) - 2, out); }
+VRAPI(int) vrapi_HandGetMesh(Mobile* mobile, std::uint32_t id, std::uint32_t* out) { return vrapi_GetHandMesh(mobile, int(id) - 2, out); }
+VRAPI(int) vrapi_GetSkeletonForHand(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandSkeleton(mobile, side, out); }
+VRAPI(int) vrapi_GetMeshForHand(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandMesh(mobile, side, out); }
 // Some of its versions forgot to say that these are C.
-VRAPI(int) _Z17vrapi_GetHandPoseP9ovrMobilejdP18ovrHandPoseHeader_(Mobile*, std::uint32_t, double, void*) { return kNoDevice; }
-VRAPI(int) _Z21vrapi_GetHandSkeletonP9ovrMobile14ovrHandedness_P22ovrHandSkeletonHeader_(Mobile*, int, void*) { return kUnsupported; }
-VRAPI(int) _Z17vrapi_GetHandMeshP9ovrMobile14ovrHandedness_P18ovrHandMeshHeader_(Mobile*, int, void*) { return kUnsupported; }
+VRAPI(int) _Z17vrapi_GetHandPoseP9ovrMobilejdP18ovrHandPoseHeader_(Mobile* mobile, std::uint32_t id, double at, HandHeader* out) { return vrapi_GetHandPose(mobile, id, at, out); }
+VRAPI(int) _Z21vrapi_GetHandSkeletonP9ovrMobile14ovrHandedness_P22ovrHandSkeletonHeader_(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandSkeleton(mobile, side, out); }
+VRAPI(int) _Z17vrapi_GetHandMeshP9ovrMobile14ovrHandedness_P18ovrHandMeshHeader_(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandMesh(mobile, side, out); }
 
 // --- The headset's own screens, which a phone does not have --------------------------------
 VRAPI(bool) vrapi_ShowSystemUI(const Java*, int) { return false; }
@@ -950,3 +1077,31 @@ VRAPI(void) vrapi_ShowFatalError(const Java*, const char* title, const char* mes
   PHONE_WARN("the game gives up: %s: %s", title ? title : "", message ? message : "");
 }
 VRAPI(int) vrapi_AnchorKeyboardOverlay(...) { return kUnsupported; }
+
+// --- Names that must be there -------------------------------------------------------------
+// Android refuses a whole library for one it does not find. What these do, few headsets had.
+#define NONE(name) VRAPI(int) name(...) { return kUnsupported; }
+NONE(vrapi_BeginCaptureSection) NONE(vrapi_BodyConfigBodyTracking) NONE(vrapi_BodyConfigHandTracking) NONE(vrapi_BodyGetPose)
+NONE(vrapi_BodyGetSkeleton) NONE(vrapi_BodyGetState) NONE(vrapi_BodyOverridePoseInputs) NONE(vrapi_BodyRequestCalibration)
+NONE(vrapi_BodySetOffsetPoseInputs) NONE(vrapi_CaptureScalar) NONE(vrapi_CloseKeyboardOverlay)
+NONE(vrapi_CreateTextureSwapChainCrossProcess) NONE(vrapi_EndCaptureSection) NONE(vrapi_EnumerateSupportedTrackedObjectTypes)
+NONE(vrapi_EnumerateSupportedTrackedObjectTypes_V1) NONE(vrapi_GetCurrentInputState2) NONE(vrapi_GetFrameMetric)
+NONE(vrapi_GetPredictedTracking3) NONE(vrapi_SendTrexTestCommand) NONE(vrapi_SetAADTLutData)
+NONE(vrapi_SetAndroidSurfaceParameters) NONE(vrapi_SetHapticVibrationBufferChannel) NONE(vrapi_ShowKeyboardOverlay)
+NONE(vrapi_StartTrackingObjectType) NONE(vrapi_StartTrackingObjectType_V1) NONE(vrapi_StopTrackingObjectType)
+NONE(vrapi_StopTrackingObjectType_V1) NONE(vrapi_SubmitFrame2_temp) NONE(vrapi_UpdateHmdInfo)
+NONE(vrapi_temp_CreateSpatialAnchorSpace) NONE(vrapi_temp_DestroySpace) NONE(vrapi_temp_EraseSpace)
+NONE(vrapi_temp_GetSpaceType) NONE(vrapi_temp_GetSpaceUuid) NONE(vrapi_temp_LoadSpace) NONE(vrapi_temp_LocalizeSpace)
+NONE(vrapi_temp_LocateSpace) NONE(vrapi_temp_QuerySpaces) NONE(vrapi_temp_SaveSpace)
+// A game's library shows by one of these how new a version it needs.
+#define LEVEL(tens) \
+  void VRAPI_LOADER_API_LEVEL_V##tens##0() {} void VRAPI_LOADER_API_LEVEL_V##tens##1() {} void VRAPI_LOADER_API_LEVEL_V##tens##2() {} \
+  void VRAPI_LOADER_API_LEVEL_V##tens##3() {} void VRAPI_LOADER_API_LEVEL_V##tens##4() {} void VRAPI_LOADER_API_LEVEL_V##tens##5() {} \
+  void VRAPI_LOADER_API_LEVEL_V##tens##6() {} void VRAPI_LOADER_API_LEVEL_V##tens##7() {} void VRAPI_LOADER_API_LEVEL_V##tens##8() {} \
+  void VRAPI_LOADER_API_LEVEL_V##tens##9() {}
+#pragma GCC visibility push(default)
+LEVEL(1) LEVEL(2) LEVEL(3)
+#pragma GCC visibility pop
+// The headset's own switches for developers: none is set.
+extern "C" __attribute__((visibility("default"))) const char* ovr_GetLocalPreferenceValueForKey(const char*, const char* unset) { return unset; }
+extern "C" __attribute__((visibility("default"))) void ovr_SetLocalPreferenceValueForKey(const char*, const char*) {}

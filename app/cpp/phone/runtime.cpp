@@ -317,6 +317,8 @@ API system_properties(XrInstance handle, XrSystemId system, XrSystemProperties* 
   std::snprintf(out->systemName, sizeof(out->systemName), "FlatPlay");
   out->graphicsProperties = {kMaxImage, kMaxImage, kMaxLayers};
   out->trackingProperties = {XR_TRUE, XR_TRUE};
+  if (auto* hands = chained_out<XrSystemHandTrackingPropertiesEXT>(out->next, XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT))
+    hands->supportsHandTracking = XR_TRUE;
   return XR_SUCCESS;
 }
 #define CHECK_VIEWS(type) \
@@ -972,6 +974,7 @@ XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance, const char* name, PFN_xrVoid
   for (const auto& entry : kFunctions)
     if (entry.name == name) *function = entry.function;
   if (!*function) *function = find_action_function(name);
+  if (!*function) *function = find_hand_function(name);
   if (!*function) PHONE_LOG("the game looked for %s", name);
   return *function ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
 }

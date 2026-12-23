@@ -342,6 +342,11 @@ public final class MainActivity extends Activity {
     private Item item(Uri file) {
         String name = null;
         long size = 0;
+        try {  // it may be read when this screen is gone, too
+            getContentResolver().takePersistableUriPermission(file, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException once) {
+            // Not every place offers that.
+        }
         try (Cursor about = getContentResolver().query(file, new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
             if (about != null && about.moveToFirst()) {
                 name = about.getString(0);
@@ -401,7 +406,8 @@ public final class MainActivity extends Activity {
                 Game.select(getDataDir(), whole);
             } catch (Importer.Refused e) {
                 wrong = e.getMessage();
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException | LinkageError e) {
+                Log.w("FlatPlay", "opening a game", e);
                 wrong = "The game could not be opened: " + e.getMessage();
             }
             final String told = wrong;
@@ -480,8 +486,8 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("Start anyway", (dialog, which) -> next()).setCancelable(false).show();
             return;
         }
-        if (question.equals(Manifest.permission.RECORD_AUDIO)) {
-            requestPermissions(new String[] {question}, ANSWER);  // without it the game has no voice chat
+        if (!question.equals(FILES)) {  // the microphone, without which the game has no voice chat, or files before Android 11
+            requestPermissions(new String[] {question}, ANSWER);
             return;
         }
         String name = waiting.label;
@@ -497,7 +503,10 @@ public final class MainActivity extends Activity {
                         next();
                     }
                 })
-                .setNegativeButton("Not now", (dialog, which) -> next()).setCancelable(false).show();
+                .setNegativeButton("Not now", (dialog, which) -> {
+                    if (waiting != null) getSharedPreferences("asked", 0).edit().putBoolean(waiting.name, false).apply();
+                    next();
+                }).setCancelable(false).show();
     }
 
     @Override
@@ -506,7 +515,7 @@ public final class MainActivity extends Activity {
         if (request == ANSWER) next();
     }
 
-    /** Each is asked once for a game; Android itself remembers a no about the microphone. */
+    /** Android itself remembers a no about its own permissions. */
     private List<String> wanted(Game game) {
         List<String> wanted = new ArrayList<>();
         if (game.wantsExtra && !Extra.has(this, game)) wanted.add(EXTRA);
@@ -517,19 +526,16 @@ public final class MainActivity extends Activity {
             wanted.add(Manifest.permission.RECORD_AUDIO);
         // Unity's games name the older permission whether or not they use it, and have a folder of their own.
         boolean files = asks.contains(FILES) || asks.contains(Manifest.permission.WRITE_EXTERNAL_STORAGE) && about.applicationInfo.targetSdkVersion < 30
-                && !new File(game.libraries(), "libunity.so").exists();
-        if (game.wantsExtra && game.isUnreal() && canAskForFiles() && !Environment.isExternalStorageManager()) wanted.add(FILES);
-        else if (files && canAskForFiles() && !Environment.isExternalStorageManager()
-                && getSharedPreferences("asked", 0).getBoolean(game.name, true)) {
-            getSharedPreferences("asked", 0).edit().putBoolean(game.name, false).apply();
-            wanted.add(FILES);
-        }
+                && !game.has("libunity.so");
+        if (!canAskForFiles() || Extra.mayUseAllFiles(this)) return wanted;
+        // Once the player said no to it, only when the game could not go on without.
+        if (game.wantsExtra && game.isUnreal() || files && (getSharedPreferences("asked", 0).getBoolean(game.name, true) || Trouble.early(this, game)))
+            wanted.add(Build.VERSION.SDK_INT >= 30 ? FILES : Manifest.permission.WRITE_EXTERNAL_STORAGE);
         return wanted;
     }
 
     private static final String FILES = "android.permission.MANAGE_EXTERNAL_STORAGE", EXTRA = "extra";
     private boolean canAskForFiles() {
-        if (Build.VERSION.SDK_INT < 30) return false;
         try {
             return Arrays.asList(getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions).contains(FILES);
         } catch (PackageManager.NameNotFoundException never) {
@@ -539,6 +545,7 @@ public final class MainActivity extends Activity {
 
     /** Ends the game's process and waits until it is gone. Not on the main thread. */
     private void stopGame() {
+        Running.stopServices(this);
         int noted = Running.process(getDataDir()), listed = listed();
         if (noted == 0 && listed == 0) return;
         if (noted != 0) Process.killProcess(noted);

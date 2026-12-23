@@ -15,5 +15,8 @@
 #include <openxr/openxr_platform.h>
 #include <openxr/openxr_loader_negotiation.h>
 
+// Not in Khronos' headers: games of early 2021 ask for the floor by this name.
+#define XR_OCULUS_common_reference_spaces_SPEC_VERSION 1
+
 #define PHONE_LOG(...) __android_log_print(ANDROID_LOG_INFO, "FlatPhone", __VA_ARGS__)
 #define PHONE_WARN(...) __android_log_print(ANDROID_LOG_WARN, "FlatPhone", __VA_ARGS__)

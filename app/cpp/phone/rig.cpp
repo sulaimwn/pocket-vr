@@ -329,6 +329,7 @@ RigState Rig::advance(std::int64_t now) {
     s.secondary = pressed(i ? Button::b : Button::y) > 0.5f;
     s.stick_click = pressed(i ? Button::right_stick : Button::left_stick) > 0.5f && (i || left_stick != LeftStick::arms);
     s.menu = i == 0 && pressed(Button::menu) > 0.5f;
+    s.pointing = arm.active && arm.pokes;
     if (first) continue;
     const float v = blend(dt, kVelocity);
     const auto& old = before.hands[i];

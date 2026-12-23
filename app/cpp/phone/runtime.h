@@ -120,6 +120,7 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   bool attached = false;
   std::set<std::uint64_t> attached_sets;
   std::array<XrPath, 2> profile{};  // for the left and right hand
+  bool bare = false;                // they were chosen for bare hands
 
   void change(XrSessionState to);
   // Follows the activity: ready when shown, stopping when it is not.
@@ -145,6 +146,8 @@ inline constexpr float kEyeDistance = 0.063f;
 
 // Where an action space's hand is (actions.cpp).
 Located locate_action(const Space& space, XrTime time);
+bool bare_hands();  // the player has put the controllers away (hand_tracking.cpp)
+PFN_xrVoidFunction find_hand_function(std::string_view name);
 XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 PFN_xrVoidFunction find_action_function(std::string_view name);
 

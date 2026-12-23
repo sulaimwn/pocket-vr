@@ -108,8 +108,12 @@ enum : std::uint32_t {
 };
 enum : std::uint32_t {
   kA = 1, kB = 2, kX = 0x100, kY = 0x200, kMenu = 0x100000, kBack = 0x200000, kGrip = 0x4000000, kTrigger = 0x20000000, kStick = 0x80000000,
+  kRightThumb = 4, kLeftThumb = 0x400,
 };
-enum : std::uint32_t { kTouchA = 1, kTouchB = 2, kTouchX = 4, kTouchY = 8, kTouchStick = 0x20, kTouchTrigger = 0x40, kTouchRest = 0x1000 };
+enum : std::uint32_t {
+  kTouchA = 1, kTouchB = 2, kTouchX = 4, kTouchY = 8, kTouchStick = 0x20, kTouchTrigger = 0x40, kThumbUp = 0x100, kPoints = 0x200,
+  kTouchRest = 0x1000, kTouchLeftRest = 0x2000, kTouchRightRest = 0x4000,
+};
 struct State { std::uint32_t type; double time; };
 struct Controller {
   State state;
@@ -121,6 +125,44 @@ struct Controller {
   std::uint32_t touches, reserved1;
   Vec2 stick, raw_stick;
 };
+
+// --- Bare hands
+inline constexpr std::uint32_t kHand = 32;  // the type; left is id 3, right 4
+inline constexpr std::uint32_t kHandVersion = 0xdf000001;
+struct HandCapabilities { Device device; std::uint32_t can, fingers; };
+struct HandInput {
+  State state;
+  float pinch[4];  // of the index to the little finger
+  XrPosef pointer;
+  std::uint32_t status;
+};
+enum : std::uint32_t { kPointerValid = 2, kIndexPinches = 4, kBetterHand = 0x80, kMenuPinched = 0x100 };
+struct HandHeader { std::uint32_t version; double reserved; };
+struct HandPose {
+  HandHeader header;
+  std::int32_t tracked;
+  XrPosef root;
+  XrQuaternionf turns[24];  // of the bones, each from its parent
+  double wanted_time, seen_time;
+  float sure, scale, fingers_sure[5];
+};
+struct HandCapsule { std::int16_t bone; XrVector3f ends[2]; float radius; };
+struct HandSkeleton {
+  std::uint32_t version, bones, capsules, reserved[5];
+  XrPosef poses[24];
+  std::int16_t parents[24];
+  HandCapsule capsule[19];
+};
+struct HandSurface {
+  std::uint32_t version, vertices, indices, reserved[13];
+  XrVector3f position[3000];
+  std::int16_t index[18000];
+  XrVector3f normal[3000];
+  Vec2 uv[3000];
+  std::int16_t bones[3000][4];
+  Vec4 weights[3000];
+};
+
 struct Shaking { double time; std::uint32_t count; bool last; const std::uint8_t* strengths; };
 struct Wall { XrVector3f closest, normal; float distance; bool near; };
 struct Color { std::int32_t space; std::uint32_t reserved; };
@@ -132,6 +174,7 @@ static_assert(sizeof(Init) == 48 && sizeof(Mode) == 56 && offsetof(ModeVulkan, q
 static_assert(sizeof(Motion) == 96 && sizeof(Tracking) == 104 && sizeof(Eyes) == 360 && sizeof(Create) == 48);
 static_assert(sizeof(Layer) == 40 && sizeof(Picture) == 328 && sizeof(Curved) == 456 && sizeof(Sphere) == 392 && sizeof(Icon) == 64);
 static_assert(sizeof(Frame) == 48 && sizeof(OldLayer) == 448 && sizeof(OldFrame) == 1936 && offsetof(OldFrame, layers) == 8);
+static_assert(sizeof(HandInput) == 64 && sizeof(HandPose) == 480 && sizeof(HandSkeleton) == 1360 && sizeof(HandSurface) == 204064);
 static_assert(sizeof(Capabilities) == 48 && sizeof(Controller) == 72 && sizeof(Sampler) == 36);
 #endif
 }  // namespace flat::vrapi

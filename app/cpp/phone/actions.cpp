@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // OpenXR actions on the virtual controllers.
 #include "phone/components.h"
+#include "phone/hands.h"
 #include "phone/math.h"
 #include "phone/runtime.h"
 
@@ -56,10 +57,14 @@ constexpr std::string_view kProfiles[]{
     "/interaction_profiles/khr/simple_controller",
 };
 
+// The one for bare hands, which takes an extension.
+constexpr std::string_view kBareHands = "/interaction_profiles/ext/hand_interaction_ext";
+
 // A Quest refuses the profiles of other makers' extensions, and games made for
 // several headsets go by that: they suggest Pico's first and Quest's only when
 // it is refused.
-bool known_profile(std::string_view profile) {
+bool known_profile(const Instance& instance, std::string_view profile) {
+  if (profile == kBareHands) return instance.extensions.contains("XR_EXT_hand_interaction");
   constexpr std::string_view core[]{
       "/interaction_profiles/google/daydream_controller", "/interaction_profiles/htc/vive_pro",
       "/interaction_profiles/microsoft/xbox_controller",  "/interaction_profiles/oculus/go_controller"};
@@ -141,7 +146,7 @@ API suggest_bindings(XrInstance handle, const XrInteractionProfileSuggestedBindi
   if (g_session && g_session->attached) return XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
   const auto* profile = instance->text(info->interactionProfile);
   if (!profile) return XR_ERROR_PATH_INVALID;
-  if (!known_profile(*profile)) return XR_ERROR_PATH_UNSUPPORTED;
+  if (!known_profile(*instance, *profile)) return XR_ERROR_PATH_UNSUPPORTED;
   std::vector<XrActionSuggestedBinding> bindings(info->suggestedBindings,
                                                  info->suggestedBindings + info->countSuggestedBindings);
   for (const auto& binding : bindings) {
@@ -156,13 +161,23 @@ API suggest_bindings(XrInstance handle, const XrInteractionProfileSuggestedBindi
 }
 
 // Gives each hand the best profile the game knows and its actions their inputs.
+// Bare hands have one of their own; a game that does not know it goes by their
+// joints alone (hand_tracking.cpp).
 void bind(Session& session) {
   auto& instance = *session.instance;
+  session.bare = bare_hands();
+  for (const auto& weak : g_actions)
+    if (const auto action = weak.lock()) action->bindings.clear();
   std::vector<XrPath> order;
-  for (const auto name : kProfiles)
-    if (const auto path = instance.path(name); instance.suggested.contains(path)) order.push_back(path);
-  for (const auto& [path, bindings] : instance.suggested)
-    if (std::ranges::find(order, path) == order.end()) order.push_back(path);
+  const auto bare = instance.path(kBareHands);
+  if (session.bare) {
+    if (instance.suggested.contains(bare)) order.push_back(bare);
+  } else {
+    for (const auto name : kProfiles)
+      if (const auto path = instance.path(name); instance.suggested.contains(path)) order.push_back(path);
+    for (const auto& [path, bindings] : instance.suggested)
+      if (path != bare && std::ranges::find(order, path) == order.end()) order.push_back(path);
+  }
   for (int hand = 0; hand < 2; ++hand) {
     session.profile[hand] = XR_NULL_PATH;
     for (const auto path : order) {
@@ -203,10 +218,7 @@ API attach_action_sets(XrSession handle, const XrSessionActionSetsAttachInfo* in
     session->attached_sets.insert(set->handle);
   }
   for (const auto& weak : g_actions)
-    if (const auto action = weak.lock()) {
-      action->bindings.clear();
-      action->states = {};
-    }
+    if (const auto action = weak.lock()) action->states = {};
   session->attached = true;
   bind(*session);
   return XR_SUCCESS;
@@ -246,6 +258,7 @@ API sync_actions(XrSession handle, const XrActionsSyncInfo* info) {
     keep.push_back(set);
     active.push_back({set.get(), {hand == 2 || hand == 0, hand == 2 || hand == 1}});
   }
+  if (session->attached && session->bare != bare_hands()) bind(*session);
   const bool focused = session->state == XR_SESSION_STATE_FOCUSED;
   const auto now = now_ns();
   const auto state = rig().advance(now);
@@ -472,9 +485,16 @@ Located locate_action(const Space& space, XrTime time) {
   for (const auto& binding : space.action->bindings) {
     const auto [hand, component] = binding.input;
     if (wanted != 2 && wanted != hand) continue;
-    if (component != Component::grip_pose && component != Component::aim_pose) continue;
+    if (component != Component::grip_pose && component != Component::aim_pose && component != Component::pinch_pose &&
+        component != Component::poke_pose)
+      continue;
     const auto state = rig_at(time).hands[hand];
     out.pose = component == Component::grip_pose ? state.grip : state.aim;
+    if (component == Component::pinch_pose || component == Component::poke_pose) {
+      const auto joints = bare_hand(state, hand);
+      const auto &finger = joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose, &thumb = joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose;
+      out.pose = component == Component::poke_pose ? finger : XrPosef{state.aim.orientation, (finger.position + thumb.position) * 0.5f};
+    }
     out.linear = state.linear;
     out.angular = state.angular;
     out.valid = session->state == XR_SESSION_STATE_FOCUSED;

@@ -40,7 +40,7 @@ java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
 "$BT/aapt2" link -I "$JAR" --manifest app/AndroidManifest.xml --java "$W/made" -o "$W/none.apk" "$W/res.zip"
 javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find app/java "$W/made" -name '*.java')
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
-cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libno_camera.so; do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
+cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libabsent.so; do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
 [ -z "${TRANSLATOR:-}" ] || cp "$TRANSLATOR"/*.so "$W/lib/$ABI/"
 { # What the app shows as its licences: its own, and those of the parts it is built with.
   echo "FlatPlay is free software under the GNU General Public License, version 3 or later. The text of the licence is below."; echo
@@ -48,7 +48,7 @@ cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so l
   echo; cat LICENSE.txt; } > "$W/assets/licences.txt"
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (README)
-  sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    &#; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
+  sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    &#; s#<application #&android:requestLegacyExternalStorage="true" #; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
 BUILD=${GITHUB_RUN_NUMBER:-1}
 "$BT/aapt2" link -I "$JAR" --manifest "$MANIFEST" --replace-version --version-code "$BUILD" --version-name "0.1.$BUILD" -A "$W/assets" -o "$W/u.apk" "$W/res.zip"
 (cd "$W/dex" && zip -q ../u.apk classes*.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/flatplay.apk"

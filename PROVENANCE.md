@@ -9,7 +9,7 @@ commit named in `.github/workflows/build.yml`) with the notices it needs.
   `com/venture/runtime/NativeLoader.java` were written for the same owner's phone mode and
   moved here on 2026-12-23.
 - `app/cpp/phone/math.h` was written anew: the old one was close to a Venture file.
-- `app/cpp/phone/vrapi.*`, `old_names.cpp`, `no_camera.cpp` were written here. What VrApi's
+- `app/cpp/phone/vrapi.*`, `old_names.cpp`, `absent.cpp` were written here. What VrApi's
   structures look like and what games do with them was learnt from Venture's own
   implementation; no code of it, and none of the headset maker's, was copied.
 - Everything else was written here.

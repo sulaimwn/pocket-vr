@@ -1,6 +1,7 @@
 package com.flatplay.lab;
 
 import android.annotation.TargetApi;
+import android.app.job.JobScheduler;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -19,6 +20,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.database.DatabaseErrorHandler;
 import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -110,6 +112,10 @@ final class GameContext extends ContextWrapper {
     static Intent toScreen(Intent intent) {
         if (intent == null || game == null) return intent;
         ComponentName to = intent.getComponent();
+        // The phone's settings know this app: "all files for me", as some games ask by themselves.
+        Uri page = intent.getData();
+        if (page != null && "package".equals(page.getScheme()) && about.packageName.equals(page.getSchemeSpecificPart()))
+            return new Intent(intent).setData(Uri.fromParts("package", ours, null));
         // "This app, from the start", as games ask when they want to be started again.
         if (to == null && about.packageName.equals(intent.getPackage()) && Intent.ACTION_MAIN.equals(intent.getAction()))
             to = new ComponentName(about.packageName, game.screen);
@@ -241,7 +247,11 @@ final class GameContext extends ContextWrapper {
     @Override public ClassLoader getClassLoader() { return GameContext.class.getClassLoader(); }
     // Layouts are read with the resources of the context the reader was made for.
     @Override public Object getSystemService(String name) {
+        // Unity listens for phone calls. That takes a permission since Android 12, which its older versions do not expect.
+        if ("telephony_registry".equals(name) && Build.VERSION.SDK_INT >= 31
+                && super.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return null;
         Object service = super.getSystemService(name);
+        if (JOB_SCHEDULER_SERVICE.equals(name) && service != null) return new GameJobs((JobScheduler) service, about.packageName);
         return LAYOUT_INFLATER_SERVICE.equals(name) ? ((LayoutInflater) service).cloneInContext(this) : service;
     }
 

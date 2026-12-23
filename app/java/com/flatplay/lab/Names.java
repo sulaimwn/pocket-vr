@@ -18,7 +18,7 @@ import java.util.TreeMap;
  * stand-in, which has the translator run the real one.
  */
 final class Names {
-    static final String LOADER = "libopenxr_loader.so", OLD = "libvrapi.so", NO_CAMERA = "libno_camera.so",
+    static final String LOADER = "libopenxr_loader.so", OLD = "libvrapi.so", ABSENT = "libabsent.so",
             TRANSLATED = "libventure_a32_stub.so", TRANSLATOR = "libventure_a32.so";
 
     private Names() {}
@@ -33,9 +33,13 @@ final class Names {
             for (String library : libraries) if (!isOurs(library)) names.put(library, TRANSLATED);
             return names;
         }
-        // Ports for several headsets carry one of these for each, and choose by the maker.
-        for (String library : libraries) if (isOurs(library) && !library.equals(OLD) && !library.equals(LOADER)) names.put(library, LOADER);
-        if (libraries.contains("libgodot_ovrmobile.so") && !libraries.contains("libOVRMrcLib.so")) names.put("libOVRMrcLib.so", NO_CAMERA);
+        // Unity's plug-in opens the loader by its place, beside itself. Ports for several
+        // headsets carry one for each of them, and choose by the maker.
+        for (String library : libraries) if (isOurs(library)) names.put(library, library.equals(OLD) ? OLD : LOADER);
+        // These stop a game that runs without a part of the headset's own system.
+        if (libraries.contains("libgodot_ovrmobile.so") && !libraries.contains("libOVRMrcLib.so")) names.put("libOVRMrcLib.so", ABSENT);
+        if (libraries.contains("libovravatarloader.so")) names.put("libovravatarloader.so", ABSENT);
+        if (libraries.contains("libInteractionSdk.so")) names.put("libossdk.oculus.so", ABSENT);
         return names;
     }
 

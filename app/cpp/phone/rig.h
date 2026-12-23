@@ -27,6 +27,7 @@ enum class Setting {
   left_stick,     // what the left stick does: a LeftStick
   refresh_rate,   // Hz
   arm_length,     // metres from the eyes to the hand of a straight arm (reach())
+  bare_hands,     // 1: the controllers are put away (hands.h)
   count
 };
 
@@ -42,6 +43,7 @@ struct HandState {
   float trigger = 0, squeeze = 0;
   XrVector2f stick{};
   bool primary = false, secondary = false, stick_click = false, menu = false;  // primary: X or A
+  bool pointing = false;  // it is pressing something: a bare hand stretches a finger for that
 };
 struct RigState {
   XrPosef head;

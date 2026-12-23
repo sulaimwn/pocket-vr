@@ -23,6 +23,13 @@ final class Trouble {
         }
     }
 
+    /** Whether this was the last game, and closed before it showed anything. */
+    static boolean early(Context context, Game game) {
+        Game last = Game.selected(context.getDataDir());
+        return last != null && last.name.equals(game.name) && Running.last(context.getDataDir()) != 0
+                && !Report.read(context.getDataDir()).contains("picture is on the screen");
+    }
+
     /** Null when there is nothing to tell. */
     static String of(Context context) {
         File data = context.getDataDir();

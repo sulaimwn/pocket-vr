@@ -22,7 +22,7 @@ import java.util.TreeMap;
 final class Game {
     static final String PROCESS = ":game";
     static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
-    private static final String DETAILS = "4";              // a new number when more is kept about a game
+    private static final String DETAILS = "5";              // a new number when more is kept about a game
 
     final File home;             // <app data>/files/games/<package>
     final String name;           // the game's package
@@ -66,7 +66,9 @@ final class Game {
     File apk() { return new File(home, "game.apk"); }
     File libraries() { return new File(home, "lib"); }
 
-    boolean isUnreal() { return new File(libraries(), "libUE4.so").exists() || new File(libraries(), "libUnreal.so").exists(); }
+    // A 32-bit game's are not unpacked: their names are kept.
+    boolean has(String library) { return names.containsKey(library) || new File(libraries(), library).exists(); }
+    boolean isUnreal() { return has("libUE4.so") || has("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
     static File all(File appData) { return new File(appData, "files/games"); }

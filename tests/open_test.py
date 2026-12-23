@@ -138,6 +138,9 @@ def demo(source, package, name):
         keep(name)
         return bad.append(f"{name}: it did not run")
     squares(name)
+    for _ in range(2):  # opens and closes
+        sh("input keyevent KEYCODE_BACK"); time.sleep(2)
+    if not until(r"FlatPlay *: the menu opens", 5): bad.append(f"{name}: Back does not open the menu")
     forget()  # a game may have been away for a moment while it started
     sh("input keyevent KEYCODE_HOME")
     left = time.monotonic()
@@ -196,6 +199,8 @@ def unity(apk):
         if not until(r"checks held, \d+ failed, microphone " + answer, 20): bad.append(f"{name}: it did not get its answer")
         if f"data files: [{data}]" not in log(): bad.append(f"{name}: it does not find its data file")
         time.sleep(1); picture(name)
+        sh("input keyevent KEYCODE_BACK")
+        if not until(r"FlatDemo *: asked to go back", 10): bad.append(f"{name}: Back does not reach the game's own screen")
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
 
 

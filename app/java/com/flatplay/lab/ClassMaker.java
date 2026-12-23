@@ -88,7 +88,13 @@ final class ClassMaker {
             for (String t : takes) s.append(t.length() == 1 ? t : "L");
             return s.toString();
         }
-        @Override public int compareTo(Method other) { return Arrays.compare(order, other.order); }
+        @Override public int compareTo(Method other) { return compare(order, other.order); }
+    }
+
+    // As Arrays.compare, which Android has only since 13.
+    private static int compare(int[] a, int[] b) {
+        for (int i = 0; i < Math.min(a.length, b.length); i++) if (a[i] != b[i]) return Integer.compare(a[i], b[i]);
+        return a.length - b.length;
     }
 
     private static final class Body {
@@ -162,7 +168,7 @@ final class ClassMaker {
 
         // Every table is sorted, each by the numbers of the one before.
         List<String> strings = new ArrayList<>(names), typeList = new ArrayList<>(types);
-        TreeMap<int[], Method> prototypes = new TreeMap<>(Arrays::compare);
+        TreeMap<int[], Method> prototypes = new TreeMap<>(ClassMaker::compare);
         for (Method m : used) prototypes.put(prototype(m, typeList), m);
         List<int[]> prototypeList = new ArrayList<>(prototypes.keySet());
         for (Method m : used) {

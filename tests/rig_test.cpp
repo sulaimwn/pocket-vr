@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The headset and controllers a phone stands in for (src/phone/rig.h).
 #include "phone/components.h"
+#include "phone/hands.h"
 #include "phone/math.h"
 #include "phone/rig.h"
 
@@ -323,4 +324,53 @@ TEST_CASE("a hand closes only where it arrives, and a poke comes back by itself,
   rig.button(Source::touch, Button::left_grip, 0);
   rig.buttons_read();
   CHECK(clock.run(2).hands[0].squeeze == 0);
+}
+
+TEST_CASE("a bare hand opens, pinches, closes and presses") {
+  const auto span = [](const Joints& all, int a, int b) { return length(all[a].pose.position - all[b].pose.position); };
+  constexpr int thumb = XR_HAND_JOINT_THUMB_TIP_EXT, index = XR_HAND_JOINT_INDEX_TIP_EXT, middle = XR_HAND_JOINT_MIDDLE_TIP_EXT,
+                palm = XR_HAND_JOINT_PALM_EXT, wrist = XR_HAND_JOINT_WRIST_EXT;
+  for (const int side : {0, 1}) {
+    HandState state{};
+    state.aim = {about_y(0.4f), {0.1f, 1.4f, -0.5f}};
+    const auto open = bare_hand(state, side);
+    CHECK(span(open, thumb, index) > 0.06f);
+    CHECK(span(open, wrist, middle) == doctest::Approx(0.185f).epsilon(0.05));
+    // The thumbs are on the inside.
+    const auto across = rotate(inverse(open[wrist].pose.orientation), open[thumb].pose.position - open[wrist].pose.position);
+    CHECK((side ? -across.x : across.x) > 0.04f);
+    state.trigger = 1;
+    const auto pinching = bare_hand(state, side);
+    CHECK(pinch(state) == 1);
+    CHECK(span(pinching, thumb, index) < 0.015f);
+    CHECK(span(pinching, middle, palm) > 0.07f);
+    state.trigger = 0;
+    state.squeeze = 1;
+    const auto fist = bare_hand(state, side);
+    CHECK(span(fist, middle, palm) < 0.045f);
+    CHECK(span(fist, thumb, index) < 0.015f);
+    state.squeeze = 0;
+    state.pointing = true;
+    const auto pressing = bare_hand(state, side);
+    CHECK(length(pressing[index].pose.position - state.aim.position) < 1e-4f);
+    CHECK(dot(forward(pressing[index].pose.orientation), forward(state.aim.orientation)) > 0.98f);
+    CHECK(pinch(state) == 0);
+  }
+}
+
+TEST_CASE("the hand's mesh hangs on its bones, and every face looks outwards") {
+  for (const int side : {0, 1}) {
+    const auto& mesh = hand_mesh(side);
+    const auto& joints = open_hand(side);
+    CHECK(mesh.vertices.size() < 3000);
+    REQUIRE(mesh.indices.size() % 3 == 0);
+    int inwards = 0;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+      const auto &a = mesh.vertices[std::size_t(mesh.indices[i])], &b = mesh.vertices[std::size_t(mesh.indices[i + 1])],
+                 &c = mesh.vertices[std::size_t(mesh.indices[i + 2])];
+      inwards += dot(cross(b.position - a.position, c.position - a.position), a.normal + b.normal + c.normal) <= 0;
+    }
+    CHECK(inwards == 0);
+    for (const auto& vertex : mesh.vertices) CHECK(length(vertex.position - joints[std::size_t(vertex.joint)].pose.position) < 0.09f);
+  }
 }

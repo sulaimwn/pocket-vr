@@ -101,13 +101,15 @@ class GlesImages final : public Images {
     names_.resize(count ? count : info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3);
     fences_.resize(names_.size());
   }
+  GlesImages(std::shared_ptr<Context> context, GLuint theirs)
+      : context_(std::move(context)), names_{theirs}, fences_(1), array_(false), cube_(false), encode_(false), theirs_(true) {}
   ~GlesImages() override {
     std::lock_guard lock(context_->mutex);
     Scope scope(context_->display, context_->idle, context_->context);
     if (!scope) return;
     for (auto fence : fences_)
       if (fence) glDeleteSync(fence);
-    glDeleteTextures(GLsizei(names_.size()), names_.data());
+    if (!theirs_) glDeleteTextures(GLsizei(names_.size()), names_.data());
   }
   // Sampling gives light, not what a screen shows.
   static bool linear(std::int64_t format) {
@@ -161,6 +163,12 @@ class GlesImages final : public Images {
   // On the compositor's context: the GPU waits for the game's rendering.
   void wait(std::uint32_t index) {
     std::lock_guard lock(fence_mutex_);
+    if (theirs_) {
+      GLint format = 0;
+      glBindTexture(GL_TEXTURE_2D, names_[0]);
+      glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+      encode_ = linear(format);
+    }
     if (!fences_[index]) return;
     glWaitSync(fences_[index], 0, GL_TIMEOUT_IGNORED);
     glDeleteSync(fences_[index]);
@@ -176,7 +184,7 @@ class GlesImages final : public Images {
   std::vector<GLuint> names_;
   std::vector<GLsync> fences_;
   std::mutex fence_mutex_;
-  bool array_, cube_, encode_;
+  bool array_, cube_, encode_, theirs_ = false;
 };
 
 class GlesCompositor final : public Compositor {
@@ -231,6 +239,8 @@ class GlesCompositor final : public Compositor {
     out = std::move(images);
     return XR_SUCCESS;
   }
+
+  std::shared_ptr<Images> adopt(std::uint32_t texture) override { return std::make_shared<GlesImages>(context_, texture); }
 
   void present(std::span<const Draw> draws) override {
     std::lock_guard lock(context_->mutex);

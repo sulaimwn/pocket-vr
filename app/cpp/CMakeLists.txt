@@ -24,7 +24,8 @@ endforeach()
 # The headset a phone stands in for, under the name games look for it by.
 add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/layer.vert.inc ${made}/layer.frag.inc
   phone/runtime.cpp phone/actions.cpp phone/layers.cpp phone/compositor_gles.cpp phone/compositor_vulkan.cpp
-  phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/components.cpp phone/vrapi.cpp)
+  phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/components.cpp phone/vrapi.cpp
+  phone/hands.cpp phone/hand_tracking.cpp)
 target_include_directories(openxr_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${made})
 target_include_directories(openxr_loader SYSTEM PRIVATE ${OPENXR_INCLUDE})
 target_link_libraries(openxr_loader PRIVATE android log EGL GLESv3 vulkan)
@@ -34,15 +35,9 @@ target_link_options(openxr_loader PRIVATE -Wl,--version-script=${CMAKE_CURRENT_S
 
 # The older system's name, and the parts of the C++ library its plugins took from it (old_names.cpp).
 add_library(vrapi SHARED phone/old_names.cpp)
-set(old_cxx __dynamic_cast __cxa_allocate_exception __cxa_begin_catch __cxa_current_primary_exception __cxa_decrement_exception_refcount
-  __cxa_end_catch __cxa_free_exception __cxa_increment_exception_refcount __cxa_rethrow __cxa_rethrow_primary_exception __cxa_throw
-  __cxa_uncaught_exceptions __cxa_pure_virtual __gxx_personality_v0 __cxa_allocate_dependent_exception __cxa_free_dependent_exception
-  __cxa_call_unexpected __cxa_current_exception_type __cxa_demangle __cxa_get_globals __cxa_get_globals_fast _ZNSt9exceptionD2Ev
-  _ZSt9terminatev _ZTISt9exception _ZTIv _ZTVN10__cxxabiv117__class_type_infoE _ZTVN10__cxxabiv120__si_class_type_infoE
-  _ZTVN10__cxxabiv121__vmi_class_type_infoE _ZTISt8bad_cast _ZTVSt8bad_cast _ZNSt8bad_castD1Ev _ZTISt9bad_alloc _ZTVSt9bad_alloc
-  _ZNSt9bad_allocD1Ev _ZTISt10bad_typeid _ZTVSt10bad_typeid _ZNSt10bad_typeidD1Ev _ZTISt20bad_array_new_length
-  _ZTVSt20bad_array_new_length _ZNSt20bad_array_new_lengthD1Ev _ZTISt16bad_array_length _ZTVSt16bad_array_length _ZNSt16bad_array_lengthD1Ev)
-set(old_unwind _Unwind_Resume _Unwind_RaiseException _Unwind_DeleteException)
+file(STRINGS phone/old_names.txt old_cxx)
+file(STRINGS phone/old_unwind.txt old_unwind)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS phone/old_names.txt phone/old_unwind.txt)
 # The NDK's unwinder keeps its names to itself: a copy shows them.
 file(GLOB unwinder ${ANDROID_TOOLCHAIN_ROOT}/lib/clang/*/lib/linux/${CMAKE_SYSTEM_PROCESSOR}/libunwind.a)
 list(GET unwinder 0 unwinder)
@@ -60,7 +55,7 @@ endforeach()
 target_link_options(vrapi PRIVATE -Wl,--version-script=${made}/vrapi.map -Wl,--no-as-needed)
 target_link_libraries(vrapi PRIVATE ${made}/libunwind_shown.a openxr_loader)
 
-add_library(no_camera SHARED phone/no_camera.cpp)
+add_library(absent SHARED phone/absent.cpp)
 
 # Our own small game: the built-in demo, and what the tests look at.
 foreach(kind gles vulkan)

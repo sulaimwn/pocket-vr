@@ -185,4 +185,5 @@ public class UnityPlayerActivity extends Activity {
     }
 
     @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); }
+    @Override public void onBackPressed() { Log.i("FlatDemo", "asked to go back"); }
 }

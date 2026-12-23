@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.XmlResourceParser;
+import android.os.Build;
 import android.os.Bundle;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -41,10 +42,15 @@ final class Importer {
         Refused(String why) { super(why); }
     }
 
-    private static final String WIDE = "lib/arm64-v8a/", NARROW = "lib/armeabi", ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String NARROW = "lib/armeabi", ANDROID = "http://schemas.android.com/apk/res/android";
 
     private static final String INCOMING = ".incoming-", REPLACED = ".replaced-";
     private static final ReentrantLock BUSY = new ReentrantLock();
+
+    // A build for an emulator's own processor, for tests, takes a game's libraries for that one.
+    private static String wide(Context context) {
+        return context.getApplicationInfo().nativeLibraryDir.endsWith("x86_64") ? "lib/x86_64/" : "lib/arm64-v8a/";
+    }
 
     private Importer() {}
 
@@ -153,8 +159,11 @@ final class Importer {
         try (ZipFile zip = new ZipFile(file)) {
             if (zip.getEntry("AndroidManifest.xml") != null) return games;
             for (ZipEntry entry : Collections.list(zip.entries())) {
-                if (entry.getName().toLowerCase(Locale.ROOT).endsWith(".apk")) games.add(entry.getName());
-                else if (Extra.of(entry.getName()) != null) extras.add(entry.getName());
+                String name = entry.getName();
+                // A Mac writes a small twin of each file, with the same ending.
+                if (entry.isDirectory() || name.startsWith("__MACOSX/") || name.substring(name.lastIndexOf('/') + 1).startsWith(".")) continue;
+                if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) games.add(name);
+                else if (Extra.of(name) != null) extras.add(name);
             }
         } catch (IOException e) {
             return games;  // it is said later what this is not
@@ -166,14 +175,18 @@ final class Importer {
     private static Game addAll(Context context, File games, File archive, List<String> inside, Progress progress, Runnable replacing)
             throws IOException, Refused {
         Game last = null;
+        Refused first = null;
         try (ZipFile zip = new ZipFile(archive)) {
             for (String name : inside) {
                 try (InputStream in = zip.getInputStream(zip.getEntry(name))) {
                     Extra extra = Extra.of(name);
                     last = extra != null ? extra.add(context, in, progress) : add(context, games, in, progress, replacing);
+                } catch (Refused e) {  // the rest may be fine
+                    if (first == null) first = e;
                 }
             }
         }
+        if (last == null && first != null) throw first;
         return last;
     }
 
@@ -185,7 +198,8 @@ final class Importer {
             if (notes.containsKey(note)) return !notes.getBoolean(note);
         }
         try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
-            ZipEntry settings = zip.getEntry("assets/bin/Data/settings.xml");
+            if (zip.getEntry("assets/unity_obb_guid") != null) return true;  // which data file is this APK's
+            ZipEntry settings = zip.getEntry("assets/bin/Data/settings.xml");  // of older Unity versions
             if (settings == null) return false;
             ByteArrayOutputStream text = new ByteArrayOutputStream();
             try (InputStream in = zip.getInputStream(settings)) {
@@ -197,15 +211,41 @@ final class Importer {
 
     private static PackageInfo read(PackageManager packages, File apk) throws Refused {
         PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES | PackageManager.GET_META_DATA);
-        if (info == null || info.applicationInfo == null) throw new Refused("This is not a game file Android can read.");
+        if (info == null || info.applicationInfo == null) {
+            int wanted = needs(packages, apk);
+            throw new Refused(wanted > Build.VERSION.SDK_INT ? "This game needs a newer Android than your phone has (API " + wanted + ")." : "This is not a game file Android can read.");
+        }
         info.applicationInfo.sourceDir = info.applicationInfo.publicSourceDir = apk.getPath();
         return info;
     }
 
-    private static void describe(PackageManager packages, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
-        CharSequence label = packages.getApplicationLabel(info.applicationInfo);
+    // Android reads nothing of a file that is made for later versions of it.
+    private static int needs(PackageManager packages, File apk) {
+        ApplicationInfo unread = new ApplicationInfo();
+        unread.sourceDir = unread.publicSourceDir = apk.getPath();
+        try {
+            AssetManager assets = packages.getResourcesForApplication(unread).getAssets();
+            for (int cookie = 1; cookie < 32; cookie++) {
+                try (XmlResourceParser xml = assets.openXmlResourceParser(cookie, "AndroidManifest.xml")) {
+                    for (int at = xml.next(); at != XmlPullParser.END_DOCUMENT; at = xml.next())
+                        if (at == XmlPullParser.START_TAG && xml.getName().equals("uses-sdk")) {
+                            int least = xml.getAttributeIntValue(ANDROID, "minSdkVersion", 0);
+                            if (least > Build.VERSION.SDK_INT) return least;
+                        }
+                } catch (IOException none) {
+                    // Android's own files have none, or another.
+                }
+            }
+        } catch (PackageManager.NameNotFoundException | XmlPullParserException | RuntimeException unknown) {
+            // Then it is no such file.
+        }
+        return 0;
+    }
+
+    private static void describe(Context context, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
+        CharSequence label = context.getPackageManager().getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(info), wantsExtra(info), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info), prepared);
     }
 
     /** For 64-bit processors, or else for the older 32-bit ones. */
@@ -218,14 +258,14 @@ final class Importer {
         }
         return names;
     }
-    private static Map<String, String> names(PackageInfo info) throws IOException {
-        Set<String> wide = libraries(info, WIDE);
+    private static Map<String, String> names(Context context, PackageInfo info) throws IOException {
+        Set<String> wide = libraries(info, wide(context));
         return wide.isEmpty() ? Names.of(libraries(info, NARROW), true) : Names.of(wide, false);
     }
 
     /** For a game that was added by an older version of this app: what that did not keep. */
     static Game complete(Context context, Game game) throws IOException, Refused {
-        describe(context.getPackageManager(), read(context.getPackageManager(), game.apk()), game.home, game.screen, game.prepared);
+        describe(context, read(context.getPackageManager(), game.apk()), game.home, game.screen, game.prepared);
         return Game.read(game.home);
     }
 
@@ -261,7 +301,7 @@ final class Importer {
         if (manifest.split) throw new Refused("This is only one part of a game. It needs the whole APK.");
         if (manifest.screen == null) throw new Refused("This file has no game to start.");
 
-        Set<String> names = libraries(info, WIDE);
+        Set<String> names = libraries(info, wide(context));
         try (ZipFile zip = new ZipFile(apk)) {
             if (names.isEmpty()) {
                 Set<String> narrow = libraries(info, NARROW);
@@ -275,13 +315,13 @@ final class Importer {
             for (String library : names) {
                 if (!prepared && Names.isOurs(library)) continue;
                 File file = new File(libraries, library);
-                try (InputStream in = zip.getInputStream(zip.getEntry(WIDE + library)); FileOutputStream out = new FileOutputStream(file)) {
+                try (InputStream in = zip.getInputStream(zip.getEntry(wide(context) + library)); FileOutputStream out = new FileOutputStream(file)) {
                     copy(in, out, null);
                     Game.sync(out);
                 }
                 file.setReadOnly();
             }
-            describe(packages, info, folder, manifest.screen, prepared);
+            describe(context, info, folder, manifest.screen, prepared);
             Icons.keep(packages, app, folder);
         }
         return info.packageName;

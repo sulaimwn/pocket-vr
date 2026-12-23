@@ -119,9 +119,16 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     // opens over it later (a page, a question) is seen as it is.
     private Activity player;
     private int session;
+    private boolean late;  // it only took over from the one that played, which was closing
     private void watch() {
         int now = PhoneRuntime.playing();
+        if (now == 0 && late) {  // and it is a page of the game's own
+            detach();
+            player = null;
+            late = false;
+        }
         if (now == 0 || now == session && player != null && !player.isFinishing() && !player.isDestroyed()) return;
+        late = now == session;
         session = now;
         player = front;
     }
@@ -315,7 +322,9 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 if (alive > 0) return;
             }
             if (!asked) Report.step(PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
-            Running.end(GameContext.current().getBaseContext().getDataDir());  // this app's folder, not the game's
+            Context app = GameContext.current().getBaseContext();
+            Running.stopServices(app);
+            Running.end(app.getDataDir());  // this app's folder, not the game's
             android.os.SystemClock.sleep(asked ? 1500 : 500);
             android.os.Process.killProcess(android.os.Process.myPid());
         }, "flat-quit").start();
@@ -397,8 +406,9 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (Build.VERSION.SDK_INT < 33 || !backs.add(a)) return;
         a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, () -> {
             if (a != activity) {
+                // As a key, which some games read themselves, and else as Android's own way back.
                 a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
-                a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
+                if (!a.getWindow().getDecorView().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))) a.onBackPressed();
             } else if (menu == null) openMenu();
             else closeMenu();
         });
@@ -504,6 +514,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
     @Override
     public void openMenu() {
+        android.util.Log.i("FlatPlay", "the menu opens");
         if (menu != null || root == null) return;
         controls.letGo();
         controls.setVisibility(View.GONE);
