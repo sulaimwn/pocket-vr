@@ -82,7 +82,7 @@ final class FullReport {
             case ApplicationExitInfo.REASON_USER_REQUESTED: why = "it was closed"; break;
             default: why = "reason " + end.getReason() + ", status " + end.getStatus(); break;
         }
-        return why + (end.getDescription() == null ? "" : " [" + end.getDescription() + "]");
+        return why + (end.getDescription() == null || end.getDescription().isEmpty() ? "" : " [" + end.getDescription() + "]");
     }
 
     // A crash's own notes, from Android 12 on. They are packed data for native crashes.

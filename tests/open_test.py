@@ -93,7 +93,9 @@ def demo(source, package, name):
         (out / f"{name}-leaving.txt").write_text(log(), encoding="utf-8"); picture(f"{name}-leaving")
         bad.append(f"{name}: leaving did not stop its session")
     adb("logcat", "-c")
-    sh(f"am start -n {APP}/.GameActivity 2>/dev/null; true")
+    orders(); time.sleep(4)
+    if not tap_text("Continue"): bad.append(f"{name}: the game cannot be continued")
+    elif not until(r"FlatDemo.*state 5", 30): bad.append(f"{name}: continuing did not bring it back")
     pid = sh(f"pidof {APP}:game").strip()
     print(f"{name}: game process {pid}")
     keep(name)
@@ -110,6 +112,15 @@ def tap(what):
             return sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}") or True
         time.sleep(1)
     return False
+
+
+def tap_text(what):
+    sh("uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
+    found = re.search(r'text="' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
+    if not found: return False
+    x0, y0, x1, y1 = map(int, found.groups())
+    sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}")
+    return True
 
 
 def unity(apk):

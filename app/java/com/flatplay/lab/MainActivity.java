@@ -285,7 +285,8 @@ public final class MainActivity extends Activity {
             } catch (IllegalArgumentException gone) {
                 continue;
             }
-            if (screen != null && screen.getClassName().equals(GameActivity.class.getName()) && task.getTaskInfo().numActivities > 0) return task;
+            // By its name in the manifest: a leaving game takes its task away with it.
+            if (screen != null && screen.getClassName().equals("com.flatplay.lab.GameActivity")) return task;
         }
         return null;
     }

@@ -49,6 +49,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private final SensorManager sensors;
     private Activity activity;       // the one the window is over
     private FrameLayout root;
+    private View waiting;            // the words shown until the game's first picture
     private PhoneControls controls;
     private View menu;
     private Surface picture;
@@ -138,6 +139,16 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         controls = new PhoneControls(a, settings, this);
         root.addView(view);
         root.addView(controls);
+        if (PhoneRuntime.pictures() == 0) {
+            android.widget.TextView words = new android.widget.TextView(a);
+            words.setText("Starting the game...\nThis can take a minute.");
+            words.setTextColor(0xffc0c0c0);
+            words.setTextSize(18);
+            words.setGravity(Gravity.CENTER);
+            waiting = words;
+            root.addView(waiting, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        }
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
@@ -189,6 +200,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             firstAt = time;
             firstCount = count;
             Report.step("the game's picture is on the screen");
+            if (waiting != null) waiting.setVisibility(View.GONE);
         }
         double seconds = (time - firstAt) * 1e-9;
         if (firstAt == 0 || seconds < (noted == 0 ? 15 : 60 * noted) || noted > 5) return;
