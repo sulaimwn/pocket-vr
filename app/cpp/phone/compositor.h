@@ -4,6 +4,7 @@
 #pragma once
 #include "phone/xr.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,7 @@ class Screen {
   };
   void set(ANativeWindow* window);  // takes the reference; null when it goes away
   Current current() const;
+  std::atomic<std::uint32_t> pictures{0};  // how many it has shown
 
  private:
   mutable std::mutex mutex_;

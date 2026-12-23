@@ -59,5 +59,7 @@ final class PhoneRuntime {
     static native void release(int hand);
     static native void tap(float x, float y);
     static native void recenter();
+    /** How many pictures of the game the screen has shown. */
+    static native int pictures();
     static native void set(int setting, float value);
 }

@@ -335,6 +335,7 @@ class VulkanCompositor final : public Compositor {
     result = vkQueuePresentKHR(device_->queue, &show);
     next_ = (next_ + 1) % frames_.size();
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) lose_swapchain(result);
+    else screen().pictures.fetch_add(1, std::memory_order_relaxed);
   }
 
  private:

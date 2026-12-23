@@ -83,6 +83,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
     @Override
     public void onActivityCreated(Activity a, Bundle state) {
+        alive++;
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
@@ -94,6 +95,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         attachWhenReady(a, 0);
         takeBack(a);
         gyroTime = 0;
+        if (firstAt != 0) {  // the time away does not count
+            firstAt = System.nanoTime();
+            firstCount = PhoneRuntime.pictures();
+        }
         if (sensors != null) {
             Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
             if (gyro != null) sensors.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME);
@@ -175,14 +180,31 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
+    // For the report: when the first picture came, and how many a second there are after a while.
+    private long looked, firstAt;
+    private int firstCount, noted;
+    private void note(long time) {
+        int count = PhoneRuntime.pictures();
+        if (count > 0 && firstAt == 0) {
+            firstAt = time;
+            firstCount = count;
+            Report.step("the game's picture is on the screen");
+        }
+        double seconds = (time - firstAt) * 1e-9;
+        if (firstAt == 0 || seconds < (noted == 0 ? 15 : 60 * noted) || noted > 5) return;
+        noted++;
+        Report.step(String.format(java.util.Locale.ROOT, "%.1f pictures a second in %.0f seconds", (count - firstCount) / seconds, seconds));
+        firstAt = time;
+        firstCount = count;
+    }
+
     // Some games bring the phone's bars back. Those the player swiped in go by themselves and do not count.
-    private long barsLooked;
-    private void keepBarsHidden(long time) {
-        if (Build.VERSION.SDK_INT < 30 || activity == null || time - barsLooked < 500_000_000L) return;
-        barsLooked = time;
+    private void keepBarsHidden() {
+        if (Build.VERSION.SDK_INT < 30 || activity == null) return;
         View decor = activity.getWindow().getDecorView();
         android.view.WindowInsets insets = decor.getRootWindowInsets();
-        if (insets == null || !insets.isVisible(android.view.WindowInsets.Type.systemBars())) return;
+        if (insets == null || !insets.isVisible(android.view.WindowInsets.Type.statusBars())
+                && !insets.isVisible(android.view.WindowInsets.Type.navigationBars())) return;
         activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
         hideBars(decor);
         android.view.WindowInsetsController bars = decor.getWindowInsetsController();
@@ -206,6 +228,20 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onActivityDestroyed(Activity a) {
         if (a == activity) detach();
         back = null;
+        // A game that leaves for good often keeps its threads. The next one needs a process of its own.
+        if (--alive > 0 || !a.isFinishing()) return;
+        if (!quitting) Report.step(PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
+        end();
+    }
+
+    private int alive;
+    private boolean quitting;
+    private static void end() {
+        // Not from this thread, which the game can hold up.
+        new Thread(() -> {
+            android.os.SystemClock.sleep(1500);
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, "flat-quit").start();
     }
 
     @Override public void onActivityStarted(Activity a) {}
@@ -368,7 +404,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         padTime = time;
         // Slow near the middle, 150 degrees a second at the edge.
         float speed = 2.6f * settings.lookSpeed * dt;
-        keepBarsHidden(time);
+        if (time - looked > 500_000_000L) {
+            looked = time;
+            keepBarsHidden();
+            note(time);
+        }
         if (padX != 0 || padY != 0)
             PhoneRuntime.look(-padX * Math.abs(padX) * speed, padY * Math.abs(padY) * speed * 0.7f);
     }
@@ -398,12 +438,9 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             @Override
             public void quit() {
                 Activity a = activity;
-                // A game may never leave its activity, or keep its threads after it: end it as
-                // swiping it away would. Not from this thread, which the game can hold up.
-                new Thread(() -> {
-                    android.os.SystemClock.sleep(1500);
-                    android.os.Process.killProcess(android.os.Process.myPid());
-                }, "flat-quit").start();
+                // A game may never leave its activity: end it as swiping it away would.
+                quitting = true;
+                end();
                 closeMenu();
                 if (a != null) a.finishAndRemoveTask();
             }

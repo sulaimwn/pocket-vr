@@ -285,6 +285,8 @@ class GlesCompositor final : public Compositor {
     if (!eglSwapBuffers(context_->display, surface_)) {
       PHONE_WARN("eglSwapBuffers failed: 0x%x", eglGetError());
       lost_ = true;
+    } else {
+      screen().pictures.fetch_add(1, std::memory_order_relaxed);
     }
     if (std::exchange(lost_, false)) {
       eglMakeCurrent(context_->display, context_->idle, context_->idle, context_->context);
