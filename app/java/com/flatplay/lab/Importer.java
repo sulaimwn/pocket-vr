@@ -92,6 +92,16 @@ final class Importer {
         }
     }
 
+    /** A data file on its own. Nobody tidies up meanwhile: half a copy looks like one that was cut short. */
+    static Game add(Context context, Extra data, InputStream source, Progress progress) throws IOException, Refused {
+        BUSY.lock();
+        try {
+            return data.add(context, source, progress);
+        } finally {
+            BUSY.unlock();
+        }
+    }
+
     /** Puts right what an update left behind when Android ended this app halfway. */
     static void recover(Context context) {
         if (!BUSY.tryLock()) return;  // a game is being added right now
@@ -242,7 +252,7 @@ final class Importer {
         PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES | PackageManager.GET_META_DATA);
         if (info == null || info.applicationInfo == null) {
             int wanted = needs(packages, apk);
-            throw new Refused(wanted > Build.VERSION.SDK_INT ? "This game needs a newer Android than your phone has (API " + wanted + ")." : "This is not a game file Android can read.");
+            throw new Refused(wanted > Build.VERSION.SDK_INT ? "This game needs a newer Android than your phone has (API " + wanted + ")." : "This is not a game file Android can read. It may be damaged: download it again.");
         }
         info.applicationInfo.sourceDir = info.applicationInfo.publicSourceDir = apk.getPath();
         return info;

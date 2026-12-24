@@ -360,7 +360,7 @@ public final class MainActivity extends Activity {
                 try {
                     if (item.isStrange()) {
                         extra = item.name == null ? null : Extra.naming(app.getApplicationContext(), item.name);
-                        if (extra == null) {
+                        if (extra == null && !item.ends(".apk")) {  // a damaged one is refused below, as a game
                             strange.add(item);
                             continue;
                         }
@@ -377,7 +377,7 @@ public final class MainActivity extends Activity {
                 String result, trouble = null;
                 try (InputStream in = item.source.open()) {
                     Game game = item.isArchive() ? Importer.add(app.getApplicationContext(), in, progress, app::stopGame, item.home, data)
-                            : data != null ? data.add(app.getApplicationContext(), in, progress)
+                            : data != null ? Importer.add(app.getApplicationContext(), data, in, progress)
                             : Importer.add(app.getApplicationContext(), in, progress, app::stopGame);
                     added = game;
                     result = game.label + " is ready.";
