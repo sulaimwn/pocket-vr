@@ -54,6 +54,8 @@ jobs:
         run: |
           javac -cp "out/app/classes:$ANDROID_HOME/platforms/android-36/android.jar" -d out/profile_test tests/ProfileTest.java
           java -cp out/app/classes:out/profile_test com.flatplay.lab.ProfileTest app/cpp/phone/moves.cpp
+      - name: Fingers on the touch controls, and what the head and hands do then
+        run: bash tests/touch/run.sh
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: out/*.apk, retention-days: 30 }
   # What a store may take leaves a few things out (docs/how-it-works.md). Nobody gets it yet, but it has to keep building.

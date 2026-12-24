@@ -277,9 +277,10 @@ def screens():
         time.sleep(wait)
         if name: look(name)
     d = int(re.search(r"(\d+)\s*$", sh("wm density")).group(1)) / 160
-    corner = lambda x, y: f"{1560 - x * d:.0f} {720 - y * d:.0f}"
     orders(add="demo", open="com.flatplay.demo.vulkan")
     if not until(r"FlatDemo.*frame 120", 90): bad.append("screens: the demo did not run")
+    w, h, _ = picture("screens-size"); w /= d; h /= d  # in dp, held sideways as the game is
+    corner = lambda x, y: f"{(w - x) * d:.0f} {(h - y) * d:.0f}"
     sh(f"am force-stop {APP}"); orders(); time.sleep(4); look("library")
     go("Settings", "settings")
     go('[^"]*Make your own', "name"); go("OK", "like")
@@ -297,15 +298,17 @@ def screens():
     if not until(r"FlatDemo.*frame 120", 90): bad.append("screens: the demo did not run with it")
     time.sleep(3); look("game")
     crouches("screens-game", 262, 110)
-    # Over a game the app's own window cannot be read: by where things are on this screen.
-    press = lambda x, y, name="", wait=1.5: (sh(f"input tap {x} {y}"), time.sleep(wait), name and look(name))
-    press(780, 63, "menu"); press(948, 279, "game-editor"); press(865, 325, "game-picker"); press(141, 170, "game-crouches"); press(1277, 663, "game-button")
-    sh("input keyevent KEYCODE_BACK"); time.sleep(1.5); press(693, 325, "game-changed", 3)
+    # Over a game the app's own window cannot be read: by where things are (PhoneMenu, PadEditor), in dp.
+    press = lambda x, y, name="", wait=1.5: (sh(f"input tap {x * d:.0f} {y * d:.0f}"), time.sleep(wait), name and look(name))
+    low, wide = h - max(4, (h - 332) / 2) - 26.5, w - 40
+    press(w / 2, 36, "menu"); press(w / 2 + 96, 159, "game-editor"); press(w / 2, low - 138, "game-picker")
+    press(14 + (wide * 1.9 / 2.9 - 24) / 8, 97, "game-crouches"); press(26 + wide * 2.4 / 2.9, h - 32, "game-button")
+    sh("input keyevent KEYCODE_BACK"); time.sleep(1.5); press(w / 2, low - 184, "game-changed", 3)
     kept = sh(f"su 0 cat /data/data/{APP}/files/controls/my-controls.txt")
     if kept.count("tap crouch") != 2: bad.append("screens: the button made over the game was not kept")
     crouches("screens-game-again", 262, 110)
-    press(780, 63); press(607, 279, "profiles")
-    for i in range(1, 9): sh("input swipe 780 600 780 200 300"); time.sleep(0.7)
+    press(w / 2, 36); press(w / 2 - 98, 159, "profiles")
+    for i in range(1, 9): sh(f"input swipe {w * d / 2:.0f} {h * d * 0.83:.0f} {w * d / 2:.0f} {h * d * 0.28:.0f} 300"); time.sleep(0.7)
     look("profiles-end")
     keep("screens")
 
