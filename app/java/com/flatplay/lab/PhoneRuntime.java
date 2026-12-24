@@ -81,8 +81,8 @@ final class PhoneRuntime {
     static native void let(int hand);
     /** A move of the whole arm, which this hand makes or leads (rig.h). */
     static native void begin(int move, int hand);
-    /** Its button is let go; a slash goes the way (x, y), y up, or to and fro without one. */
-    static native void end(int move, float x, float y);
+    /** Its button is let go; a slash goes the way (x, y), y up, or to and fro without one. The hands that open by it: 1 left, 2 right. */
+    static native int end(int move, float x, float y);
     /** All moves stop where they are, and nothing is thrown. */
     static native void drop();
     /** The wrist turns by these angles about the view's axes: right, up, towards the player. */

@@ -46,7 +46,6 @@ final class PhoneControls extends View {
         float x, y, r;        // pixels
         float dx, dy;         // a stick's tilt
         boolean pressed, latched;
-        int moves;            // the hand that makes its move
         long since;
 
         Control(String name, String label, int kind, int hand, float radius, String side, float homeX, float homeY) {
@@ -130,7 +129,7 @@ final class PhoneControls extends View {
         if (w <= 0 || h <= 0) return;
         // A narrow screen shrinks the whole pad rather than overlap its halves.
         float unit = dp * Math.min(1, Math.min(w / (640 * dp), h / (320 * dp))) * settings.scale;
-        unit = Math.min(unit, Math.min(w / 600, h / 285));  // however large the player wants them
+        unit = Math.min(unit, Math.min(w / 620, h / 312));  // however large the player wants them
         for (Control c : controls) {
             c.r = c.radius * unit;
             float[] moved = settings.place(c.name);
@@ -282,6 +281,7 @@ final class PhoneControls extends View {
             if (settings.climbs) {
                 finger.arm = finger.hand = hand;
                 PhoneRuntime.reach(hand, across(x), upward(y));
+                press(grip(hand), true);  // as the Grab button: the hand holds something
                 return;
             }
             finger.hand = hand;
@@ -315,11 +315,13 @@ final class PhoneControls extends View {
             c.since = finger.start;
             int move = c.kind - MOVE, hand = mainHand();
             // Punches come from both hands in turn. With something in one of them, that one stabs.
-            if (move == PhoneRuntime.PUNCH && !holds(0) && !holds(1)) hand = lastPunch < 0 ? hand : 1 - lastPunch;
+            if (move == PhoneRuntime.PUNCH && !oneRemote() && holds(0) == holds(1)) hand = lastPunch < 0 ? hand : 1 - lastPunch;
             if (move == PhoneRuntime.PUNCH) lastPunch = hand;
             // What one hand holds then is the bow: the other draws.
-            if (move == PhoneRuntime.BOW && holds(0) != holds(1)) hand = 1 - hand;
-            c.moves = hand;
+            if (move == PhoneRuntime.BOW && !oneRemote() && holds(0) != holds(1)) hand = 1 - hand;
+            // Some games hold with the trigger.
+            boolean left = trigger(PhoneRuntime.LEFT_TRIGGER), right = trigger(PhoneRuntime.RIGHT_TRIGGER);
+            if (move == PhoneRuntime.THROW && !oneRemote() && holds(0) == holds(1) && left != right) hand = left ? 0 : 1;
             PhoneRuntime.begin(move, hand);
         } else if (c.kind >= 0) {
             c.since = finger.start;
@@ -341,8 +343,17 @@ final class PhoneControls extends View {
         return c.pressed || c.latched;
     }
 
+    private boolean trigger(int kind) {
+        for (Control c : controls) if (c.kind == kind) return c.pressed;
+        return false;
+    }
+
+    // Gear VR and Oculus Go: the game sees only what is in the right hand (vrapi.cpp).
+    private boolean oneRemote() { return settings.hands == 2; }
+
     // The one that holds something, or the player's better one.
     private int mainHand() {
+        if (oneRemote()) return 1;
         return holds(0) != holds(1) ? holds(0) ? 0 : 1 : settings.leftHanded ? 0 : 1;
     }
 
@@ -358,8 +369,8 @@ final class PhoneControls extends View {
     private void finish(Control c, float x, float y) {
         int move = c.kind - MOVE;
         c.pressed = false;
-        PhoneRuntime.end(move, x, y);
-        if (move == PhoneRuntime.THROW || move == PhoneRuntime.BOW) unlatch(c.moves);
+        int opens = PhoneRuntime.end(move, x, y);
+        for (int hand = 0; hand < 2; hand++) if ((opens & 1 << hand) != 0) unlatch(hand);
     }
 
     private static boolean grips(Control c) { return c.kind == PhoneRuntime.LEFT_GRIP || c.kind == PhoneRuntime.RIGHT_GRIP; }
@@ -424,6 +435,7 @@ final class PhoneControls extends View {
         }
         if (c == null) {
             if (finger.arm >= 0) {
+                press(grip(finger.arm), false);
                 lifted[finger.arm] = 0;
             } else if (finger.hand >= 0) {
                 PhoneRuntime.release(finger.hand);

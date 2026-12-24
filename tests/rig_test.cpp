@@ -9,6 +9,8 @@
 
 #include <doctest/doctest.h>
 
+#include <deque>
+
 using namespace flat::phone;
 
 namespace {
@@ -328,8 +330,34 @@ TEST_CASE("a hand closes only where it arrives, and a poke comes back by itself,
   CHECK(clock.run(2).hands[0].squeeze == 0);
 }
 
+namespace {
+// A throw as games see it: what the hand did when it opened, and how fast it was by their different measures.
+struct Throw {
+  bool opened = false;
+  XrVector3f told{}, frame{}, mean{};  // by the runtime; since the last frame; over a quarter of a second, as Unity's kit does
+  XrVector3f place{};                  // of the hand, from the head
+};
+Throw throw_seen(Rig& rig, std::int64_t& now, float rate, int hand, Component by = Component::squeeze) {
+  Throw out;
+  std::deque<XrVector3f> places;
+  for (int i = 0; i < int(rate * 1.2f); ++i) {
+    const auto s = rig.advance(now += std::int64_t(1e9 / rate));
+    rig.buttons_read();
+    const auto& h = s.hands[std::size_t(hand)];
+    places.push_front(h.grip.position);
+    const bool open = (by == Component::squeeze ? h.squeeze : h.trigger) == 0;
+    if (open && !out.opened) {
+      const auto frames = std::min<std::size_t>(places.size() - 1, std::size_t(std::lround(rate / 4)));
+      out = {true, h.linear, (places[0] - places[1]) * rate, (places[0] - places[frames]) * (rate / float(frames)), h.grip.position - s.head.position};
+    }
+    CHECK(open == out.opened);  // it stays open
+  }
+  return out;
+}
+}  // namespace
+
 TEST_CASE("a throw draws the hand back, then lets go at full speed where the player looks") {
-  for (const float rate : {30.f, 60.f, 90.f}) {
+  for (const float rate : {30.f, 60.f, 72.f, 90.f, 120.f}) {
     CAPTURE(rate);
     Rig rig;
     std::int64_t now = 1;
@@ -345,66 +373,100 @@ TEST_CASE("a throw draws the hand back, then lets go at full speed where the pla
       s = run();
       CHECK(s.hands[1].squeeze == 1);
     }
-    CHECK(s.hands[1].grip.position.x > 0);  // behind the eyes
+    CHECK(s.hands[1].grip.position.x > 0.2f);  // behind the eyes
     CHECK(length(s.hands[1].linear) < 0.05f);
-    rig.end(Move::fling, 0, 0);
+    CHECK(rig.end(Move::fling, 0, 0) == 2);
     rig.button(Source::touch, Button::right_grip, 0);  // the controls let go at once, the hand when it should
-    auto before = s;
-    bool open = false;
-    for (int i = 0; i < int(rate) && !open; ++i) {
-      before = s;
-      s = run();
-      open = s.hands[1].squeeze == 0;
-    }
-    REQUIRE(open);
-    const auto &v = s.hands[1].linear, seen = (s.hands[1].grip.position - before.hands[1].grip.position) * rate;
-    CHECK(length(seen) > 5.5f);  // what a game measures itself
-    CHECK(length(v) > 5);        // and what it is told
-    for (const auto& way : {v, seen}) {
+    const auto seen = throw_seen(rig, now, rate, 1);
+    REQUIRE(seen.opened);
+    CHECK(length(seen.frame) > 6);
+    CHECK(length(seen.told) > 5);
+    CHECK(length(seen.mean) * 1.5f > 5.5f);
+    CHECK(length(seen.mean) * 1.5f < 9);
+    for (const auto& way : {seen.told, seen.frame, seen.mean}) {
       CHECK(dot(normalized(way), {-1, 0, 0}) > 0.96f);
       CHECK(way.y > 0);
       CHECK(std::abs(way.z) < 0.6f);
     }
-    s = run();  // the frame after that is as fast: a game that looks late sees a throw, too
-    CHECK(s.hands[1].linear.x < -4);
-    for (int i = 0; i < int(rate); ++i) s = run();
-    CHECK(length(s.hands[1].linear) < 0.05f);
+    CHECK(seen.place.x < -0.4f);  // in front of the player
+    s = run();
+    CHECK(length(s.hands[1].linear) < 0.1f);
     CHECK(s.hands[1].squeeze == 0);
   }
 }
 
-TEST_CASE("a throw is as strong as it was held and set, and a grip still pressed does not catch again") {
-  const auto speed = [](int frames, float strength) {
+TEST_CASE("a throw is as strong as it was held and set, whichever way a game measures it") {
+  const auto thrown = [](int frames, float strength, Button button) {
     Rig rig;
     Clock clock{rig};
     rig.set(Setting::throw_strength, strength);
-    rig.button(Source::touch, Button::left_trigger, 1);  // some games hold with this one
+    rig.button(Source::touch, button, 1);  // some games hold with the trigger
     clock.run(30);
     rig.buttons_read();
     rig.begin(Move::fling, 0);
     clock.run(frames);
-    rig.end(Move::fling, 0, 0);
-    float then = 0;  // when it lets go
-    bool opened = false;
-    for (int i = 0; i < 90; ++i) {
-      const auto s = clock.run();
-      if (s.hands[0].trigger == 0 && !opened) {
-        then = length(s.hands[0].linear);
-        opened = true;
-      }
-      CHECK((s.hands[0].trigger == 0) == opened);  // and stays open
-    }
-    CHECK(opened);
-    rig.button(Source::touch, Button::left_trigger, 0);
+    CHECK(rig.end(Move::fling, 0, 0) == 1);
+    // The button is held down all the while: the hand does not catch again until it is pressed anew.
+    const auto by = button == Button::left_grip ? Component::squeeze : Component::trigger;
+    const auto out = throw_seen(rig, clock.now, 60, 0, by);
+    CHECK(out.opened);
+    rig.button(Source::touch, button, 0);
     rig.buttons_read();
     clock.run();
-    rig.button(Source::touch, Button::left_trigger, 1);
-    CHECK(clock.run().hands[0].trigger == 1);  // pressed anew
-    return then;
+    rig.button(Source::touch, button, 1);
+    const auto s = clock.run();
+    CHECK((by == Component::squeeze ? s.hands[0].squeeze : s.hands[0].trigger) == 1);
+    CHECK(normalized(out.mean).z < -0.9f);  // ahead, also for who looks a long time back
+    return out;
   };
-  CHECK(speed(1, 1) > 2.5f);  // a mere touch is a throw, too
-  CHECK(speed(60, 1) > speed(1, 1) * 1.5f);
-  CHECK(speed(60, 2) > speed(60, 1) * 1.6f);
+  for (const auto button : {Button::left_grip, Button::left_trigger}) {
+    const auto touch = thrown(1, 1, button), full = thrown(60, 1, button), strong = thrown(60, 2, button), weak = thrown(60, 0.4f, button);
+    CHECK(length(touch.told) > 2.5f);
+    CHECK(length(full.told) > length(touch.told) * 1.5f);
+    CHECK(length(strong.told) > length(full.told) * 1.5f);
+    CHECK(length(full.mean) > length(touch.mean) * 1.3f);
+    CHECK(length(strong.mean) > length(full.mean) * 1.1f);
+    CHECK(length(weak.mean) < length(full.mean) * 0.7f);
+  }
+}
+
+TEST_CASE("a throw on its way is not cut short, and takes along what the hand took meanwhile") {
+  for (int next = 0; next < int(Move::count); ++next) {
+    CAPTURE(next);
+    Rig rig;
+    Clock clock{rig};
+    clock.run(30);
+    rig.begin(Move::fling, 1);
+    clock.run(20);
+    rig.button(Source::touch, Button::right_grip, 1);  // only now does it take something
+    clock.run(5);
+    rig.buttons_read();
+    CHECK(rig.end(Move::fling, 0, 0) == 2);
+    rig.button(Source::touch, Button::right_grip, 0);
+    clock.run(2);
+    rig.begin(Move(next), 1);
+    rig.end(Move(next), 0, 0);
+    const auto seen = throw_seen(rig, clock.now, 60, 1);
+    REQUIRE(seen.opened);
+    CHECK(length(seen.told) > 3);
+    CHECK(seen.told.z < -3);
+    CHECK(seen.place.z < -0.2f);
+  }
+  // The next thing can be taken while the last one is still leaving.
+  Rig rig;
+  Clock clock{rig};
+  clock.run(30);
+  rig.button(Source::touch, Button::right_grip, 1);
+  clock.run(2);
+  rig.buttons_read();
+  rig.begin(Move::fling, 1);
+  clock.run(3);
+  rig.end(Move::fling, 0, 0);
+  rig.button(Source::touch, Button::right_grip, 0);
+  clock.run(3);
+  rig.buttons_read();
+  rig.button(Source::touch, Button::right_grip, 1);
+  CHECK(clock.run(60).hands[1].squeeze == 1);
 }
 
 TEST_CASE("a slash swings the way it is told, and to and fro without") {
@@ -427,6 +489,24 @@ TEST_CASE("a slash swings the way it is told, and to and fro without") {
     CHECK(widest > 100 * kPi / 180);
     return normalized(fastest);
   };
+  // Raised on another side, the blade goes round what is in front of the player.
+  for (const XrVector2f way : {XrVector2f{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7f, 0.7f}, {-0.7f, 0.7f}}) {
+    CAPTURE(way.x);
+    CAPTURE(way.y);
+    rig.begin(Move::slash, 1);
+    clock.run(6);
+    rig.end(Move::slash, way.x, way.y);
+    XrVector3f tip = clock.run().hands[1].aim.position;
+    for (int i = 0; i < 40; ++i) {
+      const auto s = clock.run();
+      const auto& aim = s.hands[1].aim;
+      const auto now = aim.position + forward(aim.orientation) * 0.8f, moved = now - tip;
+      const bool ahead = now.z < -0.75f;
+      if (ahead) CHECK(moved.x * way.x + moved.y * way.y > -0.02f);
+      tip = now;
+    }
+    clock.run(90);
+  }
   CHECK(swing(1, 0).x > 0.95f);
   CHECK(swing(-3, 0).x < -0.95f);
   CHECK(swing(0, -0.2f).y < -0.95f);
@@ -546,6 +626,50 @@ TEST_CASE("the bow: the string hand closes at the bow, draws straight back and l
   CHECK(closed);
   CHECK(drawn > 0.2f);
   CHECK(clock.run(30).hands[0].trigger == 0);
+}
+
+TEST_CASE("an arm that holds on keeps what it holds through a slash, and a throw lets it go") {
+  Rig rig;
+  Clock clock{rig};
+  clock.run(30);
+  rig.reach(1, 0.1f, 0);
+  CHECK(clock.run(40).hands[1].squeeze == 1);
+  rig.begin(Move::slash, 1);
+  rig.end(Move::slash, 0, 0);
+  for (int i = 0; i < 60; ++i) CHECK(clock.run().hands[1].squeeze == 1);
+  rig.begin(Move::fling, 1);
+  clock.run(20);
+  CHECK(rig.end(Move::fling, 0, 0) == 2);
+  const auto seen = throw_seen(rig, clock.now, 60, 1);
+  CHECK(seen.opened);
+  CHECK(seen.told.z < -3);
+}
+
+TEST_CASE("a tap made during a punch follows it, and one during a held move is lost") {
+  Rig rig;
+  Clock clock{rig};
+  const auto presses = [&](int frames) {
+    int out = 0;
+    bool down = false;
+    for (int i = 0; i < frames; ++i) {
+      const bool now = clock.run().hands[1].trigger > 0.5f;
+      rig.buttons_read();
+      out += now && !down;
+      down = now;
+    }
+    return out;
+  };
+  presses(30);
+  rig.begin(Move::punch, 1);
+  presses(3);
+  rig.tap(0.3f, 0);
+  CHECK(presses(90) == 1);
+  rig.begin(Move::block, 1);
+  presses(3);
+  rig.tap(0.3f, 0);
+  CHECK(presses(30) == 0);
+  rig.end(Move::block, 0, 0);
+  CHECK(presses(60) == 0);
 }
 
 TEST_CASE("moves end when the game leaves the screen, and a reach goes before them") {

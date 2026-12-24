@@ -91,9 +91,10 @@ class Rig {
   void let(int hand);
   // `hand` makes the move, or in one of both hands leads it: throws, strikes, draws the string.
   void begin(Move move, int hand);
+  // A throw that is on its way is never cut short: the hand makes no other move until it is open.
   // The button is let go. A slash goes the way (x, y) of the screen, y up, and without one
-  // to and fro in turn.
-  void end(Move move, float x, float y);
+  // to and fro in turn. The hands that open by it: 1 the left, 2 the right one.
+  int end(Move move, float x, float y);
   // Every move ends here and now: nothing is thrown.
   void drop();
   // Turns the wrist of `hand` by these angles (radians) about the view's axes: right, up and
@@ -144,7 +145,8 @@ class Rig {
     bool squeezed = false, pulled = false;  // grip and trigger, as the hand held on when it began
     bool opened = false;               // and has let go since
     float power = 0;                   // metres a second of a throw; metres a string is drawn
-    XrVector2f way{};                  // of a slash
+    XrVector2f way{}, by{};            // of a slash, and where the blade passes to be raised on another side
+    bool swiped = false;
     XrQuaternionf view{0, 0, 0, 1};    // of the head when it struck
     XrVector3f from{}, along{};        // in that view, from the eyes
   };
@@ -163,9 +165,9 @@ class Rig {
   XrFovf fov_locked() const;
   float pressed(Button button) const;
   void stretch(int hand, float x, float y, bool pokes);
-  void start(Move move, int hand, bool second);
+  bool start(Move move, int hand, bool second);
   Pose perform(Act& act, int hand, float dt);
-  void open(int hand);
+  bool closed(int hand, bool trigger) const;  // as the buttons say
 
   mutable std::mutex mutex_;
   float yaw_ = 0, pitch_ = 0, aspect_ = 2;

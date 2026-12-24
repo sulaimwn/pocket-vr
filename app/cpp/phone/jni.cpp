@@ -142,7 +142,7 @@ NATIVE(void, poke)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().poke(x, y); }
 NATIVE(void, pull)(JNIEnv*, jclass, jint hand, jfloat across, jfloat up) { rig().pull(hand, across, up); }
 NATIVE(void, let)(JNIEnv*, jclass, jint hand) { rig().let(hand); }
 NATIVE(void, begin)(JNIEnv*, jclass, jint move, jint hand) { rig().begin(Move(move), hand); }
-NATIVE(void, end)(JNIEnv*, jclass, jint move, jfloat x, jfloat y) { rig().end(Move(move), x, y); }
+NATIVE(jint, end)(JNIEnv*, jclass, jint move, jfloat x, jfloat y) { return rig().end(Move(move), x, y); }
 NATIVE(void, drop)(JNIEnv*, jclass) { rig().drop(); }
 NATIVE(void, turn)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y, jfloat z) { rig().turn(hand, x, y, z); }
 NATIVE(void, straighten)(JNIEnv*, jclass, jint hand) { rig().straighten(hand); }
