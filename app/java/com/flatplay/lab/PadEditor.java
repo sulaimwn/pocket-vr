@@ -108,13 +108,14 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         cancel.setContentDescription("Cancel");
         undo.setAlpha(before.isEmpty() ? 0.35f : 1);
         for (View row : new View[] {ui.button("\u2713 Done", true, this::finish), ui.button("\uFF0B Add", false, this::add), ui.button("\u25B6 Try", false, this::tryIt),
-                ui.button("Hands", false, () -> choices(0)), ui.beside(undo, cancel)}) card.addView(row, new LinearLayout.LayoutParams(FILL, ui.px(41)) {{ topMargin = ui.px(5); }});
-        ScrollView scroll = new ScrollView(context);  // for the lowest screens
-        scroll.addView(card);
-        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(ui.px(112), WRAP, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-        place.topMargin = ui.px(62);
-        place.bottomMargin = Math.max(ui.px(4), (getHeight() - ui.px(62 + 270)) / 2);
-        open(scroll, place, null);
+                ui.button("Hands", false, () -> choices(0)), ui.beside(undo, cancel)}) {
+            LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(FILL, ui.px(41));
+            below.topMargin = ui.px(5);
+            card.addView(row, below);
+        }
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(ui.px(112), WRAP, Gravity.CENTER);
+        place.topMargin = ui.px(30);  // below the controls at the top
+        open(card, place, null);
     }
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT, FILL = ViewGroup.LayoutParams.MATCH_PARENT;
 

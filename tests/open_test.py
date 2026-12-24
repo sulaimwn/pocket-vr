@@ -300,7 +300,7 @@ def screens():
     crouches("screens-game", 262, 110)
     # Over a game the app's own window cannot be read: by where things are (PhoneMenu, PadEditor), in dp.
     press = lambda x, y, name="", wait=1.5: (sh(f"input tap {x * d:.0f} {y * d:.0f}"), time.sleep(wait), name and look(name))
-    low, wide = h - max(4, (h - 332) / 2) - 26.5, w - 40
+    low, wide = h / 2 + 139, w - 40  # the last line of the editor's card
     press(w / 2, 36, "menu"); press(w / 2 + 96, 159, "game-editor"); press(w / 2, low - 138, "game-picker")
     press(14 + (wide * 1.9 / 2.9 - 24) / 8, 97, "game-crouches"); press(26 + wide * 2.4 / 2.9, h - 32, "game-button")
     sh("input keyevent KEYCODE_BACK"); time.sleep(1.5); press(w / 2, low - 184, "game-changed", 3)

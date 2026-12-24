@@ -295,7 +295,7 @@ final class PhoneControls extends View implements Acts.Hands {
         }
         float full = c.pressed && charges(c.run) ? 1000 * PhoneRuntime.charges(PhoneRuntime.move(c.run.doing().move)) : 0;
         if (full > 0) {  // how strong it is by now
-            float part = Math.min(1, (SystemClock.uptimeMillis() - c.since) / full);
+            float part = Math.min(1, (SystemClock.uptimeMillis() - c.run.began) / full);
             line.setColor(Color.WHITE);
             line.setAlpha(255);
             line.setStrokeWidth(4 * dp);

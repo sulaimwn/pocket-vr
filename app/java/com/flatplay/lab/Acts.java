@@ -38,6 +38,7 @@ final class Acts {
         private float overX, overY;
         private int waited;
         boolean done;
+        long began;                     // what it does right now
         private final Runnable next = this::next, begin = this::begin, rapid = this::rapid, play = this::play;
 
         private Run(Profile.Action action) { this.action = action; }
@@ -108,6 +109,7 @@ final class Acts {
         private void start() {
             Doing doing = now.doing;
             started = true;
+            began = SystemClock.uptimeMillis();
             switch (doing.kind) {
                 case MOVE:
                     apply(body.begin(doing.move, hand));
