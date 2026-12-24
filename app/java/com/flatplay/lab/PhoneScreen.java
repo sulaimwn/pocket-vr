@@ -87,6 +87,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             PhoneRuntime.homes(GameContext.game().name, outside == null ? "" : outside.getPath(), context.getDataDir().getPath(), context.getApplicationInfo().nativeLibraryDir,
                     GameContext.game().leadsUnreal() && Extra.ledUnreal(context, outside));
         }
+        // Before the game runs: a native activity's own thread is at work while Android still makes its screen.
+        PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         instance.settings.apply();
         application.registerActivityLifecycleCallbacks(instance);
     }
