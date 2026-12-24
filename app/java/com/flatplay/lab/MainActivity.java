@@ -205,7 +205,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(game.label).setMessage(about).setPositiveButton("Play", (dialog, which) -> open(game, true))
                 .setNeutralButton("Data files", (dialog, which) -> data(game))
                 .setNegativeButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
-                        .setMessage("Its copy in FlatPlay and everything it saved here are deleted. Your own file stays.")
+                        .setMessage("Its copy in Pocket VR and everything it saved here are deleted. Your own file stays.")
                         .setPositiveButton("Remove", (d, w) -> remove(game)).setNegativeButton("Keep", null).show()).show();
     }
 
@@ -213,7 +213,7 @@ public final class MainActivity extends Activity {
     private void data(Game game) {
         dataFor = game.name;
         new AlertDialog.Builder(this).setTitle("Data files for " + game.label)
-                .setMessage("Big games keep their data in files beside the APK, often one that ends in .obb. Pick those files, or the folder they are in. FlatPlay makes a copy; yours stay as they are.")
+                .setMessage("Big games keep their data in files beside the APK, often one that ends in .obb. Pick those files, or the folder they are in. Pocket VR makes a copy; yours stay as they are.")
                 .setPositiveButton("Pick files", (dialog, which) -> pick(DATA))
                 .setNeutralButton("Pick a folder", (dialog, which) -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER))
                 .setNegativeButton("Cancel", null).show();
@@ -221,7 +221,7 @@ public final class MainActivity extends Activity {
 
     private void about() {
         AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(FullReport.version(this))
-                .setMessage("FlatPlay opens Quest games you already have inside this app and shows them on the phone's screen. "
+                .setMessage("Pocket VR opens Quest games you already have inside this app and shows them on the phone's screen. "
                         + "It comes with no games, changes none, and downloads none. Games run with what this app is allowed to do, no more.\n\n"
                         + "It is not made by or connected to Meta.")
                 .setPositiveButton("Close", null).setNegativeButton("Licences", (d, which) -> licences());
@@ -233,7 +233,7 @@ public final class MainActivity extends Activity {
     private void details() {
         ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(this) : null;
         read("Last game", Report.read(getDataDir()) + (end == null ? "" : "ended: " + FullReport.words(end))
-                + "\n\nThe report holds this app's and the game's own messages, and nothing else from your phone.")
+                + "\n\nThe report holds your phone's model, what Pocket VR and the games you opened wrote to the log, and Android's crash notes, which can hold bits of the game's memory. Send it only to people you trust.")
                 .setPositiveButton("Send the report", (d, which) -> send()).setNegativeButton("Close", null).show();
     }
 
@@ -631,7 +631,7 @@ public final class MainActivity extends Activity {
         String name = waiting.label;
         new AlertDialog.Builder(this).setTitle("Files on your phone")
                 .setMessage(name + " asks to use files on your phone. Some games keep their levels or saves there and stop without them; others do fine.\n\n"
-                        + "To allow it, switch on \"All files access\" for FlatPlay on the next screen. It counts for every game you open in FlatPlay.")
+                        + "To allow it, switch on \"All files access\" for Pocket VR on the next screen. It counts for every game you open in Pocket VR.")
                 .setPositiveButton("Next", (dialog, which) -> {
                     try {
                         startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", getPackageName(), null)), ANSWER);

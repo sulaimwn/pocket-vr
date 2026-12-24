@@ -14,9 +14,9 @@ import java.io.FileNotFoundException;
 
 /** Lends the report, and nothing else, to the app the player sends it with. */
 public final class ReportProvider extends ContentProvider {
-    static final Uri REPORT = Uri.parse("content://com.flatplay.lab.report/flatplay-report.txt");
+    static final Uri REPORT = Uri.parse("content://com.flatplay.lab.report/pocket-vr-report.txt");
 
-    static File file(Context context) { return new File(context.getCacheDir(), "flatplay-report.txt"); }
+    static File file(Context context) { return new File(context.getCacheDir(), "pocket-vr-report.txt"); }
 
     @Override public boolean onCreate() { return true; }
     @Override public String getType(Uri uri) { return "text/plain"; }
@@ -26,7 +26,7 @@ public final class ReportProvider extends ContentProvider {
     }
     @Override public Cursor query(Uri uri, String[] wanted, String where, String[] values, String order) {
         MatrixCursor about = new MatrixCursor(new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
-        if (REPORT.equals(uri)) about.addRow(new Object[] {"flatplay-report.txt", file(getContext()).length()});
+        if (REPORT.equals(uri)) about.addRow(new Object[] {"pocket-vr-report.txt", file(getContext()).length()});
         return about;
     }
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }

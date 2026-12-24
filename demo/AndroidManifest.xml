@@ -7,7 +7,7 @@
     android:versionName="1.0">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="32" />
     <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
-    <application android:label="FlatPlay demo @SUFFIX@">
+    <application android:label="Pocket VR demo @SUFFIX@">
         <uses-native-library android:name="libheadset.only.so" android:required="true" />
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|quest3" />
         <activity android:name="android.app.NativeActivity"

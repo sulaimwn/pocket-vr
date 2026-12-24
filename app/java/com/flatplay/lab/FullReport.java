@@ -60,7 +60,7 @@ final class FullReport {
         } catch (PackageManager.NameNotFoundException ignored) {
             // It is this app.
         }
-        return "FlatPlay " + version;
+        return "Pocket VR " + version;
     }
 
     /** What Android noted about the end of the last game's process; null while it runs. */

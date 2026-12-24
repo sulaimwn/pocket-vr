@@ -38,7 +38,7 @@
          as they were on the Android they were made for: nothing here may use those bits. Their libraries
          are cut for memory pages of 4 KB, and some of them use plain http: both are asked for the game.
          Back stays the key it was when they were made. -->
-    <application android:name=".LabApplication" android:label="FlatPlay (test)" android:icon="@mipmap/icon"
+    <application android:name=".LabApplication" android:label="Pocket VR" android:icon="@mipmap/icon"
         android:appComponentFactory="com.flatplay.lab.GameFactory"
         android:appCategory="game" android:allowBackup="false" android:largeHeap="true"
         android:allowNativeHeapPointerTagging="false" android:memtagMode="off" android:gwpAsanMode="never"

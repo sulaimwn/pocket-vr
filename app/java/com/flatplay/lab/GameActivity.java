@@ -9,7 +9,7 @@ public final class GameActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Toast.makeText(this, "This game starts in a way FlatPlay cannot open yet.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "This game starts in a way Pocket VR cannot open yet.", Toast.LENGTH_LONG).show();
         finish();
     }
 }

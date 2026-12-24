@@ -2,8 +2,8 @@
 <resources>
     <color name="ground">#ff101418</color>
     <color name="card">#ff1c232a</color>
-    <color name="accent">#ff72d5c4</color>
-    <color name="icon_ground">#ff16323a</color>
+    <color name="accent">#ffffc233</color>
+    <color name="icon_ground">#ffffc233</color>
     <style name="Library" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:colorBackground">@color/card</item>

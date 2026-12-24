@@ -260,7 +260,7 @@ API instance_properties(XrInstance handle, XrInstanceProperties* out) {
   out->runtimeVersion = XR_MAKE_VERSION(1, 0, 0);
   // Games look for a maker's name in here to pick their set-up, and some stop
   // without one (QuakeQuest). Ours says what this is and whose games it is for.
-  std::snprintf(out->runtimeName, sizeof(out->runtimeName), "FlatPlay, for Meta Quest and Oculus games");
+  std::snprintf(out->runtimeName, sizeof(out->runtimeName), "Pocket VR, for Meta Quest and Oculus games");
   return XR_SUCCESS;
 }
 API poll_event(XrInstance handle, XrEventDataBuffer* out) {

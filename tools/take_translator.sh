@@ -4,7 +4,7 @@
 # Or one made elsewhere the same way: tools/take_translator.sh <folder with translator-arm64-v8a and translator-x86_64>
 set -euo pipefail
 cd "$(dirname "$0")/.."
-FORK=sulaimwn/Venture; HERE=sulaimwn/flatplay; GH=${GH:-gh}; W=$(mktemp -d)
+FORK=sulaimwn/Venture; HERE=sulaimwn/pocket-vr; GH=${GH:-gh}; W=$(mktemp -d)
 if [ -d "$1" ]; then cp -r "$1"/translator-* "$W/"; BY="the owner's PC, with that workflow's settings"
 else "$GH" run download "$1" --repo $FORK --dir "$(cygpath -w "$W" 2> /dev/null || echo "$W")" --pattern 'translator-*'; BY="https://github.com/$FORK/actions/runs/$1"; fi
 COMMIT=$(cut -d' ' -f2 "$W/translator-arm64-v8a/SOURCE.txt")

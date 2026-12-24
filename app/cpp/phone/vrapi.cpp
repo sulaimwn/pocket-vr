@@ -592,7 +592,7 @@ using namespace flat::vrapi;
 #define VRAPI(type) extern "C" __attribute__((visibility("default"))) type
 
 // --- Beginning and end -----------------------------------------------------------------
-VRAPI(const char*) vrapi_GetVersionString() { return "FlatPlay's VrApi, 1.1"; }
+VRAPI(const char*) vrapi_GetVersionString() { return "Pocket VR's VrApi, 1.1"; }
 VRAPI(double) vrapi_GetTimeInSeconds() { return seconds(now_ns()); }
 VRAPI(int) vrapi_Initialize(const Init* init) {
   if (!init) return -1;

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Builds the test app and the demo games. Needs a JDK 17+, cmake, ninja, python3 and
+# Builds the test app and the demo games. Needs a JDK 17+, cmake, ninja, python3, curl, zip and
 # an Android SDK in ANDROID_HOME (platform 36, build-tools 36, an NDK). build.sh [out]
-# TRANSLATOR: a folder with the two libraries for 32-bit games (.github/workflows/build.yml).
+# TRANSLATOR: a folder with the two libraries for 32-bit games (README.md says where they come from).
 set -euo pipefail
 cd "$(dirname "$0")/.."; ABI=${ABI:-arm64-v8a}; ROOT=$PWD; OUT=${1:-$ROOT/out}; mkdir -p "$OUT"
 BT=${BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.0.0}; JAR=${ANDROID_JAR:-$ANDROID_HOME/platforms/android-36/android.jar}
 NDK=${ANDROID_NDK:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}
-XR_TAG=release-1.1.65; XR=$OUT/openxr
-[ -f "$XR/include/openxr/openxr.h" ] || { mkdir -p "$XR"; curl -fsSL "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/refs/tags/$XR_TAG" | tar xz --strip-components=1 -C "$XR"; }
+XR_COMMIT=24a1f2b92d212501a2b1b8d30ffd53abf55fcfa8; XR=$OUT/openxr  # release-1.1.65
+[ -f "$XR/include/openxr/openxr.h" ] || { mkdir -p "$XR"; curl -fsSL "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/$XR_COMMIT" | tar xz --strip-components=1 -C "$XR"; }
 cmake -S app/cpp -B "$OUT/native" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DFLAT_LAB=$([ "${LAB:-1}" = 1 ] && echo ON || echo OFF) -DANDROID_ABI=$ABI -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DOPENXR_INCLUDE="$XR/include" > "$OUT/cmake.log" || { tail -30 "$OUT/cmake.log"; exit 1; }
 cmake --build "$OUT/native"
@@ -43,15 +43,15 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find ap
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libabsent.so; do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
 [ -z "${TRANSLATOR:-}" ] || cp "$TRANSLATOR"/*.so "$W/lib/$ABI/"
 { # What the app shows as its licences: its own, and those of the parts it is built with.
-  echo "FlatPlay is free software under the GNU General Public License, version 3 or later. The text of the licence is below."; echo
+  echo "Pocket VR is free software under the GNU General Public License, version 3 or later. The text of the licence is below."; echo
   [ -z "${TRANSLATOR:-}" ] || { cat "$TRANSLATOR/LICENSES/THIRD_PARTY_NOTICES.md"; for f in 0BSD BSD-3-Clause MIT Apache-2.0; do echo; cat "$TRANSLATOR/LICENSES/$f.txt"; done; }
-  echo; cat LICENSE.txt; } > "$W/assets/licences.txt"
+  echo; cat LICENSE; } > "$W/assets/licences.txt"
 MANIFEST=app/AndroidManifest.xml
-if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (README)
+if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (docs/how-it-works.md)
   sed 's#<uses-feature android:glEsVersion#<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    &#; s#<application #&android:requestLegacyExternalStorage="true" #; s#<activity android:name=".GameActivity"#<activity-alias android:name=".Orders" android:targetActivity=".MainActivity" android:exported="true" android:permission="android.permission.DUMP" />\n        &#' "$MANIFEST" > "$W/AndroidManifest.xml"; MANIFEST=$W/AndroidManifest.xml; fi
 BUILD=${GITHUB_RUN_NUMBER:-1}
 "$BT/aapt2" link -I "$JAR" --manifest "$MANIFEST" --replace-version --version-code "$BUILD" --version-name "0.1.$BUILD" -A "$W/assets" -o "$W/u.apk" "$W/res.zip"
-(cd "$W/dex" && zip -q ../u.apk classes*.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/flatplay.apk"
-CERT=$("$BT/apksigner" verify --print-certs "$OUT/flatplay.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1); echo "signed with $CERT"
+(cd "$W/dex" && zip -q ../u.apk classes*.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/pocket-vr.apk"
+CERT=$("$BT/apksigner" verify --print-certs "$OUT/pocket-vr.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1); echo "signed with $CERT"
 [ -z "${CI:-}" ] || [ "$CERT" = "$(tr -d '[:space:]' < tools/key.sha256)" ] || { echo "error: not the usual signing key"; exit 1; }
 ls -la "$OUT"/*.apk

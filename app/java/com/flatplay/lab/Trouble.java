@@ -44,14 +44,14 @@ final class Trouble {
             // Nothing was dismissed yet.
         }
         String report = Report.read(data);
-        if (report.contains("no way to open this game")) return game.label + " starts in a way FlatPlay can't open yet.";
+        if (report.contains("no way to open this game")) return game.label + " starts in a way Pocket VR can't open yet.";
         ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(context) : null;
         int why = end == null ? 0 : end.getReason();
         // Unity's games end themselves with a signal. So does Android, for the memory, on phones that do not tell the two apart.
         boolean itself = report.contains("the game closed itself") || why == ApplicationExitInfo.REASON_EXIT_SELF
                 || end != null && why == ApplicationExitInfo.REASON_SIGNALED && end.getStatus() == 9 && ActivityManager.isLowMemoryKillReportSupported();
         if (itself && report.contains(PhoneRuntime.ASKED_IF_BOUGHT) && !report.contains(PhoneScreen.LEFT) && (end == null || end.getTimestamp() - Running.since(data) < SOON))
-            return game.label + " asks Meta whether you bought it, and closes when it gets no answer. There is no Meta on a phone, and FlatPlay doesn't answer in its place.";
+            return game.label + " asks Meta whether you bought it, and closes when it gets no answer. There is no Meta on a phone, and Pocket VR doesn't answer in its place.";
         // Its own code may end the process without a word to Android.
         if (report.contains("closed itself before") || why == ApplicationExitInfo.REASON_EXIT_SELF && !report.contains("picture is on the screen"))
             return game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";

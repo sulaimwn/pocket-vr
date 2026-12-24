@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Opens games inside the test app on a running emulator and looks at the screen.
 
-  open_test.py flatplay.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-flatplay.apk]] [--quake quakequest.apk]
-  open_test.py flatplay.apk out/ --game any.apk [--data its-data.obb]
-  open_test.py flatplay.apk out/ --games "bugdom vip"    free games by their names in games.json
+  open_test.py pocket-vr.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-pocket-vr.apk]] [--quake quakequest.apk]
+  open_test.py pocket-vr.apk out/ --game any.apk [--data its-data.obb]
+  open_test.py pocket-vr.apk out/ --games "bugdom vip"    free games by their names in games.json
 
 --angle draws with the OpenGL ES of Chrome's makers instead of the emulator's own, which
-is older than what games for a headset ask for. A 32-bit game needs flatplay-x86_64.apk
-beside flatplay.apk: the emulator's own ARM layer cannot run the translator.
+is older than what games for a headset ask for. A 32-bit game needs pocket-vr-x86_64.apk
+beside pocket-vr.apk: the emulator's own ARM layer cannot run the translator.
 
 A demo passes when its coloured squares are where the player should see them,
 its picture is back after leaving, and nothing the app's own code did used a

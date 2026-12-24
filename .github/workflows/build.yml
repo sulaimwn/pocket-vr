@@ -1,6 +1,6 @@
 name: Build and test
 on:
-  push: { branches: ["**"] }
+  push: { branches: ["**"], paths-ignore: ["**.md", "docs/**"] }
   workflow_dispatch:
     inputs:
       games: { description: "Free games to play: names from tests/games.json, or all", default: all }
@@ -12,6 +12,7 @@ env:
   TRANSLATOR_COMMIT: f5cb0c36a24d6cfc1c64a3a73ea3c6714f97b763
 jobs:
   build:
+    if: github.repository == 'sulaimwn/pocket-vr'  # a copy has neither the signing key nor the releases this needs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs: { batches: "${{ steps.games.outputs.batches }}" }
@@ -43,7 +44,7 @@ jobs:
           mkdir -p ~/.flatplay && echo "$KEY" | base64 -d > ~/.flatplay/dev.keystore
       - run: TRANSLATOR=$PWD/translators/arm64-v8a bash tools/build.sh
       - name: The same for the emulator's own processor, to try 32-bit games
-        run: ABI=x86_64 TRANSLATOR=$PWD/translators/x86_64 bash tools/build.sh out-x86_64 && cp out-x86_64/flatplay.apk out/flatplay-x86_64.apk
+        run: ABI=x86_64 TRANSLATOR=$PWD/translators/x86_64 bash tools/build.sh out-x86_64 && cp out-x86_64/pocket-vr.apk out/pocket-vr-x86_64.apk
       - name: The head and hands, tested on their own
         run: |
           sudo apt-get install -y doctest-dev > /dev/null
@@ -75,7 +76,7 @@ jobs:
       - name: The version people have, to test the update from it
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release download sent-43 --repo "$GITHUB_REPOSITORY" --dir before
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         with:
           api-level: ${{ matrix.android }}
           arch: x86_64
@@ -84,7 +85,7 @@ jobs:
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --before before/flatplay.apk before/demo-unity.apk --quake quake.apk
+          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --before before/flatplay.apk before/demo-unity.apk --quake quake.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "seen-${{ matrix.android }}", path: seen, retention-days: 14 }
@@ -106,7 +107,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift "$ANDROID_HOME/ndk"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         with:
           api-level: 36
           arch: x86_64
@@ -116,7 +117,7 @@ jobs:
           ram-size: 4096M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/flatplay.apk seen --games "${{ matrix.games }}"
+          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games "${{ matrix.games }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "games-${{ strategy.job-index }}", path: seen, retention-days: 14 }

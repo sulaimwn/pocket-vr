@@ -25,7 +25,7 @@ import java.util.Map;
 
 /** Draws the library. What the buttons do is MainActivity's. */
 final class LibraryView {
-    private static final int CARD = 0xff1c232a, ACCENT = 0xff72d5c4, TEXT = 0xffeef4f5, QUIET = 0xffa3b0b8, WARNING = 0xffffc27a;
+    private static final int CARD = 0xff1c232a, ACCENT = 0xffffc233, TEXT = 0xffeef4f5, QUIET = 0xffa3b0b8, WARNING = 0xffff9b85;
 
     private final Activity activity;
     private final LinearLayout content;
@@ -46,7 +46,7 @@ final class LibraryView {
     // --- Parts, from the top down ------------------------------------------------------
     void header(Runnable add) {
         LinearLayout row = row();
-        TextView title = words("FlatPlay", 28, TEXT, true);
+        TextView title = words("Pocket VR", 28, TEXT, true);
         title.setAccessibilityHeading(true);
         row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (add != null) row.addView(button("Add game", true, add));
@@ -93,7 +93,7 @@ final class LibraryView {
         TextView title = words("Play your Quest games on this phone", 20, TEXT, true);
         title.setGravity(Gravity.CENTER);
         card.addView(title);
-        TextView how = words("Pick the APK file of a Quest game you already have. It opens inside FlatPlay, with touch controls. "
+        TextView how = words("Pick the APK file of a Quest game you already have. It opens inside Pocket VR, with touch controls. "
                 + "The file stays as it is, and nothing gets installed.", 15, QUIET, false);
         how.setGravity(Gravity.CENTER);
         card.addView(how, below(10));
@@ -128,7 +128,7 @@ final class LibraryView {
     }
 
     void footer(Runnable about) {
-        Button button = button("About FlatPlay", false, about);
+        Button button = button("About Pocket VR", false, about);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40ffffff), null, round(Color.WHITE, 24)));
         button.setTextColor(QUIET);
         content.addView(button, below(24));
@@ -223,7 +223,7 @@ final class LibraryView {
         button.setText(name);
         button.setAllCaps(false);
         button.setTextSize(15);
-        button.setTextColor(first ? 0xff0c1a1c : ACCENT);
+        button.setTextColor(first ? 0xff1b1a10 : ACCENT);
         button.setMinHeight(px(48));
         button.setMinimumHeight(px(48));
         button.setPadding(px(18), 0, px(18), 0);

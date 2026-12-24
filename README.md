@@ -1,79 +1,114 @@
-# FlatPlay (working title)
+![Pocket VR: play your standalone VR games flat on your phone](docs/images/cover.png)
 
-Opens standalone VR games you already have on an ordinary Android phone: one
-full-screen view, with touch controls in place of the headset and controllers.
-A game opens inside this app. Its file is not changed and nothing is installed.
+# Pocket VR
 
-- `app/java`: the library (`MainActivity`, `LibraryView`, `Importer`), the container that opens a
-  game, and the phone's screen and controls (`Phone*`).
-- `app/cpp/phone`: the headset a phone stands in for. An OpenXR runtime that is its own loader, and
-  VrApi, the system Quest games used before (`vrapi.cpp`), on the same head, hands and screen.
-  Which parts of it games lean on was learnt from [Venture](https://github.com/Villagers654/Venture)
-  (GPL-3.0); none of the headset maker's files are used.
-- 32-bit games run through a translator, a library from the owner's fork of Venture
-  (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
-  each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,
-  whichever of the two VR systems it uses.
-- Data files (`.obb` and others) are added like games, alone, together with one, or in one archive with it
-  (`Extra`). One whose name does not say whose it is has the player choose; a game's own menu also takes a
-  whole folder. They are kept in the game's own folder, where Unity asks for them. Other games write the place
-  on a headset by hand, which Android keeps from every app but the one of that name: for the opened game, and
-  for it alone, such a path leads to its folder here (`app/cpp/phone/paths.cpp`, through the tables in which
-  the linker keeps a library's calls, `imports.cpp`). That also lets Unreal's games find theirs without
-  access to all files, and save in a folder of their own instead of the one such games share there.
-- `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
-  `tests/open_test.py` opens these and real games on an emulator.
-  "Build and test" does so on GitHub for every push, with the free games of `tests/games.json` that the
-  commit's message names ("[games: rtcw lambda]", or "[games]" for all); "Play some games" plays a few
-  with a build that is there already, traced and repeated as wanted.
-- `tools/build.sh`: builds `out/flatplay.apk` and the demo games.
+Pocket VR is an Android app that opens standalone VR games (Quest APKs) you already have and shows them on your phone's normal screen, with touch controls instead of a headset and controllers. The game opens inside Pocket VR. Its file isn't changed and nothing else gets installed.
 
-How a game opens, in the `:game` process:
+**[Download the latest APK](https://github.com/sulaimwn/pocket-vr/releases/latest)** · [What works](#what-works) · [Controls](#controls) · [Build it](#build-it-yourself) · [How it works](docs/how-it-works.md)
 
-1. `GameFactory` gives Android a class loader with the game's classes first and ours second.
-2. Android makes screens, services and the application by the names in this app's manifest, which
-   keeps numbered places for them (`Parts`). It gets the game's own classes instead, as children
-   that `ClassMaker` writes on the phone (`Children`; `Unlocker` for classes marked final).
-3. Those children call `Shell`, which gives each a `GameContext`: the game's own name, resources,
-   folders and parts. Android's own classes, asking the same context, hear this app's name. What the
-   game asks Android about itself is answered from its own manifest (`GamePackages`, `Answers`):
-   Unreal's games play flat unless a screen of theirs has the headset's mark.
-   An error that a game meets only because it is not installed, or because this app is made for a later
-   Android than the game, does not end it when it comes in the middle of things (`Shell.goOn`).
-4. `PhoneScreen` leaves the game's Android screens as they are until it begins to play in VR, and
-   then shows the picture and the controls over the one that does.
+> [!NOTE]
+> This is an early version. More than 60 free games open on the test phone, but most were only checked as far as their first pictures. Speed on real phones is mostly untested. Some games will crash or feel awkward without real hands.
 
-Rules: only public Android calls, no hidden ones; no faked answers about ownership; no Meta libraries;
-no game downloads. About other apps the game hears what Android says, but for one thing: Google's services
-count as missing (`GamePackages.isGoogles`). They turn away a game that they do not know as installed, some with
-an error that ends it, and a headset has none.
+| | |
+|---|---|
+| ![Extreme Tux Racer in Pocket VR](docs/images/tux-racer.jpg) | ![WashingVR in Pocket VR](docs/images/washingvr.jpg) |
+| Extreme Tux Racer | WashingVR, a rhythm game |
+| ![Satori House in Pocket VR's made-up living room](docs/images/satori-house.jpg) | ![Vertigo Maze in Pocket VR](docs/images/vertigo-maze.jpg) |
+| Satori House, a mixed reality game in the made-up living room | Vertigo Maze |
 
-A game's copy of Meta's Platform SDK is only a loader, which looks for the rest of itself in the headset's
-store app and ends the game when there is none, also one that would play on without friends and rankings. Here
-it finds a stand-in (`app/cpp/phone/platform.h` with `com.oculus.platform.loader.EntryPoint`; for the newest
-games `horizonos.supplement.hzplatformclientcore`; for 32-bit ones through the translator) that starts and then
-refuses every request, as a headset does while nobody is signed in to Meta. "Was this game bought?" is one of
-them: it is never answered with yes, so a game that insists on it closes, and the library says why (`Trouble`).
-No user is made up either.
+## Install
 
-What the game is told, and only the game's own process: that it runs on a headset, a Quest 2 (or another that the game's manifest lists instead), as
-any emulator tells its games (`Shell.standIn` sets the device's maker and name, which
-Unity's Oculus plugin asks for before it starts and engines choose their quality by; the
-runtime's name says it is for Meta Quest and Oculus games), and that the headset has what this app stands in
-for (`GamePackages.HAS`). A game made for Gear VR or Oculus Go hears of a Go and its one simple remote instead.
-Android, stores and servers are told nothing of the kind.
-Writing those fields stops working for apps that target Android 17 (API 37).
+You need a 64-bit ARM phone with Android 10 or newer and OpenGL ES 3.1. Each version is tested automatically on emulators with Android 11, 14 and 16.
 
-What only a headset's own system has, some games do not start without: `absent.cpp` and `extras.cpp`
-answer for it, truthfully, that there is no recording camera, no avatar, nobody who takes statistics.
-A game made for the player's own room gets a made-up living room (`room.cpp`): it is drawn where a
-headset would show its cameras' picture, and known to the game as a scanned one is, with floor,
-walls, a table, a couch and so on (`scene.cpp`). One that can do without is told there is no such thing,
-unless the player turns the room on in the menu. Bare hands (`hands.cpp`) are bent by what the controls
-do; games that take no controllers get them by themselves, others by the menu.
+1. Download `pocket-vr.apk` from the [latest release](https://github.com/sulaimwn/pocket-vr/releases/latest) and open it on your phone. Android asks you to allow installs from your browser or file manager.
+2. Tap **Add game** and pick the APK of a VR game you have. No game yet? **Try the demo first** opens a small scene of our own.
+3. Tap the game's tile. The first start can take a minute.
 
-`LAB=0 tools/build.sh` leaves out what an app store may not take: access to all files, which some
-games need for their levels; the paths written by hand, above; `app/cpp/phone/game_gles.cpp`, which answers a few graphics set-up calls
-of games made from Meta's native samples, and of Unity's, in place of the driver, on phones whose
-driver lacks what those games look for; and the orders the tests give (`MainActivity.orders`), which only a computer
-connected over adb may use anyway.
+Some games come with a separate data file (`.obb`) or need level files. Tap **⋮** on the game, then **Data files**, and pick the files, a zip or a whole folder.
+
+To update, install the new APK over the old one. Pocket VR keeps its own copy of each game, so removing a game or uninstalling the app also deletes the saves inside it.
+
+<p>
+<img src="docs/images/first-start.png" width="240" alt="Pocket VR's first screen, with buttons to add a game or try the demo">
+<img src="docs/images/library.png" width="240" alt="Pocket VR's library with six games">
+</p>
+
+## What works
+
+| Kind of game | State |
+|---|---|
+| OpenXR games, and older ones made for VrApi | Open |
+| Unity, Unreal, Godot, native, .NET and WebXR games | Open |
+| 32-bit games | Open, through a built-in translator |
+| Mixed reality games | Open in a made-up living room, since a phone can't show your room the way a headset does |
+| Gear VR and Oculus Go games | Open with one simple remote |
+| Games made for bare hands | Open; the buttons bend the fingers |
+| Games that use Meta's friends or rankings | Open without them |
+
+Not every game of these kinds opens or plays well yet.
+
+Not working:
+
+- **Games that insist on Meta's purchase check.** Pocket VR never answers that check with a yes, so these games close, and the app tells you why.
+- Games whose maker blocks opening them inside another app.
+- Multiplayer that needs a Meta login.
+- 32-bit games that only use Vulkan, games split into several APKs, and apps that need the headset's own cameras, eye tracking or depth sensing.
+
+The free games used for testing, with links to their makers' releases, are in [`tests/games.json`](tests/games.json).
+
+## Controls
+
+The screen has two sticks and every button of a pair of VR controllers. Drag on an empty part of the screen to look around, and tap to point at something and select it. A **Look** button switches to moving the hands with your fingers.
+
+For climbing and moving by hand:
+
+- **Hold Grab** and the arm stretches out to where you look, until the game says it touched something. Then the hand holds on.
+- **Drag while holding** to pull yourself along.
+- **Tap** to poke what you tapped.
+- In games where you run on your arms, the left stick swings them and **L3** jumps.
+
+Gorilla-style games start this way. For others, open the game's menu (**⚙**), switch on **Reach, hold on and pull**, and set the left stick to **runs on the arms** if you want that too. Every game keeps its own settings.
+
+The menu also has look speed, turning by moving the phone, field of view, height, frame rate, resolution, button size, and **Move controls** to put the buttons where you like them.
+
+**Gamepads** work too: the right stick looks around, L1 and R1 grip, L2 and R2 are the triggers, and Select opens the menu. Reaching with Grab is on the touch screen only.
+
+## If a game fails
+
+After a crash, the app shows a card with **Details** and **Send the report**. [Open an issue](https://github.com/sulaimwn/pocket-vr/issues/new) with the game's name and version, your phone and Android version, and what happened. Please never attach a game's files.
+
+Issues are public, so look through a report before you share it. It holds your phone's model and what the games you opened wrote to the log, which can include account names or sign-in data. Leave out the packed block that starts with `--- crash notes` unless someone asks for it: it can hold bits of the game's memory.
+
+## Build it yourself
+
+You need Linux or WSL, JDK 21, and an Android SDK in `ANDROID_HOME` with `platforms;android-36`, `build-tools;36.0.0` and `ndk;27.3.13750724`.
+
+```sh
+sudo apt-get install -y git curl zip python3 cmake ninja-build openjdk-21-jdk-headless
+git clone https://github.com/sulaimwn/pocket-vr && cd pocket-vr
+
+# The translator for 32-bit games. Skip this step, and TRANSLATOR below, if you don't need it.
+C=$(sed -n 's/^  TRANSLATOR_COMMIT: //p' .github/workflows/build.yml)
+mkdir -p translators/arm64-v8a
+curl -fsSL https://github.com/sulaimwn/pocket-vr/releases/download/translator-$C/translator-arm64-v8a.tar.gz | tar xz -C translators/arm64-v8a
+
+TRANSLATOR=$PWD/translators/arm64-v8a bash tools/build.sh   # makes out/pocket-vr.apk
+```
+
+Your build is signed with a key of your own, so Android won't install it over a released version. GitHub's automatic builds run only in this repository, because copies don't have its key.
+
+## Bring your own games
+
+Pocket VR comes with no games, has no store and downloads none. Use it only with games you are allowed to use. It doesn't get around purchase checks or copy protection, and it contains none of Meta's libraries.
+
+**Open only APKs you trust.** Games in Pocket VR share its permissions, and one game can read and change the files and saves of the others. Pocket VR has no network code of its own; it has the internet permission because games may need it. Microphone, Bluetooth and access to all files are asked for only when a game wants them, but a yes then counts for every game in the app.
+
+Pocket VR is an independent project. It is not made, endorsed or supported by Meta. Quest, Oculus, Gear VR and the names of games belong to their owners.
+
+## Licence and thanks
+
+Pocket VR is free software under the [GNU General Public License, version 3 or later](LICENSE).
+
+- Pocket VR grew out of work on [Venture](https://github.com/Villagers654/Venture) (GPL-3.0). The translator for 32-bit games is built from [our fork of it](https://github.com/sulaimwn/Venture). [Where every part comes from](docs/provenance.md).
+- [OpenXR](https://www.khronos.org/openxr/) headers by the Khronos Group.
+- The games in the pictures belong to their makers: [Neverball VR](https://github.com/SgtBilko76/Neverball-and-Neverputt-VR), [Extreme Tux Racer VR](https://github.com/SgtBilko76/ExtremeTuxRacer-VR), [WashingVR](https://github.com/aiexr/WashingVR), [Satori House](https://github.com/Malcolmnixon/SatoriHouse) and [Vertigo Maze](https://github.com/Malcolmnixon/VertigoMaze).
