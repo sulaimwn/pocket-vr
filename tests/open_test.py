@@ -275,7 +275,7 @@ def screens():
     go("Settings", "settings")
     go('[^"]*Make your own', "name"); go("OK", "like")
     go('[^"]*like Shooter', "editor", 4)
-    go('[^"]*Button', "picker"); go("Lie down", "lies"); go("Use this", "button")
+    go('[^"]*Add', "picker"); go("Lie down", "lies"); go("Guns"); go("Reload", "reloads", 0.5); go("Body"); go("Lie down"); go("Use this", "button")
     go("\u2713"); go("Hands", "hands"); go("\u2713")
     go('[^"]*Try'); sh(f"input tap {corner(262, 110)}"); time.sleep(1); look("tried")
     go('[^"]*Go on changing'); go('[^"]*Done', "profile", 3)
@@ -288,9 +288,16 @@ def screens():
     if not until(r"FlatDemo.*frame 120", 90): bad.append("screens: the demo did not run with it")
     time.sleep(3); look("game")
     crouches("screens-game", 262, 110)
-    sh(f"input tap 780 {36 * d:.0f}"); time.sleep(2); look("menu")
-    for i in range(1, 6): sh("input swipe 780 600 780 200 300"); time.sleep(1); look(f"menu-{i}")
-    print("the menu's buttons can be read:", see("Quit game", 3))
+    # Over a game the app's own window cannot be read: by where things are on this screen.
+    press = lambda x, y, name="", wait=1.5: (sh(f"input tap {x} {y}"), time.sleep(wait), name and look(name))
+    press(780, 63, "menu"); press(948, 279, "game-editor"); press(865, 325, "game-picker"); press(141, 170, "game-crouches"); press(1277, 663, "game-button")
+    sh("input keyevent KEYCODE_BACK"); time.sleep(1.5); press(693, 325, "game-changed", 3)
+    kept = sh(f"su 0 cat /data/data/{APP}/files/controls/my-controls.txt")
+    if kept.count("tap crouch") != 2: bad.append("screens: the button made over the game was not kept")
+    crouches("screens-game-again", 262, 110)
+    press(780, 63); press(379, 279, "profiles")
+    for i in range(1, 9): sh("input swipe 780 600 780 200 300"); time.sleep(0.7)
+    look("profiles-end")
     keep("screens")
 
 

@@ -101,7 +101,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         TextView hint = ui.words("Drag to move, tap to change", 12, Ui.QUIET, false);
         hint.setGravity(Gravity.CENTER);
         card.addView(hint);
-        card.addView(ui.beside(ui.button("\u2713 Done", true, this::finish), ui.button("\uFF0B Button", false, this::add)), ui.below(6));
+        card.addView(ui.beside(ui.button("\u2713 Done", true, this::finish), ui.button("\uFF0B Add", false, this::add)), ui.below(6));
         card.addView(ui.beside(ui.button("\u25B6 Try", false, this::tryIt), ui.button("Hands", false, () -> choices(0))), ui.below(6));
         View undo = ui.button("\u21B6 Undo", false, this::undo);
         undo.setAlpha(before.isEmpty() ? 0.35f : 1);
@@ -438,10 +438,9 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         LinearLayout side = ui.column();
         side.setGravity(Gravity.CENTER_HORIZONTAL);
         FrameLayout stage = new FrameLayout(context);
-        PhoneRuntime.tries(true);
-        shown = new Figure(context);
-        arm(shown);
-        stage.addView(shown, new FrameLayout.LayoutParams(FILL, FILL));
+        Figure figure = new Figure(context);
+        arm(figure);
+        stage.addView(figure, new FrameLayout.LayoutParams(FILL, FILL));
         side.addView(stage, new LinearLayout.LayoutParams(FILL, 0, 1));
         TextView name = ui.words("What should it do?", 17, Ui.TEXT, true), about = ui.words("Tap something to see it.", 13, Ui.QUIET, false);
         name.setGravity(Gravity.CENTER);
@@ -468,7 +467,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
             use.addView(ui.button("Use this", true, () -> chosen.accept(doing)));
             if (doing.kind == Doing.Kind.WAIT) return;
             Acts.Run run = acts.begin(Profile.Action.of(doing));
-            shown.postDelayed(() -> run.end(0, 0), doing.how == Doing.How.AGAIN ? 2600 : 1100);
+            figure.postDelayed(() -> run.end(0, 0), doing.how == Doing.How.AGAIN ? 2600 : 1100);
         };
         List<String> kinds = new ArrayList<>();
         for (String group : Doing.GROUPS) kinds.add(group);
@@ -502,7 +501,13 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         PhoneControls.Item picked = controls.picked();
         String was = picked == null ? null : picked.name();
         open(all, new FrameLayout.LayoutParams(FILL, FILL), "pick");
-        PhoneRuntime.tries(true);  // open() ended the one before
+        shown = figure;
+        PhoneRuntime.tries(true);  // until closePicker() the figure is the one that moves, also over a game
+        PhoneRuntime.set(PhoneRuntime.FINGER_HOLDS, Profile.MOVES_HAND);
+        PhoneRuntime.set(PhoneRuntime.STANCE, profile.way(Profile.STANCE));
+        PhoneRuntime.set(PhoneRuntime.CROUCH_TO, profile.number(Profile.CROUCH));
+        PhoneRuntime.set(PhoneRuntime.LEAN_BY, profile.number(Profile.LEAN));
+        PhoneRuntime.set(PhoneRuntime.BLADE_UP, profile.number(Profile.BLADE));
         controls.pick(was);
     }
     private String lastGroup = Doing.BODY;
@@ -511,6 +516,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         if (shown == null) return;
         shown = null;
         PhoneRuntime.letAll();
+        if (alone) PhoneRuntime.set(PhoneRuntime.FINGER_HOLDS, profile.way(Profile.FINGER));
         PhoneRuntime.tries(alone);
     }
     private View tile(Doing doing, Consumer<Doing> show) {
