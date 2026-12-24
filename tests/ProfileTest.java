@@ -336,7 +336,7 @@ public final class ProfileTest {
     }
 
     /** Which files of an APK are its libraries: once the 32-bit ones were not found, and every such game was refused. */
-    private static void libraries() {
+    private static void libraries() throws IOException {
         String narrow = "lib/armeabi", wide = "lib/arm64-v8a/";
         same(Game.library("lib/armeabi-v7a/libgame.so", narrow), "libgame.so", "a 32-bit library");
         same(Game.library("lib/armeabi/libgame.so", narrow), "libgame.so", "one for the oldest processors");
@@ -344,6 +344,19 @@ public final class ProfileTest {
         for (String other : new String[] {"lib/armeabi-v7a/libgame.so", "lib/arm64-v8a/deeper/libgame.so", "lib/arm64-v8a/notes.txt", "assets/lib/arm64-v8a/libgame.so", "lib/arm64-v8a/"})
             check(Game.library(other, wide) == null, other + " is no 64-bit library");
         check(Game.library("lib/arm64-v8a/libgame.so", narrow) == null && Game.library("lib/armeabi-v7a/x/libgame.so", narrow) == null, "nor a 32-bit one");
+        // A copy that somebody changed is told by what lies beside its own libraries.
+        File home = Files.createTempDirectory("game").toFile();
+        new File(home, "game.apk").createNewFile();
+        Game.write(home, "a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, true, false);
+        Game game = Game.read(home);
+        check(game.arms && game.complete && !game.carriesFrida(), "a game without libraries");
+        new File(home, "lib").mkdirs();
+        String[][] all = {{"libunity.so"}, {"libother.config.so"}, {"libodd.config.so", "libodd.so"}, {"libfrida-gadget.so"}};
+        for (int i = 0; i < all.length; i++) {
+            for (String library : all[i]) new File(home, "lib/" + library).createNewFile();
+            check(game.carriesFrida() == i > 1, "a changed copy: " + String.join(", ", all[i]));
+            for (String library : all[i]) new File(home, "lib/" + library).delete();
+        }
     }
 
     private static void guesses() {

@@ -79,6 +79,14 @@ final class Game {
     boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
+    /** Whether somebody changed this copy: Frida is in it, a tool that gets between a program and the system. Its settings lie beside it. */
+    boolean carriesFrida() {
+        String[] all = libraries().list();
+        if (all != null) for (String library : all)
+            if (library.contains("frida") || library.endsWith(".config.so") && has(library.substring(0, library.length() - 10) + ".so")) return true;
+        return false;
+    }
+
     /** The library that an entry of an APK is, for a processor whose folder begins like this; null for anything else. */
     static String library(String entry, String folder) {
         // lib/<processor>/<library>: Android takes none from deeper down.
