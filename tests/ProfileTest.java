@@ -30,6 +30,7 @@ public final class ProfileTest {
         moves(Files.readString(Path.of(args[0])));
         texts();
         strangers();
+        tapes();
         layouts();
         store();
         guesses();
@@ -44,7 +45,7 @@ public final class ProfileTest {
         while (found.find()) known.put(found.group(1), found.group(2));
         check(known.size() > 60, "moves.cpp has only " + known.size() + " moves");
         List<String> asked = new ArrayList<>();
-        String held = " throw slash block bow wheel flight crouch lie look_back ";  // those with code of their own
+        String held = " throw slash block bow wheel flight launch crouch lie look_back ";  // those with code of their own
         for (Doing doing : Doing.all()) {
             check(!doing.name.isEmpty() && doing.name.length() <= 14 && !doing.about.isEmpty(), doing.id + " needs words");
             check(doing.group != null || doing.kind == Doing.Kind.WAIT, doing.id + " is in no group");
@@ -63,6 +64,15 @@ public final class ProfileTest {
     /** A profile is the same after it was written and read. */
     private static void texts() {
         check(Profiles.builtIn().size() >= 10, "built-in profiles");
+        // Nothing in them is misspelt: what is not understood is left out when it is read.
+        for (int i = 0; i < Profiles.TEXTS.length; i++) {
+            Profile one = Profiles.builtIn().get(i);
+            String seen = one.text();
+            for (String line : Profiles.TEXTS[i].strip().split("\n")) {
+                String said = line.trim();
+                check(said.equals("size 26") || seen.contains(said + "\n"), one.id + " does not understand \"" + said + "\"");
+            }
+        }
         for (Profile one : Profiles.builtIn()) {
             check(!one.name.isEmpty() && !one.about.isEmpty() && one.about.length() <= 160 && !one.face.isEmpty(), one.id + " needs words");
             check(!one.pads.isEmpty(), one.id + " has no buttons");
@@ -134,11 +144,72 @@ public final class ProfileTest {
         same(pad.does(Profile.Gesture.DOWN).toString(), "uppercut", "taking turns is usual for a punch");
         check(pad.does(Profile.Gesture.HOLD).lasts() && !pad.does(Profile.Gesture.LEFT).lasts() && !pad.does(Profile.Gesture.TAP).lasts(), "what lasts");
         check(Profile.Action.read("b 80 > aim").lasts() && !Profile.Action.read("b 80 > aim 300").lasts(), "what lasts at the end of a combo");
+        check(Profile.Action.read("crouch").lasts() && !Profile.Action.read("crouch 600").lasts(), "what ends by itself");
         // New buttons get names of their own, and there is an end to them.
         Profile empty = new Profile("e", false);
         for (int i = 0; i < 100; i++) empty.add(Profile.Action.of(Doing.of("jab")));
         same(empty.pads.size(), Profile.MOST_PADS, "as many buttons as there may be");
         same(Profile.read("e", empty.text(), false).pads.size(), Profile.MOST_PADS, "and all are read again");
+        check(!empty.pads.get(0).always, "a new button goes with the others");
+        check(Profiles.builtIn("standard").copy("s", "S").add(Profile.Action.of(Doing.of("jab"))).always, "a new button is there at once where the others are hidden");
+        // The same button on either hand.
+        check(Doing.of("upper").button(0) == PhoneRuntime.Y && Doing.of("upper").button(1) == PhoneRuntime.B && Doing.of("lower").button(0) == PhoneRuntime.X && Doing.of("lower").button(1) == PhoneRuntime.A, "upper and lower");
+        check(Doing.of("a").button(0) == PhoneRuntime.A && !Doing.of("a").handed() && Doing.of("upper").handed(), "a button of one controller");
+        check(Doing.lasts("lean") && Doing.lasts("crouch") && !Doing.lasts("punch") && Doing.of("throw").charges() && !Doing.of("grenade").charges(), "what goes on");
+    }
+
+    /** A recording is done again as it was, and leaves nothing on. */
+    private static void tapes() {
+        Tape tape = new Tape();
+        // Both thumbs at 240 a second for as long as there is, and a button now and then.
+        for (int at = 0; at < Tape.LONGEST; at += 4) {
+            tape.add(at, 's', "", 0, (float) Math.sin(at / 300f), 0.5f);
+            tape.add(at, 'l', "", 0.001f, 0);
+            tape.add(at + 1, 'h', "", 1, 0.1f, at / 13000f);
+            if (at % 1000 == 0) tape.add(at + 1, 'b', "", PhoneRuntime.A, at / 1000 % 2 == 0 ? 1 : 0);
+        }
+        String text = tape.toString();
+        check(!tape.full() && text.length() < Profile.LONGEST_TAPE, "two thumbs for twelve seconds: " + text.length() + " characters");
+        float[] turned = new float[1];
+        List<String> presses = new ArrayList<>();
+        Tape again = Tape.read(text);
+        same(again.toString(), text, "a recording as text");
+        while (again.play(1_000_000, (what, with, move) -> {
+            if (what == 'l') turned[0] += with[0];
+            if (what == 'b') presses.add(with[0] + "=" + with[1]);
+        })) check(false, "it is over");
+        check(Math.abs(turned[0] - 0.001f * Tape.LONGEST / 4) < 0.02f, "all of the turning: " + turned[0]);
+        same(presses.size(), 12, "every press");
+        // Nothing goes past a letting go: down, up, down stay three things.
+        Tape quick = new Tape();
+        quick.add(0, 'h', "", 0, 0.1f, 0);
+        quick.add(3, 'r', "", 0);
+        quick.add(6, 'h', "", 0, 0.5f, 0);
+        same(quick.toString(), "0h0,0.1,0;3r0;6h0,0.5,0", "a quick finger");
+        // What is on at the end is ended, the newest way of it.
+        Tape.Held held = new Tape.Held();
+        held.note('b', new float[] {PhoneRuntime.RIGHT_TRIGGER, 1}, "");
+        held.note('b', new float[] {PhoneRuntime.A, 1}, "");
+        held.note('b', new float[] {PhoneRuntime.A, 0}, "");
+        held.note('s', new float[] {0, 0, 0.7f}, "");
+        held.note('h', new float[] {1, 0, 0}, "");
+        held.note('e', new float[] {0, 0, 0}, "");
+        held.note('d', new float[] {0}, "");
+        held.note('m', new float[] {1}, "throw");
+        held.note('m', new float[] {1}, "punch");
+        held.note('g', new float[] {0.3f, 0}, "");
+        check(held.presses(PhoneRuntime.RIGHT_TRIGGER) && !held.presses(PhoneRuntime.A), "what is pressed");
+        for (boolean cut : new boolean[] {false, true}) {
+            StringBuilder ends = new StringBuilder();
+            held.end(cut, (what, with, move) -> ends.append(what).append(move).append(with.length).append(' '));
+            same(ends.toString(), cut ? "" : "b2 s3 r1 nthrow3 g2 ", "what ends it");
+        }
+        held.note('m', new float[] {1}, "throw");
+        held.end(true, (what, with, move) -> check(what == 'c' && move.equals("throw") && with[0] == 1, "a throw that is cut short is not thrown"));
+        check(Tape.read("0nthrow 1,0,0;5cthrow 1;9x1;q;12b1,1").toString().equals("0nthrow 1,0,0;5cthrow 1;12b1,1"), "what cannot be read is left out: " + Tape.read("0nthrow 1,0,0;5cthrow 1;9x1;q;12b1,1"));
+        Tape much = new Tape();
+        for (int i = 0; i < 5000; i++) much.add(i, 'b', "", 1, i % 2);
+        check(much.full(), "too much for one");
     }
 
     /** What strangers send does no harm. */
@@ -146,14 +217,15 @@ public final class ProfileTest {
         check(Profile.read("x", "", false) == null && Profile.read("x", "hello", false) == null && Profile.read("x", "\n\n", false) == null, "something else is no profile");
         check(Profile.read("x", "\n  Pocket VR controls 1\r\nname A\r\n", false).name.equals("A"), "a profile out of a message");
         StringBuilder much = new StringBuilder("Pocket VR controls 1\nname ").append("\uD83D\uDE80".repeat(500)).append("\nicon ").append("x".repeat(500)).append("\nabout ").append("y".repeat(5000));
+        much.append("\nfocus 1e30\nput nothing left 1 1\nput a left\nscale a -5\ncrouch -3\ntape t ").append("9".repeat(100_000));
         for (int i = 0; i < 500; i++) much.append("\nbutton b").append(i).append("\ntap ").append("jab > ".repeat(500)).append("jab").append("\nsize 1e9\nat right NaN Infinity");
-        much.append("\nbutton ../../etc\ntap rm\nbutton\ntap jab\nfocus 1e30\nput nothing left 1 1\nput a left\nscale a -5\ncrouch -3\ntape t ").append("9".repeat(100_000));
+        much.append("\nbutton ../../etc\ntap rm\nbutton\ntap jab");
         Profile one = Profile.read("x", much.toString(), false);
         check(one.name.length() <= Profile.LONGEST && !Character.isHighSurrogate(one.name.charAt(one.name.length() - 1)), "a long name");
         check(one.face.length() <= 12 && one.about.length() <= 160, "a long icon");
         same(one.pads.size(), Profile.MOST_PADS, "too many buttons");
         for (Profile.Pad pad : one.pads) check(pad.does(Profile.Gesture.TAP).steps.size() <= Profile.MOST_STEPS && pad.size <= 90 && !Float.isNaN(pad.at.x) && Math.abs(pad.at.y) <= 2000, "a button without end");
-        check(one.number(Profile.CROUCH) >= 0.25f && one.number(Profile.FOCUS) <= 50 && one.tapes.isEmpty() && one.moved.isEmpty(), "numbers within reason");
+        check(one.number(Profile.CROUCH) >= 0.25f && one.number(Profile.FOCUS) <= 50 && one.tapes.isEmpty() && one.moved.isEmpty() && one.sized.get("a") == 0.5f, "numbers within reason");
         same(Profile.id("../../Etc Passwd"), "etcpasswd", "a file name");
         check(Profile.read("x", "Pocket VR controls 1\nbutton a\ntap nothing_known\nbutton b\ntap jab > nothing_known\n", false).pads.size() == 1, "a button that does nothing is left out");
         for (int i = 0; i < 2000; i++) {  // and whatever else
@@ -175,6 +247,16 @@ public final class ProfileTest {
             for (Layout.Own own : Layout.OWN) if (!one.hidden.contains(own.name)) all.put(own.name, circle(Layout.place(one, own), Layout.size(one, own), w, h, unit));
             for (Profile.Pad pad : one.pads) all.put("/" + pad.id, circle(pad.at, pad.size, w, h, unit));
             apart(all, one.id + " on " + screen[0] + "x" + screen[1] + " times " + scale);
+            // The cross that takes a throw back is on the screen, and neither under the thumb nor where a drag begins to aim.
+            for (Profile.Pad pad : one.pads) {
+                boolean charges = false;
+                for (Profile.Action action : pad.does.values()) for (Profile.Step step : action.steps) charges |= step.doing != null && step.doing.charges();
+                if (!charges) continue;
+                float[] at = all.get("/" + pad.id), cross = Layout.cross(at[0], at[1], new ArrayList<>(), w, h, unit);
+                String where = one.id + "/" + pad.id + " on " + screen[0] + "x" + screen[1] + " times " + scale + ": the cross";
+                check(cross[0] >= cross[2] && cross[1] >= cross[2] && cross[0] <= w - cross[2] && cross[1] <= h - cross[2], where + " is off the screen");
+                check(Math.hypot(cross[0] - at[0], cross[1] - at[1]) >= 149 * unit, where + " is too near");
+            }
         }
         // New buttons find room by themselves.
         for (Profile one : Profiles.builtIn()) {
@@ -186,6 +268,11 @@ public final class ProfileTest {
             for (Layout.Own own : Layout.OWN) if (!more.hidden.contains(own.name)) all.put(own.name, circle(Layout.place(more, own), Layout.size(more, own), w, h, unit));
             for (Profile.Pad pad : more.pads) all.put("/" + pad.id, circle(pad.at, pad.size, w, h, unit));
             apart(all, one.id + " with six more");
+            // The editor's own card is in the middle: 112 dp wide.
+            for (Profile.Pad pad : more.pads) if (one.pad(pad.id) == null) {
+                float[] at = all.get("/" + pad.id);
+                check(Math.abs(at[0] - w / 2) > at[2] + 56 * unit || at[1] < 0.2f * h, one.id + ": a new button is under the editor's card");
+            }
         }
     }
     private static float[] circle(Profile.Place at, float radius, float w, float h, float unit) {
@@ -204,7 +291,12 @@ public final class ProfileTest {
     private static void store() throws IOException {
         File home = Files.createTempDirectory("controls").toFile();
         check(Profiles.own(home).isEmpty() && Profiles.choice(home, "a.b") == null, "nothing yet");
-        same(Profiles.of(home, "com.vertigogames.pistol", "Pistol Game").id, "shooter", "the app chooses");
+        same(Profiles.of(home, "com.vertigogames.pistol", "Pistol Game", false).id, "shooter", "the app chooses");
+        same(Profiles.of(home, "a.b", "Pistol Game", true).id, "gorilla", "by what the game is made of");
+        same(Profiles.of(home, "a.b", "Shooter", false).pad("reload").does(Profile.Gesture.TAP).toString(), "upper 100 > reload", "the magazine's button");
+        Profile lower = Profiles.of(home, "com.xrealgames.zerocaliber2", "Zero Caliber 2", false);
+        same(lower.pad("reload").does(Profile.Gesture.TAP) + "/" + lower.pad("reload").does(Profile.Gesture.LEFT), "lower 100 > reload/lower 100 > reload_vest", "where it is another");
+        check(Profiles.of(home, "com.cloudheadgames.pistolwhip", "Pistol Whip", false).on(Profile.ONE) && !Profiles.of(home, "a.b", "Shooting Gallery", false).on(Profile.ONE), "one gun or two");
         Profile mine = Profiles.get(home, "shooter").copy(Profiles.unused(home, "My guns!"), Profiles.unusedName(home, "My guns!"));
         same(mine.id, "my-guns", "a file name of its own");
         Profiles.save(home, mine);
@@ -215,13 +307,21 @@ public final class ProfileTest {
         same(Profiles.own(home).size(), 1, "one of the player's own");
         Profiles.choose(home, "a.b", "my-guns");
         Profiles.choose(home, "c.d", "gorilla");
-        same(Profiles.of(home, "a.b", "Tennis").id, "my-guns", "what the player chose");
+        same(Profiles.of(home, "a.b", "Tennis", false).id, "my-guns", "what the player chose");
+        same(Profiles.of(home, "a.b", "Tennis", true).id, "my-guns", "what the player chose for a game of gorillas");
         same(Profiles.gamesWith(home, "my-guns").toString(), "[a.b]", "who has it");
         Profiles.delete(home, "my-guns");
-        same(Profiles.of(home, "a.b", "Tennis").id, "sport", "the app chooses again");
-        same(Profiles.of(home, "c.d", "Tennis").id, "gorilla", "the other choice stays");
+        same(Profiles.of(home, "a.b", "Tennis", false).id, "sport", "the app chooses again");
+        same(Profiles.of(home, "c.d", "Tennis", false).id, "gorilla", "the other choice stays");
         Profiles.choose(home, "c.d", null);
-        same(Profiles.of(home, "c.d", "Tennis").id, "sport", "no choice any more");
+        same(Profiles.of(home, "c.d", "Tennis", false).id, "sport", "no choice any more");
+        // The longest names still get files of their own.
+        for (int i = 0; i < 12; i++) {
+            String id = Profiles.unused(home, "Shooting gallery for Space Pirate Trainer and more");
+            check(!new File(home, "files/controls/" + id + ".txt").exists() && id.length() <= 40, "a file name twice: " + id);
+            Profiles.save(home, mine.copy(id, "long"));
+        }
+        same(Profiles.own(home).size(), 12, "a dozen with long names");
         try {
             Profiles.save(home, Profiles.get(home, "gorilla"));
             check(false, "a built-in one was changed");
@@ -242,12 +342,16 @@ public final class ProfileTest {
             {"com.sealost.indeath", "In Death: Unchained", "bow"}, {"com.AgainstGravity.RecRoom", "Rec Room", "social"}, {"com.vrchat.oculus.quest", "VRChat", "social"},
             {"com.owlchemylabs.jobsimulator", "Job Simulator", "adventure"}, {"com.x.gunfight", "Gunfight", "shooter"}, {"com.ubi.rayman", "Rayman", "standard"}, {"a.b", "\u9B54\u6CD5", "standard"},
             {"com.x.streetracer", "Street Racer", "driving"}, {"com.StressLevelZero.BONELAB", "BONELAB", "shooter"}, {"com.x.y", "Fight Night", "boxing"}, {"com.x.y", "Robot Warfare", "shooter"},
+            {"com.x.y", "Fire Fighter VR", "standard"}, {"com.x.y", "Puzzle Box VR", "adventure"}, {"com.x.y", "Mountain Bike VR", "standard"}, {"com.x.y", "Escape from Monkey Island", "adventure"},
+            {"com.oculus.LocalMusicPlayerVR", "Local Music Player", "standard"}, {"com.drbeef.rtcwquest", "RTCWQuest", "shooter"}, {"com.x.y", "Big Laser Tag", "shooter"}, {"com.x.y", "Monke Runners", "gorilla"},
+            {"com.x.y", "Capuchin", "gorilla"}, {"com.x.y", "Scary Tag", "gorilla"},
             {"com.arcanemiracle.warofwizards", "War of Wizards", "magic"}, {"com.x.y", "Assassin's Creed Nexus VR", "swords"}, {"com.halfbrick.fruitninjavr", "Fruit Ninja", "rhythm"},
             {"com.FiveMindCreations.PowerBeatsVR", "PowerBeatsVR", "boxing"}, {"com.x.y", "Samba de Amigo: Virtual Party", "rhythm"}, {"com.GameFormatic.CMSVRQuest", "Car Mechanic Simulator", "adventure"},
             {"com.codemasters.gridlegends", "GRID Legends", "driving"}, {"com.x.y", "QuiVr", "bow"}, {"com.forevr.corn_hole", "ForeVR Cornhole", "sport"}, {"com.x.y", "Vader Immortal", "swords"},
             {"com.CMGames.IntoTheRadius2", "Into the Radius 2", "shooter"}, {"com.polyarc.MossGame", "Moss", "standard"}, {"com.Drool.Thumper.quest", "Thumper", "standard"},
         };
-        for (String[] game : games) same(Profiles.guess(game[0], game[1]), game[2], game[1]);
+        for (String[] game : games) same(Profiles.guess(game[0], game[1], false), game[2], game[1]);
+        same(Profiles.guess("com.x.y", "Zombie Shooter", true), "gorilla", "its code says more than its name");
         for (Profile one : Profiles.builtIn()) check(!one.id.isEmpty(), "ids");
         same(Profiles.words("com.fyian.TheThrillOfTheFight2"), " com fyian the thrill of the fight 2 ", "words");
     }

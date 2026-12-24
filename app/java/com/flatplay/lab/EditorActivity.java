@@ -19,6 +19,8 @@ public final class EditorActivity extends Activity {
     private PhoneControls controls;
     private PadEditor editor;
     private Feel feel;
+    private Profile before;  // as it was, to go back to it
+    private boolean kept;    // what is changed so far
 
     @Override
     protected void onCreate(Bundle state) {
@@ -28,6 +30,7 @@ public final class EditorActivity extends Activity {
             finish();
             return;
         }
+        before = profile.copy(profile.id, profile.name);
         PhoneRuntime.tries(true);
         PhoneSettings settings = new PhoneSettings(this, profile);
         settings.apply();
@@ -55,13 +58,19 @@ public final class EditorActivity extends Activity {
     }
 
     private void keep(Profile changed) {
-        if (changed != null) try {
-            Profiles.save(getDataDir(), changed);
+        // If it cannot be kept, the player goes on, may make room on the phone, and tries again.
+        if (changed == null ? !kept || save(before) : save(changed)) finish();
+        else editor.goOn();
+    }
+    private boolean save(Profile profile) {
+        try {
+            Profiles.save(getDataDir(), profile);
+            return true;
         } catch (IOException e) {
             Log.w("FlatPlay", "keeping a profile", e);
             Toast.makeText(this, "It could not be saved: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return false;
         }
-        finish();
     }
 
     @Override
@@ -79,8 +88,12 @@ public final class EditorActivity extends Activity {
     }
     @Override
     protected void onPause() {
-        if (feel != null) feel.stop();
+        if (feel != null) feel.on(null, null);
         if (controls != null) controls.letGo(true);
+        if (editor != null && !isFinishing() && (kept || editor.changed())) {  // the player may never come back to this screen
+            kept = true;
+            save(editor.profile());
+        }
         super.onPause();
     }
 

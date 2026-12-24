@@ -22,7 +22,7 @@ import java.util.TreeMap;
 final class Game {
     static final String PROCESS = ":game";
     static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
-    private static final String DETAILS = "6";              // a new number when more is kept about a game
+    private static final String DETAILS = "7";              // a new number when more is kept about a game
 
     final File home;             // <app data>/files/games/<package>
     final String name;           // the game's package
@@ -35,6 +35,7 @@ final class Game {
     final boolean wantsExtra;    // it keeps its data in a file beside its APK (Extra)
     final boolean old;           // it uses the system before OpenXR (VrApi)
     final boolean asksBroker;    // its loader is built in and asks Android for the headset's system (Broker)
+    final boolean arms;          // one moves by pushing off with the hands in it, as gorillas do
     final boolean complete;      // false when it was added by a version that kept less about it
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
 
@@ -51,6 +52,7 @@ final class Game {
         wantsExtra = Boolean.parseBoolean(about.getProperty("wantsExtra"));
         old = Boolean.parseBoolean(about.getProperty("old"));
         asksBroker = Boolean.parseBoolean(about.getProperty("asksBroker"));
+        arms = Boolean.parseBoolean(about.getProperty("arms"));
         complete = DETAILS.equals(about.getProperty("details"));
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
     }
@@ -86,7 +88,7 @@ final class Game {
     }
 
     static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
-            Map<String, String> names, boolean wantsExtra, boolean old, boolean asksBroker, boolean prepared) throws IOException {
+            Map<String, String> names, boolean wantsExtra, boolean old, boolean asksBroker, boolean arms, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
@@ -100,6 +102,7 @@ final class Game {
         about.setProperty("wantsExtra", Boolean.toString(wantsExtra));
         about.setProperty("old", Boolean.toString(old));
         about.setProperty("asksBroker", Boolean.toString(asksBroker));
+        about.setProperty("arms", Boolean.toString(arms));
         about.setProperty("details", DETAILS);
         about.setProperty("prepared", Boolean.toString(prepared));
         store(new File(home, "about"), about);

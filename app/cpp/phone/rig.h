@@ -114,10 +114,15 @@ class Rig {
   int begin(Move move, int hand);
   // A throw of something is never cut short: the hand makes no other move until it is open.
   // The button is let go. A slash goes the way (x, y) of the screen, y up, and without one
-  // to and fro in turn.
-  int end(Move move, float x, float y);
-  // As if it had not begun: nothing is thrown, and the hands keep what they hold.
-  void cancel(Move move);
+  // to and fro in turn. Without a hand, whichever began it.
+  int end(Move move, float x, float y, int hand = -1);
+  // As if it had not begun: nothing is thrown, and the hands keep what they hold. A bow is let down first.
+  void cancel(Move move, int hand = -1);
+  // Seconds until a hand that this move needs (or this hand alone, without one) has done what it is at: an object thrown,
+  // a magazine put in. Until then nothing else may have it.
+  float busy(Move move, int hand) const;
+  // Whether this move, which was let go or ends by itself, is not over yet.
+  bool goes(Move move) const;
   // Every move ends here and now: nothing is thrown. Who crouches stays down.
   void drop();
   // Turns the steering wheel both hands hold: from -1, all the way left, to 1. Or tilts the stick
@@ -160,6 +165,8 @@ class Rig {
     float x = 0, y = 0;
     XrVector3f position;              // from the eyes, after smoothing
     XrQuaternionf turned{0, 0, 0, 1};  // as of a Spot, in the view
+    float lower = 0;                   // degrees that it points below what it holds
+    float long_gun = 0;                // 1: the other hand holds it, too, so its sights are further from the hand
     HandState state;
   };
   struct Arm {
@@ -176,13 +183,17 @@ class Rig {
     float time = 0;                    // seconds in this step; in a table's move, since it began
     float held = 0, waited = 0;        // of a table's move: until the button was let go, and at the point where it waits
     float pace = 1;
+    int leader = 0;                    // the hand that begin() was given
     bool second = false;               // the hand that holds the bow, or is the other one of a table
+    bool lets_down = false;            // a bow that is not shot after all
     bool ended = false;                // the button is let go
     bool squeezed = false, pulled = false;  // grip and trigger, as the hand held on when it began
     bool opened = false;               // and has let go since
     float power = 0;                   // metres a second of a throw; metres a string is drawn
     XrVector2f way{};                  // of a slash
-    float far = 0;                     // metres to the point of the floor the player looked at
+    bool planted = false;              // it began with the hand on the ground
+    float heading = 0;                 // radians: where the player looked when it struck, seen from above
+    float far = 0;                     // metres to the point of the floor the player looked at; how far a string is drawn now
     XrQuaternionf view{0, 0, 0, 1};    // of the head when it struck
     XrVector3f from{}, along{};        // in that view, from the eyes
     XrQuaternionf turned{0, 0, 0, 1};  // the hand when it began
@@ -221,8 +232,13 @@ class Rig {
   bool start(Move move, int hand, bool second);
   Pose perform(Act& act, int hand, float dt);
   Pose follow(Act& act, int hand, float dt);              // through its table
+  std::span<const Key> push(const Act& act, int hand);    // off the ground, away from where the player shall go
+  bool by_arms() const { return LeftStick(int(settings_[std::size_t(Setting::left_stick)])) == LeftStick::arms; }
   Spot spot(const Key& key, const Act& act, int hand) const;  // from the eyes, along the stage's axes
   int after(const Act& act, int hand);                    // what the hand is at the end of its table, as begin() tells it
+  float left(const Act& act) const;                       // seconds until it opens or closes its hand for the last time
+  void aside(int hand);                                   // what is held on goes on when the hand is free again
+  std::span<const Key> keys(const Act& act) const;
   HeadKey sway(float dt);
   bool closed(int hand, bool trigger) const;  // as the buttons say
 
@@ -234,7 +250,7 @@ class Rig {
   float turning_ = 0;     // radians of a turn that is still to come
   float tilt_ = 0;
   XrVector2f guide_{};
-  HeadAct head_act_;
+  HeadAct head_act_, head_under_;  // the second waits, as under_ does
   HeadKey sway_{};        // where the head is out of its place
   std::array<float, std::size_t(Setting::count)> settings_{};
   std::array<std::array<float, std::size_t(Button::count)>, std::size_t(Source::count)> buttons_{};
@@ -251,10 +267,10 @@ class Rig {
   std::array<Wrist, 2> wrists_;
   float since_slash_ = 60;      // seconds
   bool slashes_back_ = false;
-  std::array<std::array<Key, 6>, 2> slashes_{};  // the way of each hand's own
+  std::array<std::array<Key, 6>, 2> made_{};  // the points of a move whose way depends on more than time
   std::deque<Tap> taps_;
-  float stride_ = 0;    // of the running arms, in steps
-  float jump_ = -1;     // seconds into a jump, or none
+  float stride_ = 0, ran_ = 0;  // of the running arms: where in their round they are, and for how many seconds
+  bool leapt_ = false;          // the stick that jumps is still down
   std::int64_t last_ = 0;
   RigState state_;
 };

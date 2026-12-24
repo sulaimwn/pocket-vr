@@ -39,7 +39,7 @@ enum class Move {
   // Magic.
   fireball, force_push, blast, circles, to_me,
   // Arms that carry the player.
-  leap, launch, wall, climb, pull_up, brake, tag,
+  leap, launch, spring, wall, climb, pull_up, brake, tag, haul, hang, pinch, corner, swim,
   // Things.
   mouth, drink, head, ear, watch, turn_key, crank, lever, push,
   // Others.
@@ -69,6 +69,7 @@ struct Key {
   XrVector3f to{0, 0, -1};          // where the hand points
   Anchor space = Anchor::view;
   bool passes = false;              // it goes on through it; otherwise it comes to rest there
+  bool even = false;                // it goes there in a straight line and at one speed, from the first moment on
   XrVector3f palm{};                // where the open palm faces; without, it is upright and faces the other hand
   Hold grip = Hold::began, trigger = Hold::began;  // from here on
   Hold small = Hold::began;         // one of the two: that which the game takes small things with

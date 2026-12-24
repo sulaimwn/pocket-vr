@@ -79,8 +79,8 @@ final class PhoneMenu {
         list.removeAllViews();
         row(button("\u2039 Back", v -> again(host)));
         heading("Play this game with");
-        note("Each has its own buttons. Edit buttons changes them for this game; in Pocket VR's own settings you make profiles for any game.");
-        String choice = Profiles.choice(settings.appData(), settings.game().name), guess = Profiles.guess(settings.game().name, settings.game().label);
+        note("Each has its own buttons. Edit buttons makes you a copy of a ready-made one for this game, or changes one of yours. In Pocket VR's own settings you make more.");
+        String choice = Profiles.choice(settings.appData(), settings.game().name), guess = Profiles.guess(settings.game());
         java.util.List<Profile> all = Profiles.own(settings.appData());
         all.addAll(Profiles.builtIn());
         for (Profile one : all) {
@@ -131,7 +131,7 @@ final class PhoneMenu {
         toggle("Reach, hold on and pull (for climbing)", () -> settings.climbs, v -> settings.climbs = v);
         slider("Pull strength", 0.4f, 2, "%.1f×", () -> settings.pull, v -> settings.pull = v);
         toggle("Tap a grip to keep it closed", () -> settings.latchGrips, v -> settings.latchGrips = v);
-        named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms, L3 jumps"},
+        named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms"},
                 () -> settings.leftStick, v -> settings.leftStick = v);
         slider("Hands point higher", -45, 45, "%.0f°", () -> settings.handTilt, v -> settings.handTilt = v);
         note("If guns point too high or too low in this game.");

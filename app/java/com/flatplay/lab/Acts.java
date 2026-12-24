@@ -24,7 +24,7 @@ final class Acts {
         float turnStep();                      // degrees
     }
 
-    private static final int RAPID_MILLIS = 55, SHORT_MILLIS = 90, HELD_MILLIS = 260;
+    private static final int RAPID_MILLIS = 55, SHORT_MILLIS = 90, HELD_MILLIS = 260, LOOK_MILLIS = 12, LONGEST_WAIT = 4000;
 
     /** One press of a button. */
     final class Run {
@@ -34,9 +34,11 @@ final class Acts {
         private Tape tape;
         private long since;
         private boolean started, down;
-        boolean over;      // the finger is gone
+        private boolean over;           // the finger is gone, after a swipe that way
+        private float overX, overY;
+        private int waited;
         boolean done;
-        private final Runnable next = this::next, rapid = this::rapid, play = this::play;
+        private final Runnable next = this::next, begin = this::begin, rapid = this::rapid, play = this::play;
 
         private Run(Profile.Action action) { this.action = action; }
 
@@ -47,6 +49,9 @@ final class Acts {
 
         private void next() {
             stop(0, 0);
+            // A stroke that was drawn back is only made now. The next thing waits for it.
+            if (at >= 0 && !last() && now.doing != null && now.doing.kind == Doing.Kind.MOVE && PhoneRuntime.goes(PhoneRuntime.move(now.doing.move)) && waits(next, LOOK_MILLIS)) return;
+            waited = 0;
             if (++at >= action.steps.size()) {
                 finish();
                 return;
@@ -59,16 +64,33 @@ final class Acts {
                 play();
                 return;
             }
+            hand = handOf(now.doing, now.hand);
+            begin();
+        }
+        private boolean waits(Runnable then, int millis) {
+            if (waited > LONGEST_WAIT) return false;  // the game shows nothing, so nobody moves
+            waited += millis;
+            handler.postDelayed(then, millis);
+            return true;
+        }
+        private void begin() {
+            // A hand that is about to throw something, or to put it away, does that first.
+            boolean hands = now.doing.kind == Doing.Kind.MOVE || now.doing.kind == Doing.Kind.REACH || now.doing.kind == Doing.Kind.POKE;
+            float busy = hands ? PhoneRuntime.busy(now.doing.kind == Doing.Kind.MOVE ? PhoneRuntime.move(now.doing.move) : -1, hand) : 0;
+            if (busy > 0 && waits(begin, Math.max(LOOK_MILLIS, Math.min(100, Math.round(1000 * busy))))) return;
             start();
             if (done) return;
             boolean lasts = now.doing.how != Doing.How.ONCE;
             if (lasts && last() && now.millis == 0) {  // until the finger goes
-                if (over) after(at == 0 ? 0 : HELD_MILLIS);
+                if (!over) return;
+                if (at > 0) after(HELD_MILLIS);
+                else {
+                    stop(overX, overY);
+                    finish();
+                }
                 return;
             }
-            int millis = now.millis > 0 ? now.millis : now.doing.kind == Doing.Kind.MOVE && !lasts ? Math.round(1000 * PhoneRuntime.lasts(PhoneRuntime.move(now.doing.move)))
-                    : lasts ? now.doing.kind == Doing.Kind.PRESS ? SHORT_MILLIS : HELD_MILLIS : 0;
-            after(last() && !lasts ? 0 : millis);
+            after(last() && !lasts ? 0 : now.millis > 0 ? now.millis : !lasts ? 0 : now.doing.kind == Doing.Kind.PRESS ? SHORT_MILLIS : HELD_MILLIS);
         }
         private void after(int millis) {
             if (millis <= 0) next();
@@ -77,19 +99,19 @@ final class Acts {
         private void finish() {
             done = true;
             handler.removeCallbacks(next);
+            handler.removeCallbacks(begin);
             runs.remove(this);
         }
 
         private void start() {
             Doing doing = now.doing;
-            hand = handOf(doing, now.hand);
             started = true;
             switch (doing.kind) {
                 case MOVE:
                     apply(body.begin(doing.move, hand));
                     break;
                 case PRESS:
-                    body.press(doing.button, true);
+                    body.press(doing.button(hand), true);
                     break;
                 case RAPID:
                     rapid();
@@ -118,7 +140,7 @@ final class Acts {
         private void stop(float x, float y) {
             if (tape != null) {
                 handler.removeCallbacks(play);
-                for (int button = 0; button < taped.length; button++) for (; taped[button] > 0; taped[button]--) body.press(button, false);
+                held.end(true, body);
                 tape = null;
             }
             if (!started) return;
@@ -126,14 +148,14 @@ final class Acts {
             Doing doing = now.doing;
             switch (doing.kind) {
                 case MOVE:
-                    if (doing.how != Doing.How.ONCE) apply(body.end(doing.move, x, y));
+                    if (doing.how != Doing.How.ONCE) apply(body.end(doing.move, hand, x, y));
                     break;
                 case PRESS:
-                    body.press(doing.button, false);
+                    body.press(doing.button(hand), false);
                     break;
                 case RAPID:
                     handler.removeCallbacks(rapid);
-                    if (down) body.press(doing.button, false);
+                    if (down) body.press(doing.button(hand), false);
                     down = false;
                     break;
                 case REACH:
@@ -150,21 +172,22 @@ final class Acts {
         }
         private void rapid() {
             down = !down;
-            body.press(now.doing.button, down);
+            body.press(now.doing.button(hand), down);
             handler.postDelayed(rapid, RAPID_MILLIS);
         }
 
-        // Its presses are counted, so that none is left when it is cut short.
-        private final int[] taped = new int[PhoneRuntime.BUTTONS];
+        private final Tape.Held held = new Tape.Held();  // by the recording, so that nothing is left when it is cut short
         private void play() {
             if (tape == null) return;
             boolean more = tape.play((int) (SystemClock.uptimeMillis() - since), (what, with, move) -> {
-                int button = what == 'b' ? Math.round(with[0]) : -1;
-                if (button >= 0 && button < taped.length) {
-                    if (with[1] > 0.5f) taped[button]++;
-                    else if (taped[button] == 0) return;
-                    else taped[button]--;
+                if (what == 'b') {
+                    int button = Math.round(with[0]);
+                    boolean on = with[1] > 0.5f;
+                    // It opens a hand that a tap had closed before, too.
+                    for (int hand = 0; hand < 2 && !on; hand++) if (button == grip(hand)) hands.close(hand, false);
+                    if (on == held.presses(button)) return;
                 }
+                held.note(what, with, move);
                 body.play(what, with, move);
             });
             if (more) {
@@ -172,7 +195,7 @@ final class Acts {
                 return;
             }
             // A hand that was closed at the end of it stays closed, as it did then.
-            for (int hand = 0; hand < 2; hand++) if (taped[grip(hand)] > 0) hands.close(hand, true);
+            for (int hand = 0; hand < 2; hand++) if (held.presses(grip(hand))) hands.close(hand, true);
             next();
         }
 
@@ -180,6 +203,8 @@ final class Acts {
         void end(float x, float y) {
             if (over || done) return;
             over = true;
+            overX = x;
+            overY = y;
             if (last() && started && now.millis == 0 && now.doing.how != Doing.How.ONCE) {
                 stop(x, y);
                 finish();
@@ -189,7 +214,7 @@ final class Acts {
         void cancel() {
             if (done) return;
             if (started && now.doing.kind == Doing.Kind.MOVE && now.doing.how != Doing.How.ONCE) {
-                body.cancel(now.doing.move);
+                body.cancel(now.doing.move, hand);
                 started = false;
             }
             stop(0, 0);
@@ -221,7 +246,7 @@ final class Acts {
     /** A swipe that way, y up, on a button that was not held. */
     Run swipe(Profile.Action action, float x, float y) {
         Run run = begin(action);
-        if (run.doing() != null && run.doing().id.equals("slash")) run.end(x, y);
+        if (action.first() != null && action.first().id.equals("slash")) run.end(x, y);
         return run;
     }
 
@@ -244,11 +269,12 @@ final class Acts {
     int better() { return hands.oneRemote() || !hands.leftHanded() ? 1 : 0; }
     /** The one that holds something, or the player's better one. */
     private int main() { return hands.oneRemote() ? 1 : hands.holds(0) != hands.holds(1) ? hands.holds(0) ? 0 : 1 : better(); }
+    private int free() { return hands.holds(0) != hands.holds(1) ? hands.holds(0) ? 1 : 0 : better(); }
 
     private int handOf(Doing doing, String wanted) {
         if (doing.side >= 0) return doing.side;
         if (hands.oneRemote()) return 1;
-        int main = doing.own ? better() : main();
+        int main = doing.own ? better() : doing.free ? free() : main();
         switch (wanted) {
             case "left": return 0;
             case "right": return 1;

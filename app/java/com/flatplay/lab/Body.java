@@ -3,13 +3,19 @@ package com.flatplay.lab;
 
 import android.os.SystemClock;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * What the touch controls do to the player that the phone stands in for (PhoneRuntime),
  * also when several of them press the same button. It can be recorded (Tape).
  */
 final class Body implements Tape.Player {
     private final int[] pressed = new int[PhoneRuntime.BUTTONS];
+    private final Map<String, Integer> begun = new HashMap<>();  // movements that go on, by the hand that leads them
     private Tape tape;
+    private Tape.Held held;  // since the recording began
     private long since;
 
     void press(int button, boolean on) {
@@ -55,21 +61,31 @@ final class Body implements Tape.Player {
         PhoneRuntime.tap(x, y);
         note('t', "", x, y);
     }
+    // Two buttons may do the same: it ends with the last one.
     int begin(String move, int hand) {
+        if (Doing.lasts(move) && begun.merge(move + hand, 1, Integer::sum) > 1) return 0;
         note('m', move, hand);
         int number = PhoneRuntime.move(move);
         return number < 0 ? 0 : PhoneRuntime.begin(number, hand);
     }
-    int end(String move, float x, float y) {
-        note('n', move, x, y);
+    private boolean another(String move, int hand) {
+        Integer count = begun.get(move + hand);
+        if (count != null && count > 1) begun.put(move + hand, count - 1);
+        else begun.remove(move + hand);
+        return count != null && count > 1;
+    }
+    int end(String move, int hand, float x, float y) {
+        if (another(move, hand)) return 0;
+        note('n', move, hand, x, y);
         int number = PhoneRuntime.move(move);
-        return number < 0 ? 0 : PhoneRuntime.end(number, x, y);
+        return number < 0 ? 0 : PhoneRuntime.end(number, hand, x, y);
     }
     /** As if it had not begun: nothing is thrown. */
-    void cancel(String move) {
-        note('c', move, 0);
+    void cancel(String move, int hand) {
+        if (another(move, hand)) return;
+        note('c', move, hand);
         int number = PhoneRuntime.move(move);
-        if (number >= 0) PhoneRuntime.cancel(number);
+        if (number >= 0) PhoneRuntime.cancel(number, hand);
     }
     void turn(int hand, float x, float y, float z) {
         PhoneRuntime.turn(hand, x, y, z);
@@ -92,11 +108,11 @@ final class Body implements Tape.Player {
         note('z', "", hand);
     }
 
-    /** Nothing is held any more. */
-    void letGo() {
+    /** Nothing is held any more, but for these buttons. */
+    void letGo(Set<Integer> but) {
         for (int i = 0; i < pressed.length; i++) {
-            pressed[i] = 0;
-            PhoneRuntime.button(PhoneRuntime.TOUCH, i, 0);
+            pressed[i] = but.contains(i) ? 1 : 0;
+            if (pressed[i] == 0) PhoneRuntime.button(PhoneRuntime.TOUCH, i, 0);
         }
         for (int hand = 0; hand < 2; hand++) {
             PhoneRuntime.stick(PhoneRuntime.TOUCH, hand, 0, 0);
@@ -109,19 +125,28 @@ final class Body implements Tape.Player {
 
     // --- Recording -----------------------------------------------------------------------
     private void note(char what, String move, float... with) {
-        if (tape != null) tape.add((int) (SystemClock.uptimeMillis() - since), what, move, with);
+        if (tape == null || recorded() > Tape.LONGEST) return;
+        tape.add(recorded(), what, move, with);
+        held.note(what, with, move);
     }
     void record() {
         tape = new Tape();
+        held = new Tape.Held();
         since = SystemClock.uptimeMillis();
     }
     boolean recording() { return tape != null; }
     /** Milliseconds of it so far. */
     int recorded() { return tape == null ? 0 : (int) (SystemClock.uptimeMillis() - since); }
+    /** What is still held or pushed ends with it; only a closed hand stays closed (Acts). */
     Tape stop() {
         Tape out = tape;
+        int end = Math.min(Tape.LONGEST, recorded());
         tape = null;
-        if (out != null) out.trim();
+        if (out == null) return null;
+        held.end(false, (what, with, move) -> {
+            if (what != 'b' || with[0] != PhoneRuntime.LEFT_GRIP && with[0] != PhoneRuntime.RIGHT_GRIP) out.add(end, what, move, with);
+        });
+        out.trim();
         return out;
     }
 
@@ -140,8 +165,8 @@ final class Body implements Tape.Player {
             case 'k': poke(with[0], with[1]); break;
             case 't': tap(with[0], with[1]); break;
             case 'm': begin(move, hand); break;
-            case 'n': end(move, with[0], with[1]); break;
-            case 'c': cancel(move); break;
+            case 'n': end(move, hand, with[1], with[2]); break;
+            case 'c': cancel(move, hand); break;
             case 'w': turn(hand, with[1], with[2], with[3]); break;
             case 'v': straighten(hand); break;
             case 'g': guide(with[0], with[1]); break;

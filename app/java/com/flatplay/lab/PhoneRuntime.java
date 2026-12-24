@@ -87,10 +87,16 @@ final class PhoneRuntime {
     /** A movement, which this hand makes or leads (rig.h). Which hands are open or closed after it that were not: 1 and 2 for
      *  the left and the right one that opens, 4 and 8 for those that close. */
     static native int begin(int move, int hand);
-    /** Its button is let go; a slash goes the way (x, y), y up, or to and fro without one. As begin(). */
-    static native int end(int move, float x, float y);
+    /** Its button is let go, which that hand led; a slash goes the way (x, y), y up, or to and fro without one. As begin(). */
+    static native int end(int move, int hand, float x, float y);
     /** As if it had not begun: nothing is thrown, and the hands keep what they hold. */
-    static native void cancel(int move);
+    static native void cancel(int move, int hand);
+    /** Seconds until a hand that this move needs, or this hand alone for -1, has thrown or taken what it is about to. */
+    static native float busy(int move, int hand);
+    /** Whether this move, which was let go or ends by itself, is not over yet. */
+    static native boolean goes(int move);
+    /** After how many seconds of holding it is at its strongest. */
+    static native float charges(int move);
     /** All moves stop where they are, and nothing is thrown. Who crouches stays down. */
     static native void drop();
     /** Turns the steering wheel both hands hold, from -1 to 1, or tilts a plane's stick, with y forward. */

@@ -171,54 +171,6 @@ TEST_CASE("walking moves the player where they look, in place of the left stick"
   CHECK(s.head.position.x < -1);
 }
 
-TEST_CASE("the left stick runs on the arms: a low hand always moves against the way ahead") {
-  Rig rig;
-  Clock clock{rig};
-  rig.set(Setting::left_stick, float(LeftStick::arms));
-  rig.look(-kPi / 2, -0.8f);  // facing right, looking down: down must stay down
-  rig.stick(Source::touch, 0, 0, 1);
-  auto before = clock.run(30);
-  CHECK(before.hands[0].stick.y == 0);  // not for the game
-  int pushes[2]{}, frames = 0;
-  float drawn = 0;
-  for (int i = 0; i < 120; ++i) {
-    const auto s = clock.run();
-    for (int h = 0; h < 2; ++h) {
-      const auto now = s.hands[h].aim.position, old = before.hands[h].aim.position;
-      if (now.y > 0.8f || old.y > 0.8f) continue;  // 0.8 m below the eyes: on the floor
-      ++pushes[h];
-      drawn += now.x - old.x;
-    }
-    ++frames;
-    before = s;
-  }
-  CHECK(pushes[0] > frames / 4);
-  CHECK(pushes[1] > frames / 4);
-  CHECK(drawn < -2);  // drawn back, so the player goes right
-  rig.stick(Source::touch, 0, 0, 0);
-  CHECK(clock.run(60).hands[0].aim.position.y > 1);  // at rest again, looking down
-}
-
-TEST_CASE("a click of the left stick jumps: both hands go down fast, once") {
-  Rig rig;
-  Clock clock{rig};
-  rig.set(Setting::left_stick, float(LeftStick::arms));
-  clock.run(30);
-  rig.button(Source::touch, Button::left_stick, 1);
-  float fastest = 0, lowest = 2;
-  for (int i = 0; i < 30; ++i) {
-    const auto s = clock.run();
-    rig.buttons_read();
-    rig.button(Source::touch, Button::left_stick, 0);
-    CHECK_FALSE(s.hands[0].stick_click);
-    fastest = std::min(fastest, std::max(s.hands[0].linear.y, s.hands[1].linear.y));
-    lowest = std::min(lowest, std::max(s.hands[0].aim.position.y, s.hands[1].aim.position.y));
-  }
-  CHECK(fastest < -3);
-  CHECK(lowest < 0.75f);
-  CHECK(clock.run(60).hands[0].aim.position.y > 1.2f);
-}
-
 TEST_CASE("the view has the screen's proportions, and settings stay within reason") {
   Rig rig;
   rig.set_aspect(2.1f);
@@ -767,6 +719,14 @@ TEST_CASE("a bare hand opens, pinches, closes and presses") {
     CHECK(length(pressing[index].pose.position - state.aim.position) < 1e-4f);
     CHECK(dot(forward(pressing[index].pose.orientation), forward(state.aim.orientation)) > 0.98f);
     CHECK(pinch(state) == 0);
+    state.pointing = false;
+    state.squeeze = 1;
+    state.thumb_up = true;
+    const auto good = bare_hand(state, side);
+    CHECK(span(good, middle, palm) < 0.045f);
+    CHECK(span(good, index, palm) < 0.06f);
+    CHECK(span(good, thumb, palm) > 0.06f);
+    CHECK(pinch(state) == 0);
   }
 }
 
@@ -789,7 +749,7 @@ TEST_CASE("the hand's mesh hangs on its bones, and every face looks outwards") {
 
 // --- The movements of the tables (moves.cpp) --------------------------------------------------
 namespace {
-bool arms(Move move) { return move == Move::leap || move == Move::launch || move == Move::wall || move == Move::brake || move == Move::tag; }
+bool arms(Move move) { return move == Move::wall || move == Move::brake || move == Move::tag || move == Move::haul || move == Move::hang || move == Move::pinch || move == Move::corner || move == Move::swim; }
 bool of_table(Move move) {
   const auto& table = movement(move);
   return move == Move::slash || !table.lead.empty() || !table.other.empty() || !table.head.empty();
@@ -1003,6 +963,132 @@ TEST_CASE("leaning goes to the side the player asks for, by the button and by ti
   p.end(Move::look_back);
   p.end(Move::look_back);
   CHECK(dot(forward(p.run(0.6f).head.orientation), ahead) > 0.999f);
+}
+
+// --- Moved by the arms -----------------------------------------------------------------------
+namespace {
+// In some games only the hands move one, by the way Gorilla Tag's makers published: a hand that touches something stays on
+// it, and the rest of the player goes the other way. Let go, one flies on. Here there is nothing but the ground.
+struct Ape : Player {
+  XrVector3f eyes{0, 1.1f, 0}, flies{};
+  std::array<XrVector3f, 2> stuck{};
+  std::array<bool, 2> touches{};
+  std::deque<XrVector3f> were;
+  float highest = 0;
+  explicit Ape(float hertz) {
+    rate = hertz;
+    rig.set(Setting::left_stick, float(LeftStick::arms));
+    go(1.5f);
+  }
+  // Metres over the ground, from where it began.
+  float go(float seconds) {
+    const auto from = eyes;
+    highest = eyes.y;
+    for (int n = 0; n < int(seconds * rate + 0.5f); ++n) {
+      step();
+      flies.y -= 9.81f / rate;
+      eyes = eyes + flies * (1 / rate);
+      if (eyes.y < 0.49f) {  // the body lies on the ground, and slides
+        eyes.y = 0.49f;
+        flies = {flies.x * 0.7f, 0, flies.z * 0.7f};
+      }
+      XrVector3f moves{};
+      int on = 0;
+      for (std::size_t i = 0; i < 2; ++i) {
+        const auto at = eyes + (s.hands[i].aim.position - s.head.position);
+        const bool down = at.y < 0.05f + 2 * 9.8f / rate / rate;
+        if (down && !touches[i]) stuck[i] = {at.x, 0.05f, at.z};
+        touches[i] = down;
+        if (!down) continue;
+        moves = moves + (stuck[i] - at);
+        ++on;
+      }
+      if (on) eyes = eyes + moves * (1.f / float(on));
+      were.push_front(eyes);
+      if (were.size() > 9) were.pop_back();
+      if (on && were.size() == 9) {
+        const auto mean = (were.front() - were.back()) * (rate / 8);
+        const float fast = length(mean);
+        flies = fast > 0.4f ? mean * std::min(1.1f, 6.5f / fast) : XrVector3f{};
+      }
+      highest = std::max(highest, eyes.y);
+    }
+    return std::hypot(eyes.x - from.x, eyes.z - from.z);
+  }
+};
+}  // namespace
+
+TEST_CASE("the left stick runs on the hands, as fast as the thumb says and where the player looks, and stops") {
+  for (const float rate : {60.f, 72.f, 90.f, 120.f}) {
+    CAPTURE(rate);
+    Ape a(rate);
+    CHECK(a.go(2) < 0.03f);  // it stands on its hands
+    CHECK((a.eyes.y > 0.65f && a.eyes.y < 0.85f));
+    a.rig.look(1.2f, 0);
+    CHECK(a.go(1) < 0.25f);
+    a.rig.stick(Source::touch, 0, 0, 1);
+    a.go(1);
+    const auto from = a.eyes;
+    CHECK(a.go(2) > 11);
+    CHECK(dot(normalized(a.eyes - from), forward(a.s.head.orientation)) > 0.99f);
+    CHECK((a.highest < 0.95f && a.eyes.y > 0.6f));
+    CHECK((a.s.hands[0].stick.y == 0 && a.s.hands[1].stick.y == 0));  // not for the game
+    a.rig.look(0, -0.8f);  // down stays down
+    a.go(0.5f);
+    CHECK(a.go(1) > 5);
+    a.rig.look(0, 0.8f);
+    a.rig.stick(Source::touch, 0, 0, 0);
+    CHECK(a.go(1.5f) < 2);
+    CHECK(a.go(1) < 0.03f);
+    a.rig.stick(Source::touch, 0, 0, 0.35f);
+    a.go(0.6f);
+    const float slowly = a.go(2);
+    CHECK((slowly > 2.5f && slowly < 6.5f));
+    a.rig.stick(Source::touch, 0, 1, 0);  // and to the side
+    a.go(0.6f);
+    const auto here = a.eyes;
+    a.go(1);
+    CHECK(std::abs(dot(normalized(a.eyes - here), forward(a.s.head.orientation))) < 0.15f);
+  }
+}
+
+TEST_CASE("both hands leap ahead, higher when the player looks up, jump, and stop a run") {
+  for (const float rate : {60.f, 72.f, 90.f, 120.f}) {
+    CAPTURE(rate);
+    float level = 0;
+    for (const float pitch : {0.f, 0.5f}) {
+      CAPTURE(pitch);
+      Ape a(rate);
+      a.rig.look(0, pitch);
+      a.go(0.5f);
+      const auto from = a.eyes;
+      a.begin(Move::leap);
+      CHECK(a.go(2.2f) > (pitch > 0 ? 1.5f : 3));
+      CHECK((a.eyes.z < from.z && std::abs(a.eyes.x - from.x) < 0.2f));
+      CHECK(a.highest > (pitch > 0 ? level + 0.3f : 1.4f));
+      level = a.highest;
+      CHECK(a.go(1) < 0.05f);  // back on its hands
+    }
+    Ape a(rate);
+    a.rig.button(Source::touch, Button::left_stick, 1);
+    CHECK(a.go(2.2f) < 1.3f);
+    CHECK(a.highest > 2);
+    CHECK_FALSE(a.s.hands[0].stick_click);
+    a.rig.button(Source::touch, Button::left_stick, 0);
+    a.go(1);
+    a.begin(Move::launch);
+    CHECK(a.go(0.6f) < 0.6f);
+    a.end(Move::launch);
+    CHECK(a.go(2.2f) > 3);
+    a.go(0.5f);
+    a.rig.stick(Source::touch, 0, 0, 1);
+    a.go(1.5f);
+    a.rig.stick(Source::touch, 0, 0, 0);
+    a.begin(Move::brake);
+    CHECK(a.go(1) < 1.3f);
+    a.end(Move::brake);
+    CHECK(a.go(1) < 0.9f);  // it sits up again
+  }
 }
 
 TEST_CASE("fists land as fast as boxing games want them, knuckles first") {
@@ -1323,9 +1409,13 @@ TEST_CASE("a grenade comes from the chest, loses its pin and flies when the butt
   Player p;
   p.run(1);
   p.begin(Move::grenade);
-  bool pin = false;
+  bool pin = false, taken = false;
   for (float t = 0; t < 1.3f; t += 1 / p.rate) {
     p.step();
+    if (!taken && p.hand().trigger == 1) {
+      taken = true;
+      CHECK(length(p.hangs() - XrVector3f{0.115f, -0.30f, -0.04f}) < 0.02f);
+    }
     pin |= p.hand(0).trigger == 1 && length(p.hand(0).grip.position - p.hand().grip.position) < 0.13f;
   }
   CHECK(pin);
@@ -1340,6 +1430,154 @@ TEST_CASE("a grenade comes from the chest, loses its pin and flies when the butt
   CHECK(length(thrown) > 4);
   CHECK(normalized(thrown).z < -0.9f);
   CHECK(thrown.y > 0);
+}
+
+TEST_CASE("the other hand keeps off the trigger of the gun it holds while a grenade is thrown") {
+  Player p;
+  p.rig.button(Source::touch, Button::right_grip, 1);
+  p.run(1);
+  const auto gun = p.hand().grip.position;
+  p.begin(Move::grenade, 0);
+  bool taken = false;
+  for (float t = 0; t < 1.3f; t += 1 / p.rate) {
+    p.step();
+    taken |= p.hand(0).trigger == 1;
+    CHECK(p.hand().trigger == 0);
+    CHECK(p.hand().squeeze == 1);
+    CHECK(length(p.hand().grip.position - gun) < 1e-3f);
+  }
+  CHECK(taken);
+}
+
+TEST_CASE("a trigger and a grip that a move has no use for go on as their buttons say") {
+  Player p;
+  p.run(1);
+  p.rig.button(Source::touch, Button::right_trigger, 1);
+  p.rig.button(Source::touch, Button::right_grip, 1);
+  p.run(0.1f);
+  p.begin(Move::aim);
+  CHECK((p.run(0.4f).hands[1].trigger == 1 && p.hand().squeeze == 1));
+  p.rig.button(Source::touch, Button::right_trigger, 0);
+  CHECK((p.run(0.05f).hands[1].trigger == 0 && p.hand().squeeze == 1));
+  p.rig.button(Source::touch, Button::right_trigger, 1);
+  p.rig.button(Source::touch, Button::right_grip, 0);
+  CHECK((p.run(0.05f).hands[1].trigger == 1 && p.hand().squeeze == 0));
+}
+
+TEST_CASE("a bow that is taken back is let down before the hand opens") {
+  Player p;
+  p.run(1);
+  p.begin(Move::bow);
+  p.run(1);
+  const auto apart = [&] { return length(p.hand(0).aim.position - p.hand(1).aim.position); };
+  CHECK(apart() > 0.65f);
+  p.rig.cancel(Move::bow, 1);
+  float closed = 1;
+  for (float t = 0; t < 1; t += 1 / p.rate) {
+    p.step();
+    if (p.hand().trigger == 1) closed = apart();
+  }
+  CHECK(closed < 0.17f);
+  CHECK(p.hand().trigger == 0);
+}
+
+TEST_CASE("nothing takes a hand away that is about to throw, and one can ask how long that is") {
+  Player p;
+  p.rig.button(Source::touch, Button::right_grip, 1);
+  p.run(1);
+  CHECK(p.rig.busy(Move::hip, 1) == 0);
+  p.begin(Move::fling);
+  p.run(0.5f);
+  CHECK((p.rig.busy(Move::hip, 1) == 0 && !p.rig.goes(Move::fling)));  // it only waits for its button
+  p.end(Move::fling);
+  CHECK(p.rig.goes(Move::fling));
+  const float busy = p.rig.busy(Move::hip, 1);
+  CHECK((busy > 0.03f && busy < 0.6f));
+  CHECK(p.rig.busy(Move::hip, 0) == 0);
+  CHECK(p.rig.busy(Move::two_hands, 1) == 0);  // that needs the other one alone
+  CHECK(p.rig.begin(Move::hip, 1) == 0);
+  bool ahead = false;
+  for (float t = 0; t < 0.6f; t += 1 / p.rate) {
+    p.step();
+    if (p.hand().squeeze == 0 && !ahead) {
+      ahead = true;
+      CHECK(p.at().z < -0.2f);  // it flew, and was not put into a pocket
+      CHECK(t < busy + 0.06f);
+    }
+  }
+  CHECK(ahead);
+  CHECK((p.rig.busy(Move::hip, 1) == 0 && !p.rig.goes(Move::fling)));
+  // Blows of the tables, too: the last thing a hand does with its grip.
+  p.begin(Move::hip);
+  CHECK(p.rig.busy(Move::reload, 0) > 0.1f);
+  p.run(1);
+  CHECK(p.rig.busy(Move::reload, 0) == 0);
+}
+
+TEST_CASE("what the hand held still for goes on after a reach, a poke and a tap on the screen") {
+  Player p;
+  p.run(1);
+  p.begin(Move::aim);
+  p.run(0.5f);
+  const auto aims = p.at();
+  p.rig.reach(1, 0.3f, 0);
+  CHECK(length(p.run(0.4f).hands[1].grip.position - p.s.head.position) > 0.7f);
+  p.rig.let(1);
+  p.run(0.6f);
+  CHECK(length(p.at() - aims) < 0.01f);
+  p.end(Move::aim);
+  p.run(0.6f);
+  p.begin(Move::wheel);
+  const auto wheel = p.run(0.6f).hands[1].grip.position;
+  p.rig.poke(0.2f, 0);
+  CHECK(length(p.run(0.12f).hands[1].grip.position - wheel) > 0.1f);
+  CHECK(length(p.run(1.5f).hands[1].grip.position - wheel) < 0.01f);
+  p.rig.tap(0.2f, 0);
+  bool clicked = false;
+  for (float t = 0; t < 1; t += 1 / p.rate) clicked |= p.step().hands[1].trigger == 1;
+  CHECK(clicked);
+  CHECK(length(p.run(0.8f).hands[1].grip.position - wheel) < 0.01f);
+}
+
+TEST_CASE("a finger that pokes is the empty hand's") {
+  Player p;
+  p.rig.button(Source::touch, Button::right_grip, 1);
+  p.run(1);
+  p.rig.poke(0.4f, 0);
+  bool left = false;
+  for (float t = 0; t < 0.6f; t += 1 / p.rate) {
+    p.step();
+    left |= p.hand(0).pointing;
+    CHECK((p.hand().squeeze == 1 && !p.hand().pointing));
+  }
+  CHECK(left);
+  // With something in both, it keeps its hold.
+  p.rig.button(Source::touch, Button::left_grip, 1);
+  p.run(0.5f);
+  p.rig.poke(0.4f, 0);
+  for (float t = 0; t < 0.6f; t += 1 / p.rate) CHECK((p.step().hands[0].squeeze == 1 && p.hand().squeeze == 1));
+}
+
+TEST_CASE("two buttons for the head: the one that is still held counts") {
+  Player p;
+  p.run(1);
+  p.begin(Move::lean, 0);
+  p.run(0.3f);
+  p.begin(Move::lean, 1);
+  CHECK(p.run(0.4f).head.position.x > 0.3f);
+  p.rig.end(Move::lean, 0, 0, 0);
+  CHECK(p.run(0.4f).head.position.x > 0.3f);
+  p.rig.end(Move::lean, 0, 0, 1);
+  CHECK(std::abs(p.run(0.6f).head.position.x) < 0.01f);
+  p.begin(Move::duck);
+  const float low = p.run(0.5f).head.position.y;
+  CHECK(low < 1.3f);
+  p.begin(Move::lean, 0);
+  p.run(0.5f);
+  p.rig.end(Move::lean, 0, 0, 0);
+  CHECK(p.run(0.8f).head.position.y == doctest::Approx(low).epsilon(0.01));
+  p.end(Move::duck);
+  CHECK(p.run(0.8f).head.position.y == doctest::Approx(1.6f).epsilon(0.01));
 }
 
 TEST_CASE("a throw that is taken back throws nothing, and a wheel and a stick turn as they are told") {

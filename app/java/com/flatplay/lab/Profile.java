@@ -18,7 +18,7 @@ import java.util.Set;
  */
 final class Profile {
     private static final String FIRST = "Pocket VR controls 1";
-    static final int MOST_PADS = 30, MOST_STEPS = 20, LONGEST = 40, LONGEST_STEP = 5000, MOST_TAPES = 6, LONGEST_TAPE = 30_000;
+    static final int MOST_PADS = 30, MOST_STEPS = 20, LONGEST = 40, LONGEST_STEP = 5000, MOST_TAPES = 6, LONGEST_TAPE = 40_000;
 
     /** What a finger does on a button. */
     enum Gesture {
@@ -87,7 +87,7 @@ final class Profile {
         /** Whether it goes on for as long as the button is held. */
         boolean lasts() {
             Step last = steps.get(steps.size() - 1);
-            return last.doing != null && last.doing.how != Doing.How.ONCE && (single() || last.millis == 0);
+            return last.doing != null && last.doing.how != Doing.How.ONCE && last.millis == 0;
         }
         @Override public String toString() {
             StringBuilder out = new StringBuilder();
@@ -159,11 +159,11 @@ final class Profile {
 
     // How hands and sticks behave, and the usual choice. PhoneSettings reads them; what the player changes for one game goes before.
     static final String START = "start", CLIMBS = "climbs", STICK = "stick", GRIPS = "grips", STANCE = "stance", FINGER = "finger", FOCUS = "focus", ARM = "arm",
-            CROSSHAIR = "crosshair", TILT = "tilt", CROUCH = "crouch", LEAN = "lean", SLOW = "slow", PADS = "pads", SMALL = "small", BLADE = "blade";
+            CROSSHAIR = "crosshair", TILT = "tilt", CROUCH = "crouch", LEAN = "lean", SLOW = "slow", PADS = "pads", SMALL = "small", BLADE = "blade", ONE = "one";
     // What a finger does where the hands are on the screen (rig.h's FingerHolds).
     static final int MOVES_HAND = 0, MOVES_BLADE = 1, SWINGS = 2, SPINS = 3, SHOOTS = 4;
     private static final String[][] USUAL = {{START, "look", "hands"}, {CLIMBS, "no", "yes"}, {STICK, "game", "walks", "arms"}, {GRIPS, "tap", "hold"},
-            {STANCE, "relaxed", "guard", "blades", "gun"}, {FINGER, "hand", "blade", "swing", "spin", "gun"}, {SMALL, "usual", "trigger", "grip"}, {CROSSHAIR, "no", "yes"}, {TILT, "no", "yes"}, {PADS, "shown", "hidden"}};
+            {STANCE, "relaxed", "guard", "blades", "gun"}, {FINGER, "hand", "blade", "swing", "spin", "gun"}, {SMALL, "usual", "trigger", "grip"}, {ONE, "no", "yes"}, {CROSSHAIR, "no", "yes"}, {TILT, "no", "yes"}, {PADS, "shown", "hidden"}};
     private static final Object[][] NUMBERS = {{FOCUS, 4f, 1f, 50f}, {ARM, 0f, 0f, 1.5f}, {CROUCH, 0.6f, 0.25f, 0.95f}, {LEAN, 0.35f, 0f, 0.8f}, {SLOW, 0.5f, 0.1f, 1f}, {BLADE, 45f, -30f, 90f}};
 
     String id;               // of its file, or a built-in one's word
@@ -224,6 +224,7 @@ final class Profile {
         Pad pad = new Pad("p" + n);
         pad.does.put(Gesture.TAP, action);
         pad.stays = action.single() && action.first() != null && action.first().stays;
+        pad.always = on(PADS);  // where the others only come with Moves, a new one would seem to be lost
         pads.add(pad);
         return pad;
     }

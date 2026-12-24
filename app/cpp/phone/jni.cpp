@@ -140,10 +140,11 @@ NATIVE(void, surface)(JNIEnv* env, jclass, jobject surface, jint width, jint hei
 NATIVE(void, visible)(JNIEnv*, jclass, jboolean visible) { set_visible(visible); }
 NATIVE(void, look)(JNIEnv*, jclass, jfloat yaw, jfloat pitch) { played().look(yaw, pitch); }
 NATIVE(void, button)(JNIEnv*, jclass, jint source, jint button, jfloat value) {
-  played().button(Source(source), Button(button), value);
+  // A gamepad is the game's own, whatever the figure does meanwhile.
+  (Source(source) == Source::gamepad ? rig() : played()).button(Source(source), Button(button), value);
 }
 NATIVE(void, stick)(JNIEnv*, jclass, jint source, jint hand, jfloat x, jfloat y) {
-  played().stick(Source(source), hand, x, y);
+  (Source(source) == Source::gamepad ? rig() : played()).stick(Source(source), hand, x, y);
 }
 NATIVE(void, hold)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y) { played().hold(hand, x, y); }
 NATIVE(void, release)(JNIEnv*, jclass, jint hand) { played().release(hand); }
@@ -168,8 +169,14 @@ NATIVE(jfloat, lasts)(JNIEnv*, jclass, jint move) {
   return seconds > 0 ? seconds : 0.3f;
 }
 NATIVE(jint, begin)(JNIEnv*, jclass, jint move, jint hand) { return played().begin(Move(move), hand); }
-NATIVE(jint, end)(JNIEnv*, jclass, jint move, jfloat x, jfloat y) { return played().end(Move(move), x, y); }
-NATIVE(void, cancel)(JNIEnv*, jclass, jint move) { played().cancel(Move(move)); }
+NATIVE(jint, end)(JNIEnv*, jclass, jint move, jint hand, jfloat x, jfloat y) { return played().end(Move(move), x, y, hand); }
+NATIVE(void, cancel)(JNIEnv*, jclass, jint move, jint hand) { played().cancel(Move(move), hand); }
+NATIVE(jfloat, busy)(JNIEnv*, jclass, jint move, jint hand) { return played().busy(move < 0 ? Move::count : Move(move), hand); }
+NATIVE(jboolean, goes)(JNIEnv*, jclass, jint move) { return played().goes(Move(move)); }
+NATIVE(jfloat, charges)(JNIEnv*, jclass, jint move) {
+  const float seconds = move < 0 ? 0 : movement(Move(move)).charge;
+  return seconds > 0 ? seconds : 0.7f;  // a throw's
+}
 NATIVE(void, drop)(JNIEnv*, jclass) { played().drop(); }
 NATIVE(void, guide)(JNIEnv*, jclass, jfloat x, jfloat y) { played().guide(x, y); }
 NATIVE(void, stroke)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y, jfloat wayX, jfloat wayY) { played().stroke(hand, x, y, wayX, wayY); }

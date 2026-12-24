@@ -17,6 +17,7 @@ import android.widget.TextView;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Consumer;
@@ -72,6 +73,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
 
     /** Whether anything is different from how it was. */
     boolean changed() { return !profile.text().equals(first); }
+    Profile profile() { return profile; }
     /** Back closes what is open, then the editor. */
     void back() {
         Object open = panel == null ? null : panel.getTag();
@@ -92,26 +94,35 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         addView(view, place);
     }
 
-    /** The middle of the screen, where no control is: what can be done with all of them. */
+    /** The middle of the screen, where no control is, and slim, because there is little of it: what can be done with all of them. */
     private void home() {
         controls.pick(null);
         LinearLayout card = ui.column();
-        card.setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(8));
+        card.setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6));
         card.setBackground(ui.round(0xf01c232a, 18));
-        TextView hint = ui.words("Drag to move, tap to change", 12, Ui.QUIET, false);
+        TextView hint = ui.words("Drag to move, tap to change", 11, Ui.QUIET, false);
         hint.setGravity(Gravity.CENTER);
         card.addView(hint);
-        card.addView(ui.beside(ui.button("\u2713 Done", true, this::finish), ui.button("\uFF0B Add", false, this::add)), ui.below(6));
-        card.addView(ui.beside(ui.button("\u25B6 Try", false, this::tryIt), ui.button("Hands", false, () -> choices(0))), ui.below(6));
-        View undo = ui.button("\u21B6 Undo", false, this::undo);
+        View undo = ui.button("\u21B6", false, this::undo), cancel = ui.button("\u2715", false, this::leave);
+        undo.setContentDescription("Undo");
+        cancel.setContentDescription("Cancel");
         undo.setAlpha(before.isEmpty() ? 0.35f : 1);
-        card.addView(ui.beside(undo, ui.button("\u2715 Cancel", false, this::leave)), ui.below(6));
-        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(ui.px(204), WRAP, Gravity.CENTER);
-        place.topMargin = ui.px(18);
-        open(card, place, null);
+        for (View row : new View[] {ui.button("\u2713 Done", true, this::finish), ui.button("\uFF0B Add", false, this::add), ui.button("\u25B6 Try", false, this::tryIt),
+                ui.button("Hands", false, () -> choices(0)), ui.beside(undo, cancel)}) card.addView(row, new LinearLayout.LayoutParams(FILL, ui.px(41)) {{ topMargin = ui.px(5); }});
+        ScrollView scroll = new ScrollView(context);  // for the lowest screens
+        scroll.addView(card);
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(ui.px(112), WRAP, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        place.topMargin = ui.px(62);
+        place.bottomMargin = Math.max(ui.px(4), (getHeight() - ui.px(62 + 270)) / 2);
+        open(scroll, place, null);
     }
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT, FILL = ViewGroup.LayoutParams.MATCH_PARENT;
 
+    /** It could not be kept: as if the player had not been done. */
+    void goOn() {
+        controls.edit(this);
+        home();
+    }
     private void finish() {
         controls.edit(null);
         closePicker();
@@ -220,6 +231,8 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
             change(() -> {
                 profile.moved.remove(name);
                 profile.sized.remove(name);
+                if (usual().moved.containsKey(name)) profile.moved.put(name, usual().moved.get(name));
+                if (usual().sized.containsKey(name)) profile.sized.put(name, usual().sized.get(name));
             });
             again(name);
         }), ui.below(8));
@@ -228,6 +241,11 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
             home();
         }), ui.below(8));
         sheet(item, list, name);
+    }
+    /** The ready-made one it began as. */
+    private Profile usual() {
+        Profile usual = Profiles.builtIn(profile.like);
+        return usual == null ? Profiles.builtIn(Profiles.STANDARD) : usual;
     }
     private void resize(PhoneControls.Item item, float size) {
         change(() -> profile.sized.put(item.own.name, Math.max(0.5f, Math.min(2.5f, size))));
@@ -288,9 +306,9 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         again(id);
     }
     private void copy(String id) {
+        if (full()) return;
         change(() -> {
             Profile.Pad from = profile.pad(id), to = profile.add(Profile.Action.of(Doing.of("jab")));
-            if (to == null) return;
             to.does.clear();
             from.does.forEach((gesture, action) -> to.does.put(gesture, Profile.Action.read(action.toString())));
             to.name = from.name;
@@ -299,7 +317,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
             to.stays = from.stays;
             to.always = from.always;
         });
-        if (!profile.pads.isEmpty()) again(profile.pads.get(profile.pads.size() - 1).id);
+        again(profile.pads.get(profile.pads.size() - 1).id);
     }
 
     private static final String[] HAND_NAMES = {"the better one", "the other one", "left", "right", "in turn"};
@@ -328,27 +346,33 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
     private void gestures(String id) {
         Profile.Pad pad = profile.pad(id);
         LinearLayout list = titled("Swipes, long press", () -> pad(id));
-        list.addView(ui.words("One button can do seven things. Make it larger, so that your thumb finds it.", 13, Ui.QUIET, false), ui.below(4));
-        for (Profile.Gesture gesture : Profile.Gesture.values())
+        list.addView(ui.words("One button can do six things. Make it larger, so that your thumb finds it.", 13, Ui.QUIET, false), ui.below(4));
+        boolean everyWay = pad.does(Profile.Gesture.UP) != null && pad.does(Profile.Gesture.DOWN) != null && pad.does(Profile.Gesture.LEFT) != null && pad.does(Profile.Gesture.RIGHT) != null;
+        for (Profile.Gesture gesture : Profile.Gesture.values()) if (gesture != Profile.Gesture.SWIPE || !everyWay || pad.does(gesture) != null)
             list.addView(ui.line(GESTURES[gesture.ordinal()], describe(pad.does(gesture)), () -> pickFor(pad, gesture, () -> gestures(id))), ui.below(6));
         sheet(controls.picked(), list, id);
     }
     private void pickFor(Profile.Pad pad, Profile.Gesture gesture, Runnable then) {
         boolean removable = pad.does(gesture) != null && pad.does.size() > 1;
-        pick(false, removable, doing -> {
+        pick(false, removable, () -> record(action -> put(pad.id, gesture, action, false)), doing -> {
             change(() -> {
-                Profile.Pad its = profile.pad(pad.id);
-                if (doing == null) {
-                    its.does.remove(gesture);
-                    return;
-                }
-                its.does.put(gesture, Profile.Action.of(doing));
-                if (gesture == Profile.Gesture.TAP) its.stays = doing.stays;
-                if (its.does.size() > 1 && its.size < 34) its.size = 40;  // room for a swipe
+                if (doing == null) profile.pad(pad.id).does.remove(gesture);
+                else put(pad.id, gesture, Profile.Action.of(doing), doing.stays);
             });
             controls.pick(pad.id);
             then.run();
         }, then);
+    }
+    private Profile.Pad put(String id, Profile.Gesture gesture, Profile.Action action, boolean stays) {
+        Profile.Pad its = profile.pad(id), ready = usual().pad(id);
+        its.does.put(gesture, action);
+        if (gesture == Profile.Gesture.TAP) {
+            its.stays = stays;
+            // A ready-made name says what it did before.
+            if (ready != null && ready.name.equals(its.name) && ready.face.equals(its.face)) its.name = its.face = "";
+        }
+        if (its.does.size() > 1 && its.size < 34) its.size = 40;  // room for a swipe
+        return its;
     }
 
     private void steps(String id) {
@@ -380,7 +404,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
             }
             list.addView(row, ui.below(6));
         }
-        if (action.steps.size() < Profile.MOST_STEPS) list.addView(ui.button("\uFF0B Then", true, () -> pick(true, false, doing -> {
+        if (action.steps.size() < Profile.MOST_STEPS) list.addView(ui.button("\uFF0B Then", true, () -> pick(true, false, null, doing -> {
             change(() -> {
                 Profile.Step next = new Profile.Step(doing, doing.turns ? "turns" : Profile.Step.HANDS[0], doing.kind == Doing.Kind.WAIT ? 200 : 0);
                 profile.pad(id).does(Profile.Gesture.TAP).steps.add(next);
@@ -401,19 +425,21 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
     }
 
     // --- A new button --------------------------------------------------------------------------
+    private boolean full() {
+        if (profile.pads.size() < Profile.MOST_PADS) return false;
+        tell("A profile has room for " + Profile.MOST_PADS + " buttons. Remove one first.");
+        return true;
+    }
     private void add() {
-        if (profile.pads.size() >= Profile.MOST_PADS) {
-            home();
-            return;
-        }
-        pick(false, false, doing -> {
+        if (full()) return;
+        pick(false, false, () -> record(profile::add), doing -> {
             change(() -> profile.add(Profile.Action.of(doing)));
             again(profile.pads.get(profile.pads.size() - 1).id);
         }, this::home);
     }
 
     /** Everything a button can do, by kind; what is tapped is shown by the figure. */
-    private void pick(boolean step, boolean removable, Consumer<Doing> chosen, Runnable back) {
+    private void pick(boolean step, boolean removable, Runnable record, Consumer<Doing> chosen, Runnable back) {
         LinearLayout all = ui.row();
         all.setGravity(Gravity.TOP);
         all.setBackgroundColor(0xf412171b);
@@ -450,7 +476,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         LinearLayout use = ui.column();
         side.addView(use, ui.below(8));
         if (removable) use.addView(ui.button("Nothing", false, () -> chosen.accept(null)));
-        else if (!step) use.addView(ui.button("\u25CF Record your own", false, this::record));
+        if (record != null) use.addView(ui.button("\u25CF Record your own", false, record), ui.below(removable ? 6 : 0));
         LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(0, FILL, 1);
         beside.setMarginStart(ui.px(12));
         all.addView(side, beside);
@@ -459,7 +485,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         Acts acts = new Acts(body, new Still(), null);
         Consumer<Doing> show = doing -> {
             acts.stop(new ArrayList<>());
-            body.letGo();
+            body.letGo(Collections.emptySet());
             PhoneRuntime.letAll();
             name.setText((doing.face + "  " + doing.name).trim());
             about.setText(doing.about);
@@ -501,7 +527,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         PhoneControls.Item picked = controls.picked();
         String was = picked == null ? null : picked.name();
         open(all, new FrameLayout.LayoutParams(FILL, FILL), "pick");
-        shown = figure;
+        shown = acts;
         PhoneRuntime.tries(true);  // until closePicker() the figure is the one that moves, also over a game
         PhoneRuntime.set(PhoneRuntime.FINGER_HOLDS, Profile.MOVES_HAND);
         PhoneRuntime.set(PhoneRuntime.STANCE, profile.way(Profile.STANCE));
@@ -511,9 +537,10 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         controls.pick(was);
     }
     private String lastGroup = Doing.BODY;
-    private Figure shown;
+    private Acts shown;  // the figure's
     private void closePicker() {
         if (shown == null) return;
+        shown.stop(new ArrayList<>());  // what it does over a game must not go on in that
         shown = null;
         PhoneRuntime.letAll();
         if (alone) PhoneRuntime.set(PhoneRuntime.FINGER_HOLDS, profile.way(Profile.FINGER));
@@ -560,11 +587,24 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         place.topMargin = ui.px(66);
         open(view, place, tag);
     }
-    private void record() {
+    /** Where a recording goes: gives its button. */
+    private interface Into {
+        Profile.Pad put(Profile.Action recorded);
+    }
+    private Into into;
+    private boolean fullOfTapes() {
+        profile.tapes.keySet().removeIf(name -> !(profile.text() + "\n").matches("(?s).*tape:" + name + "\\b.*"));  // of buttons that are gone
+        if (profile.tapes.size() < Profile.MOST_TAPES) return false;
+        tell("A profile has room for " + Profile.MOST_TAPES + " recordings. Remove a button with one first.");
+        return true;
+    }
+    private void record(Into into) {
+        if (fullOfTapes()) return;
+        this.into = into;
         LinearLayout card = ui.card();
         card.addView(ui.words("Record your own move", 17, Ui.TEXT, true));
-        card.addView(ui.words("Tap Start and do it with the controls: hold a hand on the screen and draw with it, press grips and triggers, use other buttons. "
-                + "Tap Stop, and one button does all of it again, just like that.", 14, Ui.QUIET, false), ui.below(6));
+        card.addView(ui.words("Tap Start and do it with the controls: press grips and triggers, use your buttons, look around. To draw with the hands themselves, tap Look at the top first: "
+                + "then each side of the screen holds one. Tap Stop, and the button does all of it again, just like that.", 14, Ui.QUIET, false), ui.below(6));
         card.addView(ui.beside(ui.button("\u25CF Start", true, this::recording), ui.button("Back", false, this::home)), ui.below(12));
         open(card, new FrameLayout.LayoutParams(ui.px(380), WRAP, Gravity.CENTER), "record");
     }
@@ -589,28 +629,33 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
     private void recorded(Tape tape) {
         controls.edit(this);
         String data = tape == null ? "" : tape.toString();
-        if (data.isEmpty() || data.length() >= Profile.LONGEST_TAPE) {
-            home();
-            return;
+        if (data.isEmpty() || into == null) home();
+        else if (tape.full() || data.length() >= Profile.LONGEST_TAPE) tell("That was more than one button can keep. Try it shorter, or with fewer fingers at once.");
+        else {
+            String[] id = new String[1];
+            change(() -> {
+                int n = 1;
+                while (profile.tapes.containsKey("r" + n)) n++;
+                Profile.Action action = new Profile.Action();
+                action.steps.add(new Profile.Step("r" + n));
+                Profile.Pad pad = into.put(action);
+                profile.tapes.put("r" + n, data);
+                if (pad.simple()) pad.name = "Move " + n;
+                id[0] = pad.id;
+            });
+            again(id[0]);
         }
-        change(() -> {
-            profile.tapes.keySet().removeIf(name -> !profile.text().contains("tape:" + name));  // of buttons that are gone
-            if (profile.tapes.size() >= Profile.MOST_TAPES) return;
-            int n = 1;
-            while (profile.tapes.containsKey("r" + n)) n++;
-            Profile.Action action = new Profile.Action();
-            action.steps.add(new Profile.Step("r" + n));
-            Profile.Pad pad = profile.add(action);
-            if (pad == null) return;
-            profile.tapes.put("r" + n, data);
-            pad.name = "Move " + n;
-        });
-        if (profile.pads.isEmpty()) home();
-        else again(profile.pads.get(profile.pads.size() - 1).id);
+    }
+    private void tell(String what) {
+        LinearLayout card = ui.card();
+        card.addView(ui.words(what, 15, Ui.TEXT, false));
+        card.addView(ui.button("OK", true, this::home), ui.below(12));
+        open(card, new FrameLayout.LayoutParams(ui.px(340), WRAP, Gravity.CENTER), "tell");
     }
 
     // --- How hands and sticks behave ---------------------------------------------------------------
     private static final String[][] CHOICES = {{Profile.START, "It begins with", "looking around", "a hand under each thumb"},
+            {Profile.ONE, "Then you move", "each hand on its side", "one hand, everywhere"},
             {Profile.FINGER, "There a finger", "moves the hand", "moves the tip of a blade", "swings a blade, once a swipe", "swings a blade until it hits", "points a gun and fires"},
             {Profile.STANCE, "Hands rest", "relaxed", "up, on guard", "with blades up", "gun hand in the middle"},
             {Profile.GRIPS, "Grips", "a tap keeps them closed", "closed while you hold them"},
@@ -643,20 +688,15 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
             for (int i = 0; i < chips.size(); i += 2) list.addView(i + 1 < chips.size() ? ui.beside(chips.get(i), chips.get(i + 1)) : chips.get(i), ui.below(6));
         }
         list.addView(ui.button("All controls back to their places", false, () -> {
-            Profile usual = Profiles.builtIn(profile.like.isEmpty() ? Profiles.STANDARD : profile.like);
+            Profile usual = usual();
             change(() -> {
                 profile.moved.clear();
                 profile.sized.clear();
                 profile.hidden.clear();
-                if (usual != null) {
-                    profile.moved.putAll(usual.moved);
-                    profile.sized.putAll(usual.sized);
-                    profile.hidden.addAll(usual.hidden);
-                }
-                for (Profile.Pad pad : profile.pads) {
-                    Profile.Pad its = usual == null ? null : usual.pad(pad.id);
-                    pad.at = its == null ? null : its.at;
-                }
+                profile.moved.putAll(usual.moved);
+                profile.sized.putAll(usual.sized);
+                profile.hidden.addAll(usual.hidden);
+                for (Profile.Pad pad : profile.pads) pad.at = usual.pad(pad.id) == null ? null : usual.pad(pad.id).at;
             });
             home();
         }), ui.below(12));

@@ -276,7 +276,23 @@ final class Importer {
         CharSequence label = context.getPackageManager().getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
                 parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info),
-                libraries(info, wide(context)).contains(Names.OLD) || libraries(info, NARROW).contains(Names.OLD), asksBroker(info, wide(context)), prepared);
+                libraries(info, wide(context)).contains(Names.OLD) || libraries(info, NARROW).contains(Names.OLD), asksBroker(info, wide(context)), movesByArms(info), prepared);
+    }
+
+    // The names in a Unity game's own code. Gorilla Tag's way to move is free for all to use, and hundreds of games do.
+    private static final String[] CODE = {"assets/bin/Data/Managed/Metadata/global-metadata.dat", "assets/bin/Data/Managed/Assembly-CSharp.dll"},
+            ARMS = {"GorillaLocomotion", "unStickDistance"};
+    private static boolean movesByArms(PackageInfo info) throws IOException {
+        try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
+            for (String file : CODE) for (String sign : ARMS) {
+                ZipEntry code = zip.getEntry(file);
+                if (code == null) continue;
+                try (InputStream in = zip.getInputStream(code)) {
+                    if (contains(in, sign.getBytes(StandardCharsets.US_ASCII))) return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Khronos' loader inside one of the game's own libraries. The engines most games are made with keep it apart. */

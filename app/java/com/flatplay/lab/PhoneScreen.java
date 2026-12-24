@@ -116,9 +116,9 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         }
         if (controls != null && a == activity) feel.on(a, controls);  // not for a page that the game opened over it
         else feel.stop();
-        if (controls != null && editor == null && settings.stale()) {  // it was changed in the library meanwhile
+        if (editor == null && settings.stale()) {  // it was changed in the library meanwhile
             settings.reload();
-            controls.load(settings.profile());
+            if (controls != null) controls.load(settings.profile());
         }
         if (controls != null) controls.back();
         padTime = 0;
@@ -447,6 +447,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             boolean measured = button == PhoneRuntime.LEFT_TRIGGER && leftTrigger(event.getDevice())
                     || button == PhoneRuntime.RIGHT_TRIGGER && rightTrigger(event.getDevice());
             if (!measured) PhoneRuntime.button(PhoneRuntime.GAMEPAD, button, down ? 1 : 0);
+            // Let go, it opens the hand, also one that a tap on the screen or a move had closed.
+            if (!down && controls != null && (button == PhoneRuntime.LEFT_GRIP || button == PhoneRuntime.RIGHT_GRIP)) controls.close(button == PhoneRuntime.LEFT_GRIP ? 0 : 1, false);
             return true;
         }
         String key = key(event.getKeyCode());
@@ -601,7 +603,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private void edit() {
         if (root == null || editor != null) return;
         Context themed = new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material_NoActionBar);
-        Profile now = settings.whole(controls.getWidth(), controls.getHeight(), controls.unit());
+        // One of the player's own may be other games', too: what was changed for this game alone stays out of it.
+        Profile now = settings.profile().builtIn ? settings.whole(controls.getWidth(), controls.getHeight(), controls.unit()) : settings.profile();
         editor = new PadEditor(themed, controls, now, null, changed -> {
             root.removeView(editor);
             editor = null;
@@ -621,8 +624,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 changed = changed.copy(Profiles.unused(all, name), name);
                 Profiles.save(all, changed);
                 Profiles.choose(all, settings.game().name, changed.id);
-            } else Profiles.save(all, changed);
-            settings.play(changed);
+                settings.playWhole(changed);
+            } else {
+                Profiles.save(all, changed);
+                settings.reload();
+            }
             return true;
         } catch (java.io.IOException e) {
             Log.w("FlatPlay", "keeping the buttons", e);

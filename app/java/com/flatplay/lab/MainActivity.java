@@ -208,13 +208,18 @@ public final class MainActivity extends Activity {
         LinearLayout page = ui.column();
         page.setPadding(dp(24), dp(12), dp(24), 0);
         page.addView(ui.words(about.toString(), 14, Ui.QUIET, false));
-        Profile controls = Profiles.of(getDataDir(), game.name, game.label);
+        Profile controls = Profiles.of(getDataDir(), game);
+        Game selected = Game.selected(getDataDir());
+        boolean runs = selected != null && selected.name.equals(game.name) && Running.now(getDataDir()) != 0;
         AlertDialog[] asked = new AlertDialog[1];
         page.addView(ui.line("Controls", controls.face + "  " + controls.name, () -> {
             asked[0].dismiss();
             SettingsActivity.choose(this, game, () -> more(game));
         }), ui.below(14));
-        asked[0] = new AlertDialog.Builder(this).setTitle(game.label).setView(page).setPositiveButton("Play", (dialog, which) -> open(game, true))
+        asked[0] = new AlertDialog.Builder(this).setTitle(game.label).setView(page).setPositiveButton(runs ? "Continue" : "Play", (dialog, which) -> {
+                    if (runs) resume();
+                    else open(game, true);
+                })
                 .setNeutralButton("Data files", (dialog, which) -> data(game))
                 .setNegativeButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
                         .setMessage("Its copy in Pocket VR and everything it saved here are deleted. Your own file stays.")

@@ -21,9 +21,18 @@ constexpr float kReachFollow = 0.015f, kFollow = 0.035f, kReturn = 0.10f, kVeloc
 // A tap points, presses, lets go, then rests, each at least this long (nanoseconds).
 constexpr std::int64_t kTapPoint = 100'000'000, kTapPress = 130'000'000, kTapRest = 150'000'000;
 constexpr float kTapReach = 0.35f, kWalkSpeed = 1.4f, kRoomEnd = 2.2f;
-// The running arms: strides a second, how far a hand is drawn back, how far
-// below the eyes it presses and how high it swings forward (metres).
-constexpr float kSteps = 2, kStride = 0.7f, kArm = 0.85f, kLift = 0.35f, kSwing = 0.012f;
+// Arms that carry the player, as Gorilla Tag's published code has it: a hand is a ball, and while it touches, the player
+// moves by the opposite of its way; when it leaves they fly on at 1.1 times the mean speed of 8 frames, 6.5 m/s at most.
+// So a push is straight and even, and a hand that comes too fast throws them back. All from the eyes, in metres; the
+// ground is 0.49 below them when the body lies on it (docs/controls.md).
+constexpr XrVector3f kStand{0.25f, -0.70f, 0}, kPlanted{0, -0.40f, -0.92f};  // with nothing to do they stand on their hands
+constexpr float kAboveGround = -0.42f, kComesDown = 5, kSetsDown = 1.3f;     // how quickly a hand goes there, and touches it
+constexpr float kPushes = 6.3f, kFlat = 2.2f;                                // metres a second; below the second they walk
+struct Stroke { float phase, y, z; };                                        // of a round: the push is its first part
+constexpr Stroke kRun[]{{0, -0.62f, -0.60f}, {0.42f, -0.74f, 0.28f}, {0.565f, -0.50f, 0.15f}, {0.709f, -0.38f, -0.16f}, {0.856f, -0.44f, -0.47f}, {1, -0.62f, -0.60f}};
+constexpr Stroke kWalk[]{{0, -0.70f, -0.30f}, {0.55f, -0.70f, 0.30f}, {0.70f, -0.54f, 0.15f}, {0.85f, -0.54f, -0.15f}, {1, -0.70f, -0.30f}};
+constexpr float kRunRound = 2.17f, kWalkRound = 1.09f, kFastest = 6.4f, kRunsFrom = 0.286f, kEasesIn = 0.10f;
+constexpr float kGentle = 2.5f;                                              // an arm that reaches in such a game
 // An arm that reaches: where it starts from, how fast and how far it goes, how
 // firmly it then presses, and the furthest a pull takes the hand (metres).
 constexpr float kArmFrom = 0.3f, kArmSpeed = 4.5f, kPress = 0.03f, kArmSlack = 0.15f;
@@ -31,8 +40,6 @@ constexpr float kArmFrom = 0.3f, kArmSpeed = 4.5f, kPress = 0.03f, kArmSlack = 0
 // wears from that joint (metres).
 constexpr XrVector3f kNeck{0, 0.075f, -0.08f};
 constexpr float kPokeRest = 0.09f;  // seconds a poking hand stays where it arrived
-// A jump: arms up, thrown down, then done (seconds).
-constexpr float kJumpLift = 0.12f, kJumpDown = 0.22f, kJumpEnd = 0.34f;
 
 // A throw: how long the hand is drawn back at least and until its full strength (seconds), its speed then (metres
 // a second), how much higher than the look it goes, and how far the hand speeds up (metres).
@@ -50,7 +57,7 @@ constexpr XrVector3f kSlashAt{0.05f, -0.10f, -0.55f};
 constexpr float kSpin = 2880, kSwingWide = 120, kSpins = 0.45f, kSwingReach = 0.25f, kSwingDepth = 0.20f, kSwingAt = 0.05f;
 // The bow: fetching an arrow, going to the string, closing on it, drawing it (seconds), and how far the bow hand
 // is and the string goes (metres).
-constexpr float kFetch = 0.36f, kNock = 0.18f, kClose = 0.06f, kDraw = 0.4f, kShortDraw = 0.2f;
+constexpr float kFetch = 0.36f, kNock = 0.18f, kClose = 0.06f, kDraw = 0.4f, kShortDraw = 0.2f, kLetsDown = 0.25f;
 constexpr float kBowReach = 0.62f, kStringFrom = 0.12f, kStringTo = 0.68f;
 constexpr float kMoveFollow = 0.02f, kStrikeVelocity = 0.012f, kWristFollow = 0.02f, kWristBack = 0.08f;
 // Someone who lies on the floor, and how quickly the player goes down, up, to a side and round.
@@ -180,15 +187,19 @@ void Rig::stretch(int hand, float x, float y, bool pokes) {
 void Rig::reach(int hand, float x, float y) {
   if (hand < 0 || hand > 1) return;
   std::lock_guard lock(mutex_);
-  if (acts_[hand].move != Move::fling || !acts_[hand].ended) acts_[hand] = {};
+  if (left(acts_[hand]) <= 0) aside(hand);
   stretch(hand, x, y, false);
 }
 void Rig::poke(float x, float y) {
   std::lock_guard lock(mutex_);
-  int hand = x < -0.15f ? 0 : 1;  // the nearer one, unless it holds on to something
-  const auto busy = [&](int i) { return (arms_[i].active && !arms_[i].pokes) || acts_[i].step != Act::Step::none; };
-  if (busy(hand)) hand = 1 - hand;
+  int hand = x < -0.15f ? 0 : 1;  // the nearer one, unless it holds something. From a wheel or a stick it comes for a moment
+  const auto busy = [&](int i) {
+    const auto& act = acts_[i];
+    return (arms_[i].active && !arms_[i].pokes) || (act.step != Act::Step::none && (act.ended || (act.move != Move::wheel && act.move != Move::flight)));
+  };
+  if (busy(hand) || (closed(hand, false) && !busy(1 - hand) && !closed(1 - hand, false))) hand = 1 - hand;
   if (busy(hand)) return;
+  aside(hand);
   stretch(hand, x, y, true);
 }
 void Rig::pull(int hand, float across, float up) {
@@ -215,6 +226,10 @@ Spot Rig::rest(int hand) const {
     const auto level = about_y(yaw_);
     const auto at = state_.feet + rotate(level, own(kParked) + XrVector3f{0, settings_[std::size_t(Setting::eye_height)], 0}) - state_.head.position;
     return in_view(at, rotate(level, normalized(own({0.08f, 0.22f, -1}))), {0, 1, 0});
+  }
+  if (by_arms()) {
+    const auto level = about_y(yaw_);
+    return in_view(rotate(level, own(kStand)), rotate(level, kPlanted), {0, 1, 0});
   }
   if (stance == Stance::guard) return {own(kGuard), facing(own({-0.15f, 0.45f, -0.88f}))};
   if (stance == Stance::blades) return {own(kBlades)};
@@ -245,13 +260,57 @@ bool Rig::closed(int hand, bool trigger) const {
   if (trigger) return pressed(hand ? Button::right_trigger : Button::left_trigger) > 0.5f && !spent_[hand].trigger;
   return pressed(hand ? Button::right_grip : Button::left_grip) > 0.5f && !spent_[hand].grip;
 }
+std::span<const Key> Rig::keys(const Act& act) const { return act.second ? movement(act.move).other : movement(act.move).lead; }
+void Rig::aside(int hand) {
+  if (const auto& now = acts_[hand]; now.step == Act::Step::ready && !now.ended) under_[hand] = now;
+  acts_[hand] = {};
+}
+float Rig::left(const Act& act) const {
+  if (act.step == Act::Step::none || (!act.ended && !act.lets_down)) return 0;
+  if (act.move == Move::fling) {
+    if (act.opened || (!act.squeezed && !act.pulled)) return 0;
+    const float power = act.power > 0 ? act.power : kThrow;
+    return std::max(0.02f, (act.step == Act::Step::ready ? std::max(0.f, kDrawBack - act.time) : -act.time) + 2 * kSpeedUp / power + (std::clamp(power * kSwingLasts, kShortSwing, kLongSwing) - kSpeedUp) / power);
+  }
+  if (act.move == Move::bow) {
+    if (act.lets_down) return std::max(0.02f, kLetsDown - act.waited);
+    return act.step == Act::Step::ready ? std::max(0.02f, (settings_[std::size_t(Setting::takes_arrow)] > 0.5f ? kFetch : 0) + kNock + kClose + kShortDraw - act.time) : 0;
+  }
+  const auto all = keys(act);
+  float until = 0;
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    const Key before = i ? all[i - 1] : Key{};
+    if (all[i].time > act.time && (all[i].grip != before.grip || all[i].trigger != before.trigger || all[i].small != before.small)) until = all[i].time;
+  }
+  const auto& table = movement(act.move);
+  return until <= 0 ? 0 : (until - act.time) / std::max(0.3f, act.pace) + (act.time <= table.waits ? std::max(0.f, table.least - act.waited) : 0) + 0.02f;
+}
+float Rig::busy(Move move, int hand) const {
+  if (hand < 0 || hand > 1) return 0;
+  std::lock_guard lock(mutex_);
+  float out = left(acts_[hand]);
+  if (std::size_t(move) >= std::size_t(Move::count)) return out;
+  const auto& table = movement(move);
+  const bool both = !table.other.empty() || move == Move::block || move == Move::bow || move == Move::wheel || move == Move::leap || move == Move::launch || move == Move::spring;
+  if (table.lead.empty() && !table.other.empty()) out = 0;  // it is the other hand's alone
+  if (table.lead.empty() && table.other.empty() && !table.head.empty()) return 0;
+  return both ? std::max(out, left(acts_[1 - hand])) : out;
+}
+bool Rig::goes(Move move) const {
+  std::lock_guard lock(mutex_);
+  for (const auto& act : acts_)
+    if (act.step != Act::Step::none && act.move == move && act.ended) return true;
+  if (move == Move::about_face) return std::abs(turning_) > 0.1f;
+  return head_act_.active && head_act_.move == move && head_act_.ended;
+}
 bool Rig::start(Move move, int hand, bool second) {
-  if (const auto& now = acts_[hand]; now.step != Act::Step::none && now.move == Move::fling && now.ended && !now.opened && (now.squeezed || now.pulled)) return false;
+  if (left(acts_[hand]) > 0) return false;
   auto& arm = arms_[hand];
   Act act;
   act.step = Act::Step::ready;
   act.move = move;
   act.second = second;
+  act.leader = second ? 1 - hand : hand;
   act.squeezed = arm.active ? arm.settled && !arm.pokes : closed(hand, false);
   act.pulled = closed(hand, true);
   // One that is still held waits for this one to end.
@@ -262,19 +321,22 @@ bool Rig::start(Move move, int hand, bool second) {
   if (!arm.settled || arm.pokes) arm.active = false;
   act.from = hands_[hand].position;
   act.turned = hands_[hand].turned;
+  act.heading = yaw_;
+  const auto low = rotate(state_.head.orientation, act.from);
+  act.planted = std::abs(low.y - kStand.y) < 0.12f && std::hypot(low.x, low.z) < 0.40f;
   if (hand == 1) taps_.clear();
   acts_[hand] = act;
   return true;
 }
 int Rig::after(const Act& act, int hand) {
-  const auto& table = movement(act.move);
-  const auto keys = act.second ? table.other : table.lead;
-  if (keys.empty()) return 0;
-  const auto last = keys.back().grip;
-  const bool opens = act.squeezed && (last == Hold::open || last == Hold::change);
-  // Held down still, the button would close the hand again on the same thing.
+  const auto all = keys(act);
+  if (all.empty()) return 0;
+  const auto last = all.back().grip;
+  const bool opens = act.squeezed && (last == Hold::open || last == Hold::change), closes = !act.squeezed && (last == Hold::closed || last == Hold::change);
+  // Held down still, the button would close the hand again on the same thing. What the hand takes anew it keeps.
   if (opens) spent_[hand].grip = pressed(hand ? Button::right_grip : Button::left_grip) > 0.5f;
-  return opens ? 1 << hand : !act.squeezed && (last == Hold::closed || last == Hold::change) ? 4 << hand : 0;
+  if (closes) spent_[hand].grip = false;
+  return opens ? 1 << hand : closes ? 4 << hand : 0;
 }
 int Rig::begin(Move move, int hand) {
   if (std::size_t(move) >= std::size_t(Move::count) || hand < 0 || hand > 1) return 0;
@@ -293,6 +355,12 @@ int Rig::begin(Move move, int hand) {
       for (int i = 0; i < 2; ++i)
         if (!holds_on(i)) start(move, i, false);
       return 0;
+    case Move::leap:
+    case Move::launch:
+    case Move::spring:
+      for (int i = 0; i < 2; ++i)
+        if (!holds_on(i) && start(move, i, false) && move != Move::launch) acts_[i].ended = true;
+      return 0;
     case Move::flight:  // the throttle is the other hand's
       start(move, hand, false);
       return 0;
@@ -303,8 +371,14 @@ int Rig::begin(Move move, int hand) {
     const bool at_once = table.waits < 0;
     int out = 0;
     if (!table.lead.empty() && !start(move, hand, false)) return 0;
-    if (!table.other.empty() && !holds_on(1 - hand)) start(move, 1 - hand, true);
-    if (!table.head.empty()) head_act_ = {true, move, 0, 0, hand ? 1.f : -1.f, at_once};
+    // The pin of a grenade stays where it is when the other hand's trigger is a gun's.
+    const bool leaves = move == Move::grenade && closed(1 - hand, false);
+    if (!table.other.empty() && !holds_on(1 - hand) && !leaves) start(move, 1 - hand, true);
+    if (!table.head.empty()) {
+      if (head_act_.active && !head_act_.ended && (head_act_.move != move || head_act_.side != (hand ? 1.f : -1.f))) head_under_ = head_act_;
+      sway_.yaw = std::remainder(sway_.yaw, 360.f);
+      head_act_ = {true, move, 0, 0, hand ? 1.f : -1.f, at_once};
+    }
     for (int i = 0; i < 2 && at_once; ++i)
       if (acts_[i].step == Act::Step::ready && acts_[i].move == move && !acts_[i].ended) {
         acts_[i].ended = true;
@@ -322,26 +396,31 @@ int Rig::begin(Move move, int hand) {
   }
   return 0;
 }
-int Rig::end(Move move, float x, float y) {
+int Rig::end(Move move, float x, float y, int hand) {
   std::lock_guard lock(mutex_);
+  // Two buttons may do the same with one hand each.
+  const auto its = [&](const Act& act) { return act.move == move && (hand < 0 || act.leader == hand || move == Move::block || move == Move::wheel || move == Move::launch); };
+  const auto leans = [&](const HeadAct& act) { return act.active && act.move == move && (hand < 0 || act.side == (hand ? 1.f : -1.f)); };
   if (move == Move::crouch) crouches_ = false;
   if (move == Move::lie) lies_ = false;
   if (move == Move::look_back && looks_back_) {
     turning_ += kPi;
     looks_back_ = false;
   }
-  if (head_act_.active && head_act_.move == move) head_act_.ended = true;
+  if (leans(head_act_)) head_act_.ended = true;
+  if (leans(head_under_)) head_under_ = {};
   for (auto& under : under_)
-    if (under.move == move) under = {};
+    if (its(under)) under = {};
   int opens = 0;
   for (int i = 0; i < 2; ++i) {
     auto& act = acts_[i];
-    if (act.step != Act::Step::ready || act.move != move || act.ended) continue;
+    if (act.step != Act::Step::ready || !its(act) || act.ended || act.lets_down) continue;
     if (move == Move::block || move == Move::wheel || move == Move::flight) {
       act = {};
       continue;
     }
     act.ended = true;
+    if (move == Move::launch) continue;
     if (const auto& table = movement(move); !table.lead.empty() || !table.other.empty()) {
       if (table.charge > 0)
         act.pace = (kChargeLeast + (1 - kChargeLeast) * std::min(1.f, act.held / table.charge)) * std::clamp(settings_[std::size_t(Setting::throw_strength)], 0.4f, 1.6f);
@@ -370,21 +449,35 @@ int Rig::end(Move move, float x, float y) {
   }
   return opens;
 }
-void Rig::cancel(Move move) {
+void Rig::cancel(Move move, int hand) {
   if (move == Move::crouch || move == Move::lie || move == Move::look_back) {
     end(move, 0, 0);
     return;
   }
   std::lock_guard lock(mutex_);
-  for (auto* acts : {&acts_, &under_})
-    for (auto& act : *acts)
-      if (act.step == Act::Step::ready && act.move == move && !act.ended) act = {};
-  if (head_act_.active && head_act_.move == move) head_act_.ended = true;
+  const auto its = [&](const Act& act) { return act.move == move && (hand < 0 || act.leader == hand || move == Move::block || move == Move::wheel || move == Move::launch); };
+  for (auto& act : acts_)
+    if (act.step == Act::Step::ready && its(act) && !act.ended) {
+      // The hand itself holds the string: opened where it is, it would shoot.
+      if (move == Move::bow && act.time >= kNock) {
+        act.lets_down = true;
+        act.power = std::max(act.far, kStringFrom);
+        act.waited = 0;
+      } else {
+        act = {};
+      }
+    }
+  for (auto& act : under_)
+    if (its(act)) act = {};
+  for (auto* act : {&head_act_, &head_under_})
+    if (act->active && act->move == move && (hand < 0 || act->side == (hand ? 1.f : -1.f))) act->ended = true;
+  if (head_under_.ended) head_under_ = {};
 }
 void Rig::drop() {
   std::lock_guard lock(mutex_);
   acts_ = under_ = {};
-  head_act_ = {};
+  head_act_ = head_under_ = {};
+  sway_.yaw = std::remainder(sway_.yaw, 360.f);
   swings_ = {};
   guide_ = {};
   tilt_ = 0;
@@ -419,7 +512,8 @@ Spot Rig::spot(const Key& key, const Act& act, int hand) const {
   const auto& head = state_.head.orientation;
   XrVector3f at{side * key.at.x, key.at.y, key.at.z}, to = normalized(XrVector3f{side * key.to.x, key.to.y, key.to.z});
   // What hangs on the player does not move with the eyes when these look down.
-  const auto upright = [&] { return rotate(about_y(yaw_), at + kNeck) - rotate(head, kNeck); };
+  const auto level = about_y(act.step == Act::Step::strike ? act.heading : yaw_);
+  const auto upright = [&] { return rotate(level, at + kNeck) - rotate(head, kNeck); };
   auto turns = facing(to);
   // The thumb's side is square to where the hand points and to where its palm faces.
   if (length(key.palm) > 0.1f) turns = turned(to, cross(XrVector3f{-key.palm.x, -side * key.palm.y, -side * key.palm.z}, to));
@@ -440,39 +534,60 @@ Spot Rig::spot(const Key& key, const Act& act, int hand) const {
       return {rotate(head, own.at + rotate(own.turned, kGripOffset)), multiply(head, own.turned)};
     }
     case Anchor::body:
-      return {upright(), multiply(about_y(yaw_), turns)};
+      return {upright(), multiply(level, turns)};
     case Anchor::ground: {
       const auto there = state_.feet + rotate(about_y(yaw_), {at.x, at.y, -act.far});
       return {there - state_.head.position, multiply(about_y(yaw_), turns)};
     }
     case Anchor::partner: {
-      const auto& partner = hands_[1 - hand];
+      // Where the other hand is; but if that one goes by this one, neither would ever stop.
+      const bool follows = acts_[1 - hand].step != Act::Step::none && acts_[1 - hand].second;
+      const auto partner = follows ? rest(1 - hand) : Spot{hands_[1 - hand].position, hands_[1 - hand].turned};
       const auto along = multiply(head, partner.turned);
-      return {rotate(head, partner.position) + rotate(along, kGripOffset + at), multiply(along, turns)};
+      return {rotate(head, partner.at) + rotate(along, kGripOffset + at), multiply(along, turns)};
     }
     case Anchor::sights:
-      at.y -= settings_[std::size_t(Setting::sights)];
       // A long gun, which the other hand holds, too, comes to the shoulder.
-      if (acts_[1 - hand].step != Act::Step::none && acts_[1 - hand].move == Move::two_hands) at = {at.x, at.y - 0.04f, -0.30f};
+      at = at + XrVector3f{0, -settings_[std::size_t(Setting::sights)] - 0.04f * hands_[hand].long_gun, 0.12f * hands_[hand].long_gun};
       [[fallthrough]];
     case Anchor::view: break;
   }
   const auto& view = act.step == Act::Step::strike ? act.view : head;
   return {rotate(view, at), multiply(view, turns)};
 }
+// The steeper the player looks up, the steeper they fly. From the ground at once; out of the air or a run the hands go
+// ahead first.
+std::span<const Key> Rig::push(const Act& act, int hand) {
+  auto& out = made_[hand];
+  const float up = std::clamp((act.move == Move::spring ? 82.f : 40.f + pitch_ * 180 / kPi), 30.f, 85.f), slope = degrees(up), steep = std::clamp((up - 40) / 40, 0.f, 1.f);
+  const auto key = [](float time, XrVector3f at, bool even, bool passes, XrVector3f to = kPlanted) { return Key{.time = time, .at = at, .to = to, .space = Anchor::body, .passes = passes, .even = even}; };
+  const bool planted = act.planted && act.move != Move::launch;
+  const XrVector3f from = planted ? kStand : XrVector3f{0.21f, -0.40f - 0.05f * steep, -0.50f + 0.25f * steep};
+  const float far = planted ? 0.86f - 0.09f * steep : 1.16f - 0.25f * steep;
+  const auto to = from + XrVector3f{0, -std::sin(slope), std::cos(slope)} * far;
+  int n = 0;
+  const float ready = planted ? 0 : act.move == Move::launch ? movement(act.move).waits : 0.06f, done = ready + far / kPushes;
+  if (!planted) out[n++] = key(ready, from, false, false);
+  out[n++] = key(done, to, true, true);
+  out[n++] = key(done + 0.12f, {0.30f, -0.40f, 0.10f}, false, true);
+  out[n++] = key(done + 0.25f, {0.25f, 0.05f, -0.35f}, false, false, {0, 0, -1});
+  return {out.data(), std::size_t(n)};
+}
 Rig::Pose Rig::follow(Act& act, int hand, float dt) {
   const auto& table = movement(act.move);
+  const bool pushes = act.move == Move::leap || act.move == Move::launch || act.move == Move::spring;
   if (act.move == Move::slash) {  // the same swing whatever its way, which is the player's
     const float side = hand ? 1.f : -1.f;
     const XrVector3f way{side * act.way.x, act.way.y, 0};
     const auto key = [&](float time, float along, XrVector3f more, float points, XrVector3f also, bool passes) {
       return Key{.time = time, .at = kSlashAt + way * along + more, .to = way * points + also, .passes = passes};
     };
-    slashes_[hand] = {key(kRaised, -0.40f, {0, 0.04f, 0.38f}, -0.75f, {0, 0.2f, 0.5f}, false), key(kRaised + 0.05f, -0.26f, {0, 0.02f, 0.18f}, -0.65f, {0, 0.1f, -0.75f}, true),
+    made_[hand] = {key(kRaised, -0.40f, {0, 0.04f, 0.38f}, -0.75f, {0, 0.2f, 0.5f}, false), key(kRaised + 0.05f, -0.26f, {0, 0.02f, 0.18f}, -0.65f, {0, 0.1f, -0.75f}, true),
                       key(kRaised + 0.10f, 0, {}, 0, {0, 0, -1}, true), key(kRaised + 0.15f, 0.28f, {0, 0, 0.10f}, 0.7f, {0, 0, -0.7f}, true),
                       key(kRaised + 0.22f, 0.36f, {0, 0, 0.28f}, 0.95f, {0, 0, 0.2f}, false), Key{.time = kRaised + 0.46f, .at = {}, .space = Anchor::rest}};
   }
-  const auto keys = act.move == Move::slash ? std::span<const Key>(slashes_[hand]) : act.second ? table.other : table.lead;
+  if (pushes && (act.step == Act::Step::ready || act.time == 0)) push(act, hand);
+  const auto keys = act.move == Move::slash ? std::span<const Key>(made_[hand]) : pushes ? std::span<const Key>(made_[hand].data(), act.planted && act.move != Move::launch ? 3 : 4) : act.second ? table.other : table.lead;
   const int count = int(keys.size());
   const auto let_go = [&] { return act.ended && act.waited >= table.least; };
   if (!act.ended) act.held += dt;
@@ -487,6 +602,7 @@ Rig::Pose Rig::follow(Act& act, int hand, float dt) {
   } else if (act.step == Act::Step::ready && act.ended && act.time >= table.waits && table.strikes) {
     act.step = Act::Step::strike;
     act.view = state_.head.orientation;
+    act.heading = yaw_;
     if (act.move == Move::slash) {
       since_slash_ = 0;
       slashes_back_ = !slashes_back_;
@@ -508,7 +624,13 @@ Rig::Pose Rig::follow(Act& act, int hand, float dt) {
   };
   int i = -1;
   while (i + 1 < count && when(i + 1) <= act.time) ++i;
-  const auto here = i + 1 >= count ? at(count - 1) : between(at(i), at(i + 1), speed(i), speed(i + 1), when(i + 1) - when(i), act.time - when(i));
+  const auto here = [&]() -> Spot {
+    if (i + 1 >= count) return at(count - 1);
+    const auto a = at(i), b = at(i + 1);
+    const float seconds = when(i + 1) - when(i), gone = act.time - when(i);
+    if (!keys[std::size_t(i + 1)].even) return between(a, b, speed(i), speed(i + 1), seconds, gone);
+    return {a.at + (b.at - a.at) * (gone / seconds), towards(a.turned, b.turned, gone / seconds)};
+  }();
   if (act.time >= when(count - 1) && (table.waits < 0 || let_go())) act.step = Act::Step::none;
   const bool bare = settings_[std::size_t(Setting::bare_hands)] > 0.5f;
   const auto held = [&](Hold hold, bool began) {
@@ -526,7 +648,7 @@ Rig::Pose Rig::follow(Act& act, int hand, float dt) {
   const auto until = [&](Hold Key::* which, bool began) {
     for (const auto& key : keys)
       if (key.*which != Hold::began && key.*which != Hold::buttons) return began ? 1.f : 0.f;
-    return began ? 1.f : -1.f;
+    return -1.f;
   };
   // A fist is one before it is drawn back.
   const auto& now = keys[std::size_t(std::max(i, 0))];
@@ -557,7 +679,8 @@ HeadKey Rig::sway(float dt) {
     wanted.yaw *= act.side;
     wanted.roll *= act.side;
     if (table.head.back().time <= act.time && (table.waits < 0 || (act.ended && act.waited >= table.least))) {
-      act.active = false;
+      act = std::exchange(head_under_, {});
+      act.time = act.waited = 0;
       sway_.yaw = std::remainder(sway_.yaw, 360.f);  // once round is where it was
       wanted.yaw = 0;
     }
@@ -568,7 +691,8 @@ HeadKey Rig::sway(float dt) {
   return sway_;
 }
 Rig::Pose Rig::perform(Act& act, int hand, float dt) {
-  if (const auto& table = movement(act.move); act.move == Move::slash || !table.lead.empty() || !table.other.empty()) return follow(act, hand, dt);
+  if (const auto& table = movement(act.move); act.move == Move::slash || act.move == Move::leap || act.move == Move::launch || act.move == Move::spring || !table.lead.empty() || !table.other.empty())
+    return follow(act, hand, dt);
   const float side = hand ? 1.f : -1.f;
   const bool bare = settings_[std::size_t(Setting::bare_hands)] > 0.5f;
   const auto strike = [&] {
@@ -614,7 +738,14 @@ Rig::Pose Rig::perform(Act& act, int hand, float dt) {
         if (act.time >= 0.3f) act.step = Act::Step::none;
         return act.second ? Pose{bow, facing(ahead), kMoveFollow, fist, -1} : Pose{bow - ahead * act.power, facing(ahead), kMoveFollow, 0, 0};
       }
+      if (act.lets_down) {
+        act.waited += dt;
+        const float down = std::min(1.f, act.waited / kLetsDown);
+        if (down >= 1) act.step = Act::Step::none;
+        return act.second ? Pose{bow, facing(ahead), kMoveFollow, fist, -1} : Pose{bow - ahead * (act.power + (kStringFrom - act.power) * down), facing(ahead), kMoveFollow, 1, 1};
+      }
       const float part = std::clamp((act.time - draws) / kDraw, 0.f, 1.f), drawn = kStringFrom + (kStringTo - kStringFrom) * part * part * (3 - 2 * part);
+      act.far = drawn;
       const bool fetching = fetches && act.time < kFetch, closed = act.time >= nocked || (fetches && act.time >= kFetch - 0.12f);
       if (act.ended && act.time >= draws + kShortDraw) {
         strike();
@@ -654,7 +785,7 @@ bool Rig::touched(int hand) {
   auto& arm = arms_[hand];
   if (!arm.active || arm.settled) return false;
   arm.settled = true;
-  arm.length += kPress;
+  if (!by_arms()) arm.length += kPress;
   return true;
 }
 void Rig::tap(float x, float y) {
@@ -718,7 +849,8 @@ void Rig::release_all() {
   acts_ = under_ = {};
   spent_ = {};
   wrists_ = {};
-  head_act_ = {};
+  head_act_ = head_under_ = {};
+  sway_.yaw = std::remainder(sway_.yaw, 360.f);
   swings_ = {};
   guide_ = {};
   tilt_ = 0;
@@ -780,7 +912,8 @@ RigState Rig::advance(std::int64_t now) {
   for (auto& arm : arms_)
     if (arm.active && arm.settled && !arm.pokes) arm.drag = arm.drag - moved;
 
-  // A tap waits for a short strike to end, not for a button that is held.
+  // A tap waits for a short strike to end, not for a button that is held. A wheel or a stick is let go for it.
+  if (!taps_.empty() && acts_[1].step == Act::Step::ready && (acts_[1].move == Move::wheel || acts_[1].move == Move::flight)) aside(1);
   if (hands_[1].held || (acts_[1].step == Act::Step::ready && !acts_[1].ended)) taps_.clear();
   since_slash_ += dt;
   while (!taps_.empty() && taps_.front().release_read && now - taps_.front().released >= kTapRest) taps_.pop_front();
@@ -792,31 +925,37 @@ RigState Rig::advance(std::int64_t now) {
     else if (tap.pressed && !tap.released && tap.press_read && now - tap.pressed >= kTapPress) tap.released = now;
   }
 
-  // Running: each hand in turn is put down ahead and drawn back along the
-  // floor, then lifted forward again. A jump lifts both and throws them down.
-  const float pace = std::min(1.f, std::hypot(run.x, run.y));
-  const bool running = pace > 0.15f;
-  stride_ = running ? std::fmod(stride_ + dt * kSteps * (0.5f + 0.5f * pace), 1.f) : 0;
-  const bool leaps = left_stick == LeftStick::arms && pressed(Button::left_stick) > 0.5f;
-  if (jump_ >= 0) jump_ += dt;
-  if (jump_ >= kJumpEnd && !leaps) jump_ = -1;
-  if (jump_ < 0 && leaps) jump_ = 0;
-  const auto swing = [&](int hand) {
-    const auto ahead = rotate(about_y(yaw_), running ? XrVector3f{run.x / pace, 0, -run.y / pace} : XrVector3f{0, 0, -1});
-    const auto side = rotate(about_y(yaw_), {hand ? 0.22f : -0.22f, 0, 0});
-    if (jump_ >= 0) {
-      const float down = std::clamp((jump_ - kJumpLift) / (kJumpDown - kJumpLift), 0.f, 1.f);
-      return side + ahead * (0.25f - 0.45f * down) + XrVector3f{0, -0.25f - (kArm - 0.05f) * down, 0};
-    }
-    const float phase = std::fmod(stride_ + 0.5f * hand, 1.f) * 2;
-    if (phase < 1) return side + ahead * (kStride * (0.5f - phase)) + XrVector3f{0, -kArm, 0};
-    const float back = phase - 1;
-    return side + ahead * (kStride * (back - 0.5f)) + XrVector3f{0, kLift * std::sin(kPi * back) - kArm, 0};
+  // Running: each hand in turn is put down ahead, drawn back along the ground and lifted forward again.
+  const float pace = std::min(1.f, std::hypot(run.x, run.y)), fast = kFastest * pace;
+  const bool running = pace > 0.15f, walks = fast < kFlat;
+  if (running && ran_ == 0) stride_ = kRunsFrom;  // the hand that stands on the ground begins
+  ran_ = running ? ran_ + dt : 0;
+  if (running) stride_ = std::fmod(stride_ + dt * fast / (walks ? kWalkRound : kRunRound), 1.f);
+  const auto stroke = [&](int hand) {
+    const float phase = std::fmod(stride_ + 0.5f * hand, 1.f);
+    const std::span<const Stroke> round = walks ? std::span<const Stroke>(kWalk) : std::span<const Stroke>(kRun);
+    std::size_t i = 1;
+    while (i + 1 < round.size() && round[i].phase <= phase) ++i;
+    const auto &a = round[i - 1], &b = round[i];
+    const float part = (phase - a.phase) / (b.phase - a.phase), y = a.y + (b.y - a.y) * part, z = a.z + (b.z - a.z) * part;
+    const auto ahead = rotate(about_y(yaw_), XrVector3f{run.x / pace, 0, -run.y / pace}), side = rotate(about_y(yaw_), {hand ? 0.22f : -0.22f, 0, 0});
+    return side + ahead * -z + XrVector3f{0, y, 0};
   };
-  const bool swinging = running || (jump_ >= 0 && jump_ < kJumpEnd);
+  const bool jumps = by_arms() && pressed(Button::left_stick) > 0.5f;
+  if (jumps && !leapt_)
+    for (int i = 0; i < 2; ++i)
+      if (!arms_[i].active && acts_[i].step == Act::Step::none && start(Move::spring, i, false)) acts_[i].ended = true;
+  leapt_ = jumps;
 
   for (int i = 0; i < 2; ++i) {
     auto& h = hands_[i];
+    // What the hand was holding still for goes on once it is free.
+    if (acts_[i].step == Act::Step::none && under_[i].step != Act::Step::none && !arms_[i].active && (i == 0 || taps_.empty())) {
+      const auto was = std::exchange(under_[i], {});
+      start(was.move, i, was.second);
+    }
+    const auto holds_two = [&](const std::array<Act, 2>& acts) { return acts[1 - i].step != Act::Step::none && acts[1 - i].move == Move::two_hands; };
+    h.long_gun += (float(holds_two(acts_) || holds_two(under_)) - h.long_gun) * blend(dt, 0.05f);
     const bool taps = i == 1 && tapping;
     auto [position, turns_to] = rest(i);
     float follow = kReturn, lower = 0;  // lower: degrees that the hand points below what it holds
@@ -866,7 +1005,7 @@ RigState Rig::advance(std::int64_t now) {
     if (arm.active) {
       const float straight = settings_[std::size_t(Setting::arm_length)];
       if (!arm.settled) {
-        arm.length = std::min(straight, arm.length + kArmSpeed * dt);
+        arm.length = std::min(straight, arm.length + (by_arms() ? kGentle : kArmSpeed) * dt);
         arm.settled = arm.length >= straight;
       } else {
         arm.rested += dt;
@@ -880,22 +1019,19 @@ RigState Rig::advance(std::int64_t now) {
       follow = kReachFollow;
       if (arm.pokes && arm.rested > kPokeRest) arm.active = false;
     }
-    if (swinging && !h.held && !taps && !arm.active) {
-      // Down is down wherever the player looks.
+    const bool idle = !h.held && !taps && !arm.active && !swings;
+    if (running && idle) {
+      // Down is down wherever the player looks. Smoothed, a push would lose its speed: only the first moment is.
       const auto level = inverse(state_.head.orientation);
-      position = rotate(level, swing(i));
-      turns_to = facing(rotate(level, rotate(about_y(yaw_), normalized(XrVector3f{0, -0.4f, -1}))));
-      follow = kSwing;
+      position = rotate(level, stroke(i));
+      turns_to = facing(rotate(level, rotate(about_y(yaw_), normalized(kPlanted))));
+      follow = ran_ < kEasesIn ? 0.03f * (1 - ran_ / kEasesIn) : 0;
     }
     // A move of the whole arm goes before all of these.
     const bool acts = acts_[i].step != Act::Step::none;
     Pose pose{};
     if (acts) {
       pose = perform(acts_[i], i, dt);
-      if (acts_[i].step == Act::Step::none && under_[i].step != Act::Step::none) {
-        const auto was = std::exchange(under_[i], {});
-        start(was.move, i, was.second);
-      }
       position = pose.position;
       turns_to = pose.turned;
       follow = pose.follow;
@@ -908,9 +1044,17 @@ RigState Rig::advance(std::int64_t now) {
       h.position = rotate(turn, h.position);
       h.turned = multiply(turn, h.turned);
     }
-    const float t = first || taps || strikes ? 1 : blend(dt, follow);
-    h.position = h.position + (position - h.position) * t;
+    const float t = first || taps || strikes || follow <= 0 ? 1 : blend(dt, follow);
+    if (by_arms() && idle && !running && !acts && !first) {
+      // A hand is set down on the ground, not thrown: that would push the player off.
+      const auto now = rotate(state_.head.orientation, h.position), way = rotate(state_.head.orientation, position) - now;
+      const float far = length(way), most = (now.y > kAboveGround ? kComesDown : kSetsDown) * dt;
+      h.position = far <= most ? position : h.position + (position - h.position) * (most / far);
+    } else {
+      h.position = h.position + (position - h.position) * t;
+    }
     h.turned = towards(h.turned, turns_to, t);
+    h.lower += (lower - h.lower) * t;
 
     auto& s = h.state;
     // The wrist turns the hand where it is, not about the point the controller aims from.
@@ -920,7 +1064,7 @@ RigState Rig::advance(std::int64_t now) {
     const XrPosef in_hand{kGripFromAim, kGripOffset};
     // What the player pointed at is hit; everything else is a little higher or lower for games that want it so.
     const bool aims = taps || arm.active;
-    auto grip = compose({multiply(h.turned, about_x(degrees((aims ? 0 : settings_[std::size_t(Setting::hand_tilt)]) - lower))), h.position}, in_hand);
+    auto grip = compose({multiply(h.turned, about_x(degrees((aims ? 0 : settings_[std::size_t(Setting::hand_tilt)]) - h.lower))), h.position}, in_hand);
     if (!taps) grip.orientation = normalized(multiply(wrist.now, grip.orientation));
     s.grip = compose(state_.head, grip);
     s.aim = compose(s.grip, inverse(in_hand));
@@ -930,7 +1074,7 @@ RigState Rig::advance(std::int64_t now) {
     s.trigger = acts && pose.trigger >= 0 ? pose.trigger : spent_[i].trigger ? 0 : pull;
     if (taps && taps_.front().pressed && !taps_.front().released) s.trigger = 1;
     // The hand closes where it arrives: what a game lets it hold must be in reach by then.
-    s.squeeze = acts && pose.squeeze >= 0 ? pose.squeeze : arm.active ? float(arm.settled && !arm.pokes) : spent_[i].grip ? 0 : close;
+    s.squeeze = acts && pose.squeeze >= 0 ? pose.squeeze : arm.active && !(arm.pokes && close > 0.5f) ? float(arm.settled && !arm.pokes) : spent_[i].grip ? 0 : close;
     s.stick = sticks[i];
     s.primary = pressed(i ? Button::a : Button::x) > 0.5f;
     s.secondary = pressed(i ? Button::b : Button::y) > 0.5f;

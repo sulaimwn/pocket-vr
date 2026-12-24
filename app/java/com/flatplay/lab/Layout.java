@@ -79,6 +79,23 @@ final class Layout {
         return new Profile.Place("middle", (x - width / 2) / unit, up);
     }
 
+    static final float CROSS = 34;  // dp
+    /** Where the cross is that takes a throw back, for a button there: a thumb's stretch away, above it if there is room, and
+     *  on none of the others if that can be. */
+    static float[] cross(float x, float y, List<float[]> others, float width, float height, float unit) {
+        float r = CROSS * unit;
+        float[] first = null;
+        for (int far = 150; far <= 210; far += 20) for (int turn = 0; turn <= 180; turn += 15) for (int way = -1; way < 2; way += 2) {
+            // Towards the middle of the screen before the edge.
+            double angle = Math.toRadians(90 + turn * way * (x > width / 2 ? -1 : 1));
+            float[] at = {x + (float) Math.cos(angle) * far * unit, y - (float) Math.sin(angle) * far * unit, r};
+            if (at[0] < r || at[1] < r || at[0] > width - r || at[1] > height - r) continue;
+            if (free(at, others)) return at;
+            if (first == null) first = at;
+        }
+        return first == null ? new float[] {width / 2, height / 2, r} : first;
+    }
+
     /** Gives each of the profile's buttons that has none a place where nothing else is. */
     static void settle(Profile profile, float width, float height, float unit) {
         for (Profile.Pad pad : profile.pads) if (pad.at == null) pad.at = room(profile, pad, width, height, unit);
@@ -91,8 +108,8 @@ final class Layout {
             Profile.Place at = new Profile.Place((String) one[0], (Float) one[1], (Float) one[2]);
             if (free(circle(at, pad.size, width, height, unit), taken)) return at;
         }
-        // Anywhere, from the middle down and outwards.
-        for (float y = 0.62f; y > 0.1f; y -= 0.09f) for (float x = 0; x < 0.48f; x += 0.045f) for (int side = -1; side < 2; side += 2) {
+        // Anywhere, from the middle down and outwards; right in the middle, where the editor's own card is, only at last.
+        for (float from : new float[] {0.13f, 0}) for (float y = 0.62f; y > 0.1f; y -= 0.09f) for (float x = from; x < 0.48f; x += 0.045f) for (int side = -1; side < 2; side += 2) {
             Profile.Place at = new Profile.Place(Profile.Place.FREE, 0.5f + side * x, y);
             if (free(circle(at, pad.size, width, height, unit), taken)) return at;
         }

@@ -110,7 +110,7 @@ public final class SettingsActivity extends Activity {
             content.addView(ui.heading("Your games"), ui.below(14));
             games.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
             for (Game game : games) {
-                Profile its = Profiles.of(getDataDir(), game.name, game.label);
+                Profile its = Profiles.of(getDataDir(), game);
                 boolean chosen = Profiles.choice(getDataDir(), game.name) != null;
                 content.addView(ui.line(game.label, its.face + " " + its.name + (chosen ? "" : "  \u00B7 by itself"), () -> choose(this, game, this::show)), ui.below(8));
             }
@@ -154,11 +154,12 @@ public final class SettingsActivity extends Activity {
                     ui.button("Delete", false, () -> delete(one))), ui.below(8));
         }
         StringBuilder with = new StringBuilder();
-        for (Game game : Game.every(getDataDir())) if (Profiles.of(getDataDir(), game.name, game.label).id.equals(one.id)) with.append(with.length() == 0 ? "" : ", ").append(game.label);
+        for (Game game : Game.every(getDataDir())) if (Profiles.of(getDataDir(), game).id.equals(one.id)) with.append(with.length() == 0 ? "" : ", ").append(game.label);
         if (with.length() > 0) content.addView(ui.words("Played with it: " + with, 14, Ui.TEXT, false), ui.below(14));
         content.addView(ui.heading("Its buttons"), ui.below(10));
         for (Profile.Pad pad : one.pads) {
-            String about = pad.does(Profile.Gesture.TAP) != null && pad.does.size() == 1 && pad.does(Profile.Gesture.TAP).first() != null ? pad.does(Profile.Gesture.TAP).first().about : gestures(pad);
+            Profile.Action tap = pad.does(Profile.Gesture.TAP);
+            String about = pad.simple() && tap.single() && tap.first() != null ? tap.first().about : gestures(pad);
             LinearLayout row = ui.row(), words = ui.column();
             row.setGravity(Gravity.TOP);
             row.addView(ui.words(pad.icon(), 20, Ui.TEXT, false), new LinearLayout.LayoutParams(ui.px(40), Ui.WRAP));
@@ -269,7 +270,7 @@ public final class SettingsActivity extends Activity {
         form.addView(about);
         new AlertDialog.Builder(this).setTitle("Your profile").setView(form).setPositiveButton("OK", (dialog, which) -> {
             String called = Profile.line(name.getText().toString()), icon = Profile.icon(face.getText().toString());
-            if (!called.isEmpty()) one.name = called;
+            if (!called.isEmpty()) one.name = called.equalsIgnoreCase(one.name) ? called : Profiles.unusedName(getDataDir(), called);
             if (!icon.isEmpty()) one.face = icon;
             one.about = about.getText().toString().replaceAll("\\s+", " ").trim();
             keep(one);
@@ -322,13 +323,13 @@ public final class SettingsActivity extends Activity {
         boolean[] with = new boolean[names.length];
         for (int i = 0; i < names.length; i++) {
             names[i] = games.get(i).label;
-            with[i] = Profiles.of(getDataDir(), games.get(i).name, games.get(i).label).id.equals(one.id);
+            with[i] = Profiles.of(getDataDir(), games.get(i)).id.equals(one.id);
         }
         boolean[] before = with.clone();
         new AlertDialog.Builder(this).setTitle("Play with " + one.name).setMultiChoiceItems(names, with, (dialog, which, on) -> with[which] = on).setPositiveButton("OK", (dialog, which) -> {
             try {
                 for (int i = 0; i < names.length; i++) if (with[i] != before[i]) Profiles.choose(getDataDir(), games.get(i).name, with[i] ? one.id
-                        : Profiles.guess(games.get(i).name, games.get(i).label).equals(one.id) ? Profiles.STANDARD : null);
+                        : Profiles.guess(games.get(i)).equals(one.id) ? Profiles.STANDARD : null);
             } catch (IOException e) {
                 tell("That could not be saved: " + e.getMessage());
             }
@@ -340,7 +341,7 @@ public final class SettingsActivity extends Activity {
     static void choose(Activity over, Game game, Runnable then) {
         List<Profile> profiles = Profiles.own(over.getDataDir());
         profiles.addAll(Profiles.builtIn());
-        Profile guess = Profiles.builtIn(Profiles.guess(game.name, game.label));
+        Profile guess = Profiles.builtIn(Profiles.guess(game));
         String choice = Profiles.choice(over.getDataDir(), game.name);
         String[] names = new String[profiles.size() + 1];
         names[0] = "By itself: " + guess.face + " " + guess.name;

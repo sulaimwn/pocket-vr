@@ -67,7 +67,13 @@ final class Feel implements SensorEventListener {
         boolean lock = tilts || turns;
         if (lock == locked) return;
         locked = lock;
-        activity.setRequestedOrientation(lock ? ActivityInfo.SCREEN_ORIENTATION_LOCKED : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        activity.setRequestedOrientation(!lock ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : reversed() ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+    }
+    // As it is now, which may still be upright while this screen opens.
+    @SuppressWarnings("deprecation")
+    private boolean reversed() {
+        int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
+        return rotation == Surface.ROTATION_270 || rotation == Surface.ROTATION_180;
     }
 
     @Override
@@ -77,7 +83,7 @@ final class Feel implements SensorEventListener {
             turned = 0;
             return;
         }
-        // The sensors' axes are the phone's, held upright; the game is held on its side.
+        // The sensors' axes are the phone's, held upright; the game is held on its side. Some tablets are on theirs by nature.
         int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
         float x = event.values[0], y = event.values[1];
         switch (event.sensor.getType()) {
@@ -85,8 +91,8 @@ final class Feel implements SensorEventListener {
             case Sensor.TYPE_LINEAR_ACCELERATION: shake(event); break;
             case Sensor.TYPE_GRAVITY: {
                 // Which way is up on the screen, whose right side is the phone's top or bottom. Flat on a table it is neither.
-                float up = rotation == Surface.ROTATION_270 ? -x : rotation == Surface.ROTATION_90 ? x : y;
-                float right = rotation == Surface.ROTATION_270 ? y : rotation == Surface.ROTATION_90 ? -y : x;
+                float up = rotation == Surface.ROTATION_270 ? -x : rotation == Surface.ROTATION_90 ? x : rotation == Surface.ROTATION_180 ? -y : y;
+                float right = rotation == Surface.ROTATION_270 ? y : rotation == Surface.ROTATION_90 ? -y : rotation == Surface.ROTATION_180 ? -x : x;
                 if (Math.hypot(up, right) > 2.5f) controls.tilted((float) Math.atan2(-right, Math.abs(up)));
                 break;
             }
@@ -101,8 +107,8 @@ final class Feel implements SensorEventListener {
         boolean looks = settings.gyro == 2 || settings.gyro == 1 && controls.aims();
         if (!looks && wrist < 0 || last == 0) return;
         float dt = Math.min((event.timestamp - last) * 1e-9f, 0.05f), x = event.values[0], y = event.values[1];
-        float yaw = rotation == Surface.ROTATION_90 ? x : rotation == Surface.ROTATION_270 ? -x : y;
-        float pitch = rotation == Surface.ROTATION_90 ? -y : rotation == Surface.ROTATION_270 ? y : x;
+        float yaw = rotation == Surface.ROTATION_90 ? x : rotation == Surface.ROTATION_270 ? -x : rotation == Surface.ROTATION_180 ? -y : y;
+        float pitch = rotation == Surface.ROTATION_90 ? -y : rotation == Surface.ROTATION_270 ? y : rotation == Surface.ROTATION_180 ? -x : x;
         if (wrist >= 0) controls.body().turn(wrist, pitch * dt * settings.wristSpeed, yaw * dt * settings.wristSpeed, event.values[2] * dt * settings.wristSpeed);
         else PhoneRuntime.look(yaw * dt, pitch * dt);
     }

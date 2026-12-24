@@ -53,7 +53,7 @@ void chain(Joints& out, int first, XrVector3f at, XrQuaternionf turn, const Bend
   }
 }
 
-struct Shape { float pinch = 0, fist = 0; bool pointing = false; };
+struct Shape { float pinch = 0, fist = 0; bool pointing = false, thumb_up = false; };
 // From the wrist.
 Joints bent(const Shape& shape, int hand) {
   Joints out;
@@ -64,6 +64,7 @@ Joints bent(const Shape& shape, int hand) {
     out[finger.first] = {{facing(bone), finger.root}, finger.radii[0]};
     const auto bend = !index           ? mix(finger.open, finger.fist, std::max(shape.fist, shape.pointing ? 0.9f : 0.2f * shape.pinch))
                       : shape.pointing ? kPointing
+                      : shape.thumb_up ? finger.fist
                                        : mix(finger.open, kIndexPinch, shape.pinch);
     chain(out, finger.first + 1, finger.knuckle, about_y(finger.spread), bend, finger.bones, finger.radii.data() + 1);
     if (finger.first == XR_HAND_JOINT_MIDDLE_METACARPAL_EXT)
@@ -157,7 +158,7 @@ const HandMesh& hand_mesh(int hand) {
 }
 
 // A closed hand also pinches: some games take hold of things one way, some the other.
-float pinch(const HandState& state) { return state.pointing ? 0 : std::max(state.trigger, state.squeeze); }
+float pinch(const HandState& state) { return state.pointing || state.thumb_up ? 0 : std::max(state.trigger, state.squeeze); }
 
 Joints bare_hand(const HandState& state, int hand) {
   // The stretched index finger ends where the hand is, looking where it points.
@@ -165,7 +166,7 @@ Joints bare_hand(const HandState& state, int hand) {
                                               bent({0, 0, true}, 1)[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position};
   const auto turn = multiply(state.aim.orientation, about_z(hand ? -kInwards : kInwards));
   const XrPosef wrist{turn, state.aim.position - rotate(turn, tips[hand != 0])};
-  auto out = bent({pinch(state), state.squeeze, state.pointing}, hand);
+  auto out = bent({pinch(state), state.squeeze, state.pointing, state.thumb_up}, hand);
   for (auto& joint : out) joint.pose = compose(wrist, joint.pose);
   return out;
 }

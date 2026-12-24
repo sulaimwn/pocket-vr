@@ -35,6 +35,7 @@ final class PhoneSettings {
     boolean smallByGrip;     // the game takes magazines and pins with the grip
     // Only the profile has these.
     boolean startHands, crosshair, tilt;
+    boolean oneHand;         // the whole screen moves the better one
     int finger;      // what one does where the hands are on the screen: Profile.MOVES_HAND and so on
     float slow;
     private final boolean handsOnly, seesRoom;
@@ -51,8 +52,8 @@ final class PhoneSettings {
         File missed = new File(context.getDataDir(), "marks.missed");
         if (missed.delete()) store.edit().putBoolean("room", true).apply();
         seesRoom = needs("com.oculus.feature.PASSTHROUGH") || GameContext.asksForRoom();
-        profile = load();
         renew();
+        profile = load();
         read();
     }
 
@@ -82,25 +83,44 @@ final class PhoneSettings {
     Game game() { return game; }
 
     private Profile load() {
-        Profile out = Profiles.of(appData, game.name, game.label);
+        Profile out = Profiles.of(appData, game);
         read = Profiles.changed(appData, out.id);
+        // What was changed for this game alone was a change to the profile it was played with then.
+        if (!out.id.equals(store.getString(OF, out.id))) forget(out.id);
+        else if (!store.contains(OF)) store.edit().putString(OF, out.id).apply();
         return out;
     }
+    private static final String OF = "changesOf";
+    private void forget(String profile) {
+        SharedPreferences.Editor editor = store.edit().putString(OF, profile);
+        for (String key : new String[] {"climbs", "leftStick", "latchGrips", "pads", "crouch", "lean", "bladeUp", "smallByGrip"}) editor.remove(key);
+        for (Layout.Own own : Layout.OWN) editor.remove(own.name + ".x").remove(own.name + ".y");
+        editor.apply();
+    }
     /** Whether the player changed or chose another one meanwhile, in the library. */
-    boolean stale() { return game != null && (!Profiles.of(appData, game.name, game.label).id.equals(profile.id) || Profiles.changed(appData, profile.id) != read); }
+    boolean stale() { return game != null && (!Profiles.of(appData, game).id.equals(profile.id) || Profiles.changed(appData, profile.id) != read); }
 
-    /** Another one, or the same one anew: it counts as it is, without what was changed for this game before. */
+    /** Another one: it counts as it is, without what was changed for this game before. */
     void play(Profile next) {
         plain = false;
         profile = next;
         read = Profiles.changed(appData, next.id);
-        SharedPreferences.Editor editor = store.edit();
-        for (String key : new String[] {"climbs", "leftStick", "latchGrips", "pads", "crouch", "lean", "bladeUp", "smallByGrip"}) editor.remove(key);
-        for (Layout.Own own : Layout.OWN) editor.remove(own.name + ".x").remove(own.name + ".y");
-        editor.apply();
+        forget(next.id);
         read();
         apply();
     }
+    /** The one that whole() began, when the player is done with it. */
+    void playWhole(Profile next) {
+        // A game for bare hands climbs and walks by itself. A profile cannot say no to that, so the game's own choice stays.
+        boolean stays = handsOnly && !climbed && !next.on(Profile.CLIMBS), stands = handsOnly && stick == PhoneRuntime.STICK_GAME && next.way(Profile.STICK) == 0;
+        play(next);
+        if (!stays && !stands) return;
+        if (stays) climbs = false;
+        if (stands) leftStick = PhoneRuntime.STICK_GAME;
+        save();
+    }
+    private boolean climbed;
+    private int stick;
     void choose(String id) throws IOException {
         if (game != null) Profiles.choose(appData, game.name, id);
         play(game == null ? Profiles.get(appData, id) : load());
@@ -118,9 +138,11 @@ final class PhoneSettings {
         read();
         apply();
     }
-    /** The profile with what was changed for this game alone, as one of the player's own. */
+    /** A built-in profile with what was changed for this game alone, as one of the player's own. */
     Profile whole(float width, float height, float unit) {
         Profile out = profile.copy(profile.id, profile.name);
+        climbed = climbs;
+        stick = leftStick;
         out.choose(Profile.CLIMBS, climbs ? 1 : 0);
         out.choose(Profile.STICK, leftStick);
         out.choose(Profile.GRIPS, latchGrips ? 0 : 1);
@@ -139,7 +161,7 @@ final class PhoneSettings {
     String news() {
         if (profile.id.equals(store.getString("told", ""))) return null;
         store.edit().putString("told", profile.id).apply();
-        return profile.face + "  " + profile.name + " controls. Others, and your own: \u2699";
+        return "Controls: " + profile.face + " " + profile.name + ". Others, and your own: \u2699";
     }
 
     // Until version 0.1.53 every choice was written down, also those that nobody made, and six buttons could be shown.
@@ -153,10 +175,43 @@ final class PhoneSettings {
             if (store.getBoolean("latchGrips", true)) editor.remove("latchGrips");
             if (store.getBoolean("moves", false)) editor.putBoolean("pads", true);
             if (store.getBoolean("gyro", false)) editor.putInt("gyroMode", 2);
+            try {
+                keepButtons(gorilla);
+            } catch (IOException e) {
+                android.util.Log.w("FlatPlay", "keeping the buttons of an older version", e);
+            }
             editor.remove("moves").remove("hiddenMoves").remove("gyro");
+            for (String one : SIX) editor.remove(one + ".x").remove(one + ".y");
         }
         editor.apply();
     }
+    private static final String[] SIX = {"throw", "slash", "punch", "block", "bow", "wrist"};  // as hiddenMoves counted them
+    // Who had put the buttons elsewhere finds them there, in a profile of the player's own.
+    private void keepButtons(boolean gorilla) throws IOException {
+        int hidden = store.getInt("hiddenMoves", 0);
+        boolean moved = hidden != 0;
+        for (Layout.Own own : Layout.OWN) moved |= place(own.name) != null;
+        for (String one : SIX) moved |= place(one) != null;
+        if (!moved || Profiles.choice(appData, game.name) != null) return;
+        String name = Profiles.unusedName(appData, game.label + " as before");
+        Profile out = Profiles.builtIn(Profiles.STANDARD).copy(Profiles.unused(appData, name), name);
+        out.about = "Your buttons as you had them before there were profiles.";
+        for (Layout.Own own : Layout.OWN) if (place(own.name) != null) out.moved.put(own.name, placed(own.name));
+        for (int i = 0; i < SIX.length; i++) {
+            if ((hidden & 1 << i) != 0) out.pads.remove(out.pad(SIX[i]));
+            else if (place(SIX[i]) != null) out.pad(SIX[i]).at = placed(SIX[i]);
+        }
+        out.pad("crouch").at = null;  // it is new: where there is room
+        out.choose(Profile.PADS, store.getBoolean("moves", false) ? 0 : 1);
+        out.choose(Profile.CLIMBS, store.getBoolean("climbs", gorilla) ? 1 : 0);
+        out.choose(Profile.STICK, Math.max(0, Math.min(2, store.getInt("leftStick", gorilla ? PhoneRuntime.STICK_SWINGS_ARMS : PhoneRuntime.STICK_GAME))));
+        out.choose(Profile.GRIPS, store.getBoolean("latchGrips", true) ? 0 : 1);
+        if (gorilla) out.choose(Profile.ARM, 1.2f);
+        Profiles.save(appData, out);
+        Profiles.choose(appData, game.name, out.id);
+        forget(out.id);
+    }
+    private Profile.Place placed(String control) { return new Profile.Place(Profile.Place.FREE, place(control)[0], place(control)[1]); }
 
     private void read() {
         lookSpeed = store.getFloat("lookSpeed", 1);
@@ -201,6 +256,7 @@ final class PhoneSettings {
             smallByGrip = store.getBoolean("smallByGrip", smallByGrip);
         }
         startHands = profile.on(Profile.START);
+        oneHand = profile.on(Profile.ONE);
         finger = profile.way(Profile.FINGER);
         crosshair = profile.on(Profile.CROSSHAIR);
         tilt = profile.on(Profile.TILT);
@@ -214,6 +270,10 @@ final class PhoneSettings {
     private float usualBeam() { return game == null ? 0 : Profiles.beam(game.name); }
 
     void save() {
+        if (plain) {  // what is changed while a profile is tried is not this game's
+            apply();
+            return;
+        }
         SharedPreferences.Editor editor = store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
                 .putFloat("reach", reach).putFloat("pull", pull).putFloat("opacity", opacity).putFloat("scale", scale)
                 .putInt("gyroMode", gyro).putInt("hands", hands).putBoolean("room", room)
@@ -242,7 +302,7 @@ final class PhoneSettings {
     }
 
     void reset() {
-        store.edit().clear().putInt("version", 2).apply();
+        store.edit().clear().putInt("version", 2).putString(OF, profile.id).apply();
         read();
         apply();
     }

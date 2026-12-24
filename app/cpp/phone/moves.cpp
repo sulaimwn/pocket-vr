@@ -177,13 +177,33 @@ constexpr Key kBlast[]{{.time = .16f, .at = {.07f, -.25f, -.28f}, .to = {0, .5f,
 constexpr Key kCircles[]{{.time = .16f, .at = {.22f, .04f, -.42f}, .passes = true, .trigger = kClosed}, {.time = .335f, .at = {.36f, -.10f, -.42f}, .passes = true, .trigger = kClosed}, {.time = .51f, .at = {.22f, -.24f, -.42f}, .passes = true, .trigger = kClosed},
                          {.time = .685f, .at = {.08f, -.10f, -.42f}, .passes = true, .trigger = kClosed}, {.time = .86f, .at = {.22f, .04f, -.42f}, .passes = true, .trigger = kClosed}, back(1.05f, kBegan, kOpen)};
 // Aims, closes and draws it in; what comes flying stays in the closed hand.
-constexpr Key kToMe[]{{.time = .12f, .at = {.10f, -.10f, -.60f}}, {.time = .22f, .at = {.10f, -.10f, -.60f}, .grip = kClosed}, {.time = .32f, .at = {.10f, -.10f, -.60f}, .grip = kClosed, .trigger = kClosed},
+constexpr Key kToMe[]{{.time = .12f, .at = {.10f, -.10f, -.60f}, .grip = kOpen}, {.time = .22f, .at = {.10f, -.10f, -.60f}, .grip = kClosed}, {.time = .32f, .at = {.10f, -.10f, -.60f}, .grip = kClosed, .trigger = kClosed},
                       {.time = .44f, .at = {.18f, -.20f, -.26f}, .to = {0, .3f, -.95f}, .grip = kClosed, .trigger = kClosed}, back(.70f, kClosed, kOpen)};
 
-// --- Arms that carry the player: what the hands press moves back, the player ahead. ---
-constexpr Key kLeap[]{{.time = .12f, .at = {.22f, -.35f, -.34f}, .space = body}, {.time = .24f, .at = {.24f, -1.02f, .10f}, .space = body, .passes = true}, {.time = .30f, .at = {.24f, -1.05f, .34f}, .space = body}, back(.50f)};
-constexpr Key kLaunch[]{{.time = .16f, .at = {.20f, -.05f, -.75f}, .space = body}, {.time = .26f, .at = {.24f, -.98f, -.45f}, .space = body, .passes = true}, {.time = .38f, .at = {.26f, -.98f, .45f}, .space = body}, back(.60f)};
-constexpr Key kWall[]{{.time = .10f, .at = {.62f, -.12f, -.30f}, .to = {.7f, 0, -.7f}, .space = body}, {.time = .22f, .at = {.95f, -.45f, .20f}, .to = {.9f, 0, -.4f}, .space = body, .passes = true}, {.time = .28f, .at = {1.0f, -.62f, .38f}, .to = {.9f, 0, 0}, .space = body}, back(.50f)};
+// --- Arms that carry the player: what the hands press moves back, the player ahead (docs/controls.md). A push is a
+// straight line at an even speed; Rig::follow makes those off the ground. No last key leads back to the hand's rest: that
+// may be the ground, which wants to be touched slowly. ---
+constexpr XrVector3f kFlatAhead{0, -.4f, -.92f}, kEdge{0, -.3f, -.95f};
+constexpr Key kWall[]{{.time = .06f, .at = {.15f, -.10f, -.15f}, .to = {.5f, 0, -.87f}, .space = body}, {.time = .21f, .at = {1.0f, -.60f, .10f}, .to = {.9f, 0, -.44f}, .space = body, .passes = true, .even = true},
+                      {.time = .30f, .at = {.30f, -.30f, -.20f}, .to = {.4f, 0, -.9f}, .space = body, .passes = true}, {.time = .42f, .at = {.20f, -.10f, -.30f}, .space = body}};
+constexpr Key kBrake[]{{.time = .05f, .at = {.22f, -.45f, -.40f}, .to = kFlatAhead, .space = body}, {.time = .36f, .at = {.22f, -.83f, -.60f}, .to = kFlatAhead, .space = body, .even = true}};
+constexpr Key kTag[]{{.time = .10f, .at = {.05f, -.08f, -1.15f}, .passes = true}, {.time = .16f, .at = {-.12f, -.08f, -1.10f}}, {.time = .30f, .at = {.20f, -.22f, -.42f}}};
+// Up beside the head, over the edge, and down with it.
+constexpr Key kHaul[]{{.time = .05f, .at = {.24f, -.05f, -.16f}, .to = {0, .6f, -.8f}, .space = body, .passes = true}, {.time = .18f, .at = {.22f, .72f, -.16f}, .to = {0, .6f, -.8f}, .space = body, .passes = true}, {.time = .25f, .at = {.18f, .74f, -.52f}, .to = kEdge, .space = body},
+                      {.time = .30f, .at = {.18f, .42f, -.56f}, .to = kEdge, .space = body, .passes = true}, {.time = .58f, .at = {.22f, -.62f, -.08f}, .to = kFlatAhead, .space = body, .passes = true, .even = true},
+                      {.time = .68f, .at = {.30f, -.30f, -.10f}, .to = kFlatAhead, .space = body, .passes = true}, {.time = .82f, .at = {.20f, .10f, -.35f}, .space = body}};
+constexpr Key kHang[]{{.time = .05f, .at = {.24f, -.05f, -.16f}, .to = {0, .6f, -.8f}, .space = body, .passes = true}, {.time = .18f, .at = {.22f, .72f, -.16f}, .to = {0, .6f, -.8f}, .space = body, .passes = true}, {.time = .25f, .at = {.18f, .74f, -.52f}, .to = kEdge, .space = body},
+                      {.time = .50f, .at = {.22f, .20f, -.54f}, .to = kEdge, .space = body}, {.time = .70f, .at = {.22f, .10f, -.54f}, .to = kEdge, .space = body}, {.time = .85f, .at = {.22f, -.68f, 0}, .to = kFlatAhead, .space = body, .passes = true, .even = true},
+                      {.time = 1.0f, .at = {.30f, -.20f, 0}, .to = kFlatAhead, .space = body, .passes = true}, {.time = 1.3f, .at = {.22f, .15f, -.40f}, .space = body}};
+constexpr Key kHangs[]{{.time = .25f, .at = {.25f, -.10f, -.20f}, .space = body}, {.time = 1.3f, .at = {.25f, -.10f, -.20f}, .space = body}};
+// Both hands on a trunk's two sides, squeezed and drawn down; between two walls the other way round.
+constexpr XrVector3f kBark{0, .2f, -.98f}, kSides{.5f, .2f, -.84f};
+constexpr Key trunk(float time, float x, float y, float z, bool even = false) { return {.time = time, .at = {x, y, z}, .to = kBark, .space = body, .passes = true, .even = even, .grip = kOpen}; }
+constexpr Key kPinch[]{trunk(.12f, .50f, .50f, -.45f), trunk(.22f, 0, .48f, -.45f, true), trunk(.57f, 0, -.60f, -.20f, true), trunk(.66f, .50f, -.45f, -.20f, true), trunk(.87f, .50f, .50f, -.45f), {.time = 1.0f, .at = {.30f, .10f, -.35f}, .space = body}};
+constexpr Key sides(float time, float x, float y, float z, bool even = false) { return {.time = time, .at = {x, y, z}, .to = kSides, .space = body, .passes = true, .even = even, .grip = kOpen}; }
+constexpr Key kCorner[]{sides(.12f, .30f, .50f, -.30f), sides(.24f, 1.0f, .48f, -.30f, true), sides(.59f, 1.0f, -.60f, -.15f, true), sides(.68f, .30f, -.45f, -.15f, true), sides(.89f, .30f, .50f, -.30f), {.time = 1.02f, .at = {.30f, .10f, -.35f}, .space = body}};
+constexpr Key kSwim[]{{.time = .20f, .at = {.10f, -.36f, -.09f}, .passes = true, .grip = kOpen}, {.time = .59f, .at = {.08f, -.29f, -.60f}, .passes = true, .grip = kOpen}, {.time = .81f, .at = {.40f, -.32f, -.40f}, .to = {.6f, 0, -.8f}, .passes = true, .palm = {0, 0, 1}, .grip = kOpen},
+                      {.time = 1.03f, .at = {.45f, -.39f, -.10f}, .to = {.6f, 0, -.8f}, .passes = true, .palm = {0, 0, 1}, .grip = kOpen}, {.time = 1.31f, .at = {.10f, -.36f, -.09f}, .passes = true, .grip = kOpen}, back(1.55f)};
 constexpr XrVector3f kGrips{0, .1f, -1};
 constexpr Key kClimb[]{{.time = .18f, .at = {.16f, .28f, -.62f}, .to = kGrips, .space = body, .grip = kOpen}, {.time = .28f, .at = {.16f, .28f, -.62f}, .to = kGrips, .space = body, .grip = kClosed}, {.time = .78f, .at = {.18f, -.44f, -.46f}, .to = kGrips, .space = body, .grip = kClosed},
                        {.time = .88f, .at = {.18f, -.44f, -.46f}, .to = kGrips, .space = body, .grip = kOpen}, {.time = 1.08f, .at = {.20f, -.02f, -.34f}, .to = kGrips, .space = body, .passes = true, .grip = kOpen}, {.time = 1.28f, .at = {.16f, .28f, -.62f}, .to = kGrips, .space = body, .grip = kOpen},
@@ -192,8 +212,6 @@ constexpr Key kClimb2[]{{.time = .18f, .at = {.18f, -.30f, -.44f}, .to = kGrips,
                         {.time = .68f, .at = {.16f, .28f, -.62f}, .to = kGrips, .space = body, .grip = kOpen}, {.time = .78f, .at = {.16f, .28f, -.62f}, .to = kGrips, .space = body, .grip = kClosed}, {.time = 1.38f, .at = {.18f, -.44f, -.46f}, .to = kGrips, .space = body, .grip = kClosed}, back(1.65f)};
 constexpr Key kPullUp[]{{.time = .18f, .at = {.20f, .20f, -.58f}, .to = kGrips, .space = body, .grip = kOpen}, {.time = .28f, .at = {.20f, .20f, -.58f}, .to = kGrips, .space = body, .grip = kClosed}, {.time = .80f, .at = {.20f, -.70f, -.32f}, .to = {0, -.2f, -1}, .space = body, .grip = kClosed},
                         {.time = 1.05f, .at = {.20f, -.84f, .05f}, .to = {0, -.4f, -1}, .space = body, .grip = kClosed}, {.time = 1.13f, .at = {.20f, -.84f, .05f}, .to = {0, -.4f, -1}, .space = body, .grip = kOpen}, back(1.35f)};
-constexpr Key kBrake[]{{.time = .08f, .at = {.26f, -.98f, -.30f}, .to = {0, -.4f, -1}, .space = body}};
-constexpr Key kTag[]{{.time = .05f, .at = {.14f, -.14f, -.30f}}, {.time = .15f, .at = {0, -.05f, -1.05f}}, {.time = .24f, .at = {0, -.05f, -1.05f}}, back(.42f)};
 
 // --- Things. ---
 // At the lips, out and in again for games that count the bites.
@@ -289,13 +307,19 @@ constexpr Movement kMovements[]{
     {.name = "blast", .lead = kBlast, .other = kBlast, .waits = .16f, .least = .3f, .strikes = true},
     {.name = "circles", .lead = kCircles, .other = kCircles, .waits = .86f, .repeats = .16f},
     {.name = "to_me", .lead = kToMe, .waits = .44f, .least = .5f},
-    {.name = "leap", .lead = kLeap, .other = kLeap},
-    {.name = "launch", .lead = kLaunch, .other = kLaunch, .waits = .16f},
-    {.name = "wall", .lead = kWall},
+    {.name = "leap", .strikes = true},
+    {.name = "launch", .waits = .16f, .strikes = true},
+    {.name = "spring", .strikes = true},
+    {.name = "wall", .lead = kWall, .strikes = true},
     {.name = "climb", .lead = kClimb, .other = kClimb2, .waits = 1.38f, .repeats = .28f},
     {.name = "pull_up", .lead = kPullUp, .other = kPullUp},
-    {.name = "brake", .lead = kBrake, .other = kBrake, .waits = .08f, .least = .2f},
+    {.name = "brake", .lead = kBrake, .other = kBrake, .waits = .36f, .least = .15f},
     {.name = "tag", .lead = kTag, .strikes = true},
+    {.name = "haul", .lead = kHaul, .other = kHaul},
+    {.name = "hang", .lead = kHang, .other = kHangs, .waits = .70f},
+    {.name = "pinch", .lead = kPinch, .other = kPinch, .waits = .87f, .repeats = .12f},
+    {.name = "corner", .lead = kCorner, .other = kCorner, .waits = .89f, .repeats = .12f},
+    {.name = "swim", .lead = kSwim, .other = kSwim, .waits = 1.31f, .repeats = .20f},
     {.name = "mouth", .lead = kMouth, .waits = 1.70f, .repeats = .30f},
     {.name = "drink", .lead = kDrink, .head = kTips, .waits = .65f, .least = 1.6f},
     {.name = "head", .lead = kHead},

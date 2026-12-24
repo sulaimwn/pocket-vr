@@ -26,7 +26,7 @@ final class Profiles {
     private Profiles() {}
 
     // --- The built-in ones ---------------------------------------------------------------
-    private static final String[] TEXTS = {
+    static final String[] TEXTS = {
         """
         name Standard
         icon \uD83C\uDFAE
@@ -79,8 +79,8 @@ final class Profiles {
         size 32
         name Reload
         icon \uD83D\uDD0B
-        tap b 100 > reload
-        left reload_vest
+        tap upper 100 > reload
+        left upper 100 > reload_vest
         down gun_belt
         up rack
         right bolt
@@ -179,34 +179,55 @@ final class Profiles {
         """
         name Gorilla
         icon \uD83E\uDD8D
-        about Run, leap and climb by your arms. The left stick runs, a drag on Grab pulls you along.
+        about Run, leap and climb by your arms. The left stick runs. Leap: tap to go ahead, swipe up to jump, to a side to kick off that wall, down to stop.
         climbs yes
         stick arms
         arm 1.2
-        hide x y leftClick rightClick
+        hide x y leftClick rightClick rightStick
+        put a right 48 44
+        put b right 48 116
         button leap
-        at right 158 124
-        size 28
+        at right 130 98
+        size 42
+        name Leap
+        icon \uD83D\uDC38
         tap leap
-        button launch
-        at right 270 128
-        size 27
-        tap launch
+        hold launch
+        up spring
+        down brake
+        left wall_left
+        right wall_right
+        button tree
+        at right 218 128
+        size 28
+        name Tree
+        tap pinch
         button tag
-        at right 290 64
+        at right 218 60
+        size 28
         tap tag
-        button wallright
-        at right 214 194
-        tap wall_right
-        button wallleft
-        at left 206 118
-        tap wall_left
+        button ledge
+        at right 206 192
+        name Ledge
+        icon \uD83E\uDDB8
+        tap haul
+        hold hang
+        button gap
+        at right 280 94
+        size 24
+        name Gap
+        tap corner
+        button swim
+        at right 274 162
+        size 24
+        tap swim
         button climb
-        at left 268 150
+        at left 206 118
         tap climb
-        button brake
-        at left 268 88
-        tap brake
+        button pullup
+        at left 206 58
+        size 24
+        tap pull_up
         """,
         """
         name Boxing
@@ -681,7 +702,7 @@ final class Profiles {
 
     /** A file name for a new one. */
     static String unused(File appData, String name) {
-        String word = Profile.id(name.replace(' ', '-'));
+        String word = Profile.id(name.replace(' ', '-')).replaceAll("^(.{34}).*", "$1");  // room for a number
         if (word.isEmpty()) word = "own";
         String id = word;
         for (int n = 2; file(appData, id).exists() || Arrays.asList(IDS).contains(id); n++) id = word + "-" + n;
@@ -738,12 +759,15 @@ final class Profiles {
         return out;
     }
 
-    static Profile of(File appData, String game, String label) {
+    static Profile of(File appData, Game game) { return of(appData, game.name, game.label, game.arms); }
+    static Profile of(File appData, String game, String label, boolean arms) {
         String id = choice(appData, game);
-        Profile out = get(appData, id != null ? id : guess(game, label));
+        Profile out = get(appData, id != null ? id : guess(game, label, arms));
+        if (!out.builtIn) return out;
         // Which button drops the empty magazine is each game's own.
-        if (out.builtIn && ejectsByA(game)) for (Profile.Pad pad : out.pads) for (Profile.Action action : pad.does.values())
-            if (action.toString().startsWith("b 100 > reload")) action.steps.set(0, Profile.Step.read("a 100"));
+        if (ejectsByA(game)) for (Profile.Pad pad : out.pads) for (Profile.Action action : pad.does.values())
+            if (action.toString().startsWith("upper 100 > reload")) action.steps.set(0, Profile.Step.read("lower 100"));
+        if (out.id.equals("gallery") && oneGun(game)) out.choose(Profile.ONE, 1);
         return out;
     }
 
@@ -753,6 +777,7 @@ final class Profiles {
         return false;
     }
     private static boolean ejectsByA(String game) { return starts(game, "com.xrealgames.", "com.cmgames.intotheradius", "com.sdi.twd", "com.trianglefactory.breachers"); }
+    private static boolean oneGun(String game) { return starts(game, "com.cloudheadgames.pistolwhip"); }
     /** Whether it takes magazines and pins with the grip: most take small things with the trigger. */
     static boolean smallByGrip(String game) { return starts(game, "com.armature.vr4", "com.cmgames.intotheradius", "com.bigboxvr.populationone", "com.sdi.twd", "com.cavemanstudio.contractors"); }
     /** Degrees that the beam its menus are clicked with stands above where the hand points: Beat Saber's goes along the blade. */
@@ -774,17 +799,18 @@ final class Profiles {
     // The first line with a match counts: the clearest signs come first. A sign of several words must be there as it stands.
     private static final String[][] SIGNS = {
         // Names that say something else than they mean.
-        {"adventure", "mechanic simulator", "job simulator", "vacation simulator", "cooking simulator", "wash simulator"},
+        {"shooter", "laser tag", "lasertag"},
+        {"adventure", "mechanic simulator", "job simulator", "vacation simulator", "cooking simulator", "wash simulator", "monkey island", "puzzle box"},
         {"swords", "assassin s creed", "jkxr", "jedi", "vader"},
         {"boxing", "power beats", "powerbeats", "fit xr", "kung fu", "litesport", "liteboxer"},
-        {"gorilla", "gorilla", "gorillas", "monke", "monkey", "monkeys", "ape", "apes", "chimp", "capuchin", "baboon", "banana", "yeeps", "animal company", "big scary",
-            "penguin paradise"},
+        {"gorilla", "gorilla", "gorillas", "gorila", "gtag", "monke", "monkes", "monkey", "monkeys", "monkies", "ape", "apes", "chimp", "chimps", "capuchin", "baboon", "orangutan",
+            "bonobo", "gibbon", "siamang", "tamarin", "primate", "primates", "primal", "tag", "tagger", "taggers", "yeeps", "animal company", "big scary", "penguin paradise"},
         {"gallery", "pistol whip", "audica", "shooting gallery", "space pirate trainer", "duck season", "carnival shooter", "aim trainer"},
         {"rhythm", "beat", "beats", "saber", "beatsaber", "synth", "rhythm", "ragnarock", "ohshape", "drum", "drums", "taiko", "paradiddle", "audio trip", "audioshield",
-            "music", "dance", "song beater", "samba", "supernatural", "fruit ninja", "space channel"},
-        {"boxing", "boxing", "boxer", "box", "creed", "knockout", "boxvr", "fitxr", "bodycombat", "thrill of the fight", "punch", "punching", "fists"},
+            "dance", "song beater", "samba", "supernatural", "fruit ninja", "space channel"},
+        {"boxing", "boxing", "boxer", "box vr", "creed", "knockout", "boxvr", "fitxr", "bodycombat", "thrill of the fight", "punch", "punching", "fists", "fight night", "fight club", "fist fight", "street fight"},
         {"bow", "archery", "archer", "archers", "arrow", "arrows", "bow", "bows", "in death", "elven assassin", "quiver", "qui vr", "holopoint", "sacralith"},
-        {"climbing", "climb", "climbing", "climber", "climbey", "everest", "mountain", "parkour", "stride"},
+        {"climbing", "climb", "climbing", "climber", "climbey", "everest", "mountain climb", "mountaineer", "parkour", "stride"},
         {"sport", "tennis", "golf", "pong", "bowling", "bowl", "basketball", "hoops", "baseball", "home run", "cricket", "badminton", "racket", "racquet", "gym class",
             "disc", "darts", "dart", "cornhole", "fishing", "volleyball", "hockey", "football", "soccer", "sports", "sport", "billiards", "pickleball", "pickle", "pool",
             "skeeball", "carnival", "nfl", "mlb"},
@@ -796,21 +822,20 @@ final class Profiles {
             "arizona sunshine", "resident evil", "saints sinners", "walking dead", "medal of honor", "population one", "breachers", "ghosts of tabor", "tabor", "exfil",
             "hyper dash", "zero caliber", "into the radius", "drop dead", "blaston", "vail", "espire", "crisis brigade", "larcenauts", "fracked", "metro",
             "death horizon", "rogue incursion", "after the fall", "alvo", "crossfire", "operation", "sierra squad", "quake", "doom", "lambda 1vr", "half life",
-            "wolfenstein", "rtcw", "laser tag", "lasertag", "paintball", "bonelab", "galaxy s edge", "tea for god"},
+            "wolfenstein", "rtcwquest", "paintball", "bonelab", "galaxy s edge", "tea for god"},
         {"swords", "sword", "swords", "blade", "blades", "samurai", "ninja", "knight", "knights", "gladiator", "sorcery", "battle talent", "until you fall", "gorn",
             "hellsweeper", "broken edge", "dungeons", "dungeon", "swordsman", "viking", "katana", "asgard", "wrath", "warrior", "behemoth", "legendary tales",
             "sairento"},
         {"social", "vrchat", "rec room", "recroom", "horizon", "chat", "hangout", "party", "meeting", "social"},
         {"adventure", "simulator", "escape", "expect you to die", "red matter", "green hell", "survival", "puzzle", "puzzling", "myst", "cook", "cooking", "kitchen",
             "chef", "craft", "horror", "detective", "mystery", "township tale", "song in the smoke", "room vr", "cosmonious", "cubism"},
-        // Only when nothing above says otherwise.
-        {"boxing", "fight", "fighter", "fighting"},
     };
 
+    static String guess(Game game) { return guess(game.name, game.label, game.arms); }
     /** The built-in profile for a game that nobody chose one for. */
-    static String guess(String game, String label) {
+    static String guess(String game, String label, boolean arms) {
         String name = words(label), id = words(game);
-        if (id.replace(" ", "").contains("gorilla")) return "gorilla";  // its many fan games, whatever they are called
+        if (arms || id.replace(" ", "").contains("gorilla")) return "gorilla";  // its many fan games, whatever they are called
         // What the game calls itself says more than its package, in which the maker's name is, too.
         for (String said : new String[] {name, id})
             for (String[] signs : SIGNS) for (int i = 1; i < signs.length; i++)
