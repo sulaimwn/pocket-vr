@@ -152,6 +152,8 @@ public final class ProfileTest {
         same(Profile.read("e", empty.text(), false).pads.size(), Profile.MOST_PADS, "and all are read again");
         check(!empty.pads.get(0).always, "a new button goes with the others");
         check(Profiles.builtIn("standard").copy("s", "S").add(Profile.Action.of(Doing.of("jab"))).always, "a new button is there at once where the others are hidden");
+        Profile.Pad combo = Profile.read("c", "Pocket VR controls 1\nbutton c\ntap upper 100 > reload\nhold aim", false).pads.get(0);
+        check(combo.label().equals("Reload") && combo.icon().equals(Doing.of("reload").face) && !combo.swiped(), "what a combo is called: " + combo.label());
         // The same button on either hand.
         check(Doing.of("upper").button(0) == PhoneRuntime.Y && Doing.of("upper").button(1) == PhoneRuntime.B && Doing.of("lower").button(0) == PhoneRuntime.X && Doing.of("lower").button(1) == PhoneRuntime.A, "upper and lower");
         check(Doing.of("a").button(0) == PhoneRuntime.A && !Doing.of("a").handed() && Doing.of("upper").handed(), "a button of one controller");

@@ -84,6 +84,11 @@ final class Profile {
         }
         boolean single() { return steps.size() == 1; }
         Doing first() { return steps.get(0).doing; }
+        /** What stands for all of it on a button: the first thing that has a picture. Null for a recording. */
+        Doing shown() {
+            for (Step step : steps) if (step.doing != null && !step.doing.face.isEmpty()) return step.doing;
+            return first();
+        }
         /** Whether it goes on for as long as the button is held. */
         boolean lasts() {
             Step last = steps.get(steps.size() - 1);
@@ -135,16 +140,20 @@ final class Profile {
         Action does(Gesture gesture) { return does.get(gesture); }
         /** It only knows a press: that begins at once, and lasts as long as the finger does. */
         boolean simple() { return does.size() == 1 && does.containsKey(Gesture.TAP); }
+        boolean swiped() {
+            for (Gesture gesture : does.keySet()) if (gesture != Gesture.TAP && gesture != Gesture.HOLD) return true;
+            return false;
+        }
         /** What it is called when the player gave it no name. */
         String label() {
             if (!name.isEmpty()) return name;
             Action main = main();
-            return main == null ? "" : main.first() == null ? "Recorded" : main.first().name;
+            return main == null ? "" : main.shown() == null ? "Recorded" : main.shown().name;
         }
         String icon() {
             if (!face.isEmpty()) return face;
             Action main = main();
-            return main == null ? "" : main.first() == null ? "\u23FA\uFE0F" : main.first().face;
+            return main == null ? "" : main.shown() == null ? "\u23FA\uFE0F" : main.shown().face;
         }
         private Action main() {
             for (Gesture gesture : new Gesture[] {Gesture.TAP, Gesture.SWIPE, Gesture.HOLD, Gesture.UP, Gesture.LEFT, Gesture.RIGHT, Gesture.DOWN})

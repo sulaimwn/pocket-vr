@@ -14,21 +14,24 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   What a finger, the gyroscope or a gamepad does to the head and hands is in `rig.cpp`; the moves that a
   button plays, from crouching to reloading, are tables in `moves.cpp`.
 - 32-bit games run through a translator, a library from the owner's fork of Venture
-  (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
+  (`src/android_translator`, GPL-3.0). The build takes a finished build of it from this repository's pre-release
+  `translator-<commit>`, which `tools/take_translator.sh` makes; `Names` puts it in a game's way:
   each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,
   whichever of the two VR systems it uses.
 - Data files (`.obb` and others) are added like games, alone, together with one, or in one archive with it
   (`Extra`). One whose name does not say whose it is has the player choose; a game's own menu also takes a
-  whole folder. They are kept in the game's own folder, where Unity asks for them. Other games write the place
+  whole folder. They are kept in the game's own folder, where Unity asks for them; once this app may use all
+  files, an Unreal game's are moved to `obb/<package>` in the phone's storage (`Extra.settle`). Other games write the place
   on a headset by hand, which Android keeps from every app but the one of that name: for the opened game, and
   for it alone, such a path leads to its folder here (`app/cpp/phone/paths.cpp`, through the tables in which
   the linker keeps a library's calls, `imports.cpp`). That also lets Unreal's games find theirs without
   access to all files, and save in a folder of their own instead of the one such games share there.
 - `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
   `tests/open_test.py` opens these and real games on an emulator, and walks through the settings and the
-  button maker. `tests/rig_test.cpp` and `tests/ProfileTest.java` need no phone.
+  button maker. `tests/rig_test.cpp`, `tests/ProfileTest.java` and `tests/touch` need no phone.
   "Build and test" does so on GitHub for every push, with the free games of `tests/games.json` that the
-  commit's message names ("[games: rtcw lambda]", or "[games]" for all); "Play some games" plays a few
+  commit's message names ("[games: rtcw lambda]", or "[games]" for all but the conformance test and those marked
+  "beyond"); "Play some games" plays a few
   with a build that is there already, traced and repeated as wanted.
 - `tools/build.sh`: builds `out/pocket-vr.apk` and the demo games.
 
@@ -48,15 +51,19 @@ How a game opens, in the `:game` process:
    then shows the picture and the controls over the one that does.
 
 Rules: only public Android calls, no hidden ones; no faked answers about ownership; no Meta libraries;
-no game downloads. About other apps the game hears what Android says, but for one thing: Google's services
-count as missing (`GamePackages.isGoogles`). They turn away a game that they do not know as installed, some with
-an error that ends it, and a headset has none.
+no game downloads. About other apps the game hears what Android says, but for two things. Google's services
+count as missing (`GamePackages.isGoogles`): they turn away a game that they do not know as installed, some with
+an error that ends it, and a headset has none. And the app that provides a headset's own screens
+(`com.oculus.systemactivities`) counts as installed, because Unity's older versions begin with VR only where it
+is (`GamePackages.known`).
 
 A game's copy of Meta's Platform SDK is only a loader, which looks for the rest of itself in the headset's
 store app and ends the game when there is none, also one that would play on without friends and rankings. Here
 it finds a stand-in (`app/cpp/phone/platform.h` with `com.oculus.platform.loader.EntryPoint`; for the newest
 games `horizonos.supplement.hzplatformclientcore`; for 32-bit ones through the translator) that starts and then
-refuses every request, as a headset does while nobody is signed in to Meta. "Was this game bought?" is one of
+refuses every request that needs Meta or an account, as a headset does while nobody is signed in to Meta. It
+answers only how the game was opened (by the player), and gives a folder for saves that a game would leave to
+Meta's cloud. "Was this game bought?" is one of
 them: it is never answered with yes, so a game that insists on it closes, and the library says why (`Trouble`).
 No user is made up either.
 

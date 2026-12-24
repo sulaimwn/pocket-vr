@@ -278,7 +278,7 @@ final class PhoneControls extends View implements Acts.Hands {
         int ink = on ? 0xff201a08 : Color.WHITE;
         if (face.isEmpty()) words(c.label, c.x, c.y, c.r * (c.label.length() > 2 ? 0.55f : 0.8f), 1.7f * c.r, ink, bright);
         else {
-            boolean gestures = !pad.simple() && pad.does.size() > 1;
+            boolean gestures = pad.swiped();  // these stand around the picture
             words(face, c.x, c.y - c.r * (gestures ? 0.08f : 0.18f), c.r * (gestures ? 0.62f : 0.85f), 1.6f * c.r, ink, bright);
             words(c.label, c.x, c.y + c.r * (gestures ? 0.38f : 0.55f), c.r * (gestures ? 0.24f : 0.36f), (gestures ? 0.95f : 1.55f) * c.r, ink, bright);
         }
@@ -286,7 +286,7 @@ final class PhoneControls extends View implements Acts.Hands {
         for (Profile.Gesture gesture : pad.does.keySet()) {
             float sideX = gesture == Profile.Gesture.LEFT ? -1 : gesture == Profile.Gesture.RIGHT ? 1 : 0, sideY = gesture == Profile.Gesture.UP ? -1 : gesture == Profile.Gesture.DOWN ? 1 : 0;
             if (sideX == 0 && sideY == 0) continue;
-            Doing doing = pad.does(gesture).first();
+            Doing doing = pad.does(gesture).shown();
             words(doing == null ? "\u23FA\uFE0F" : doing.face.isEmpty() ? doing.name : doing.face, c.x + sideX * c.r * 0.76f, c.y + sideY * c.r * 0.76f, c.r * 0.27f, ink, bright);
         }
         if (pad.does(Profile.Gesture.SWIPE) != null) for (int i = 0; i < 4; i++) {

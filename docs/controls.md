@@ -17,12 +17,13 @@ The app's own screens show the same things without a game: `Figure` draws a seco
 
 ## Moves
 
-![Nine moves in ten moments each, drawn from their tables](images/moves.jpg)
+![Nine moves in ten moments each, as the rig plays them](images/moves.jpg)
 
 A table is a list of points a few tenths of a second apart: where the palm is, where the hand points, and
 whether grip and trigger are open or closed from there on. Lengths are metres, measured by a hand's own side
 (`x` out to that side, `y` up, `z` back), so one table does for both hands. Between the points runs a smooth
-curve. At a point with `passes` the hand goes on at speed; at any other it comes to rest.
+curve. At a point with `passes` the hand goes on at speed; at any other it comes to rest. `even` makes the way to
+a point a straight line at one speed.
 
 What a point is measured from (`Anchor`) matters most:
 
@@ -30,7 +31,7 @@ What a point is measured from (`Anchor`) matters most:
 |---|---|
 | `view` | what is aimed: it turns with the look |
 | `body` | what hangs on the player: it stays there when they look down, because the eyes turn about a neck |
-| `ground` | the spot on the floor the player looked at |
+| `ground` | the floor ahead of the player, as far off as they looked when the move began, but 0.3 to 0.7 m: what an arm reaches |
 | `partner` | the other hand, along where it points: magazines, slides, fore-ends |
 | `sights` | the eye, as far below as a gun's sights are above the hand |
 | `rest` | back to where the hand waits |
@@ -39,8 +40,14 @@ What a point is measured from (`Anchor`) matters most:
 `least` how long it stays there at least, `charge` how many seconds of holding make it full speed, `strikes`
 that it goes where the player looked when they let go. Blades also have `cuts`, the way of their edge.
 
-A few moves have code of their own in `Rig::perform`, because their way depends on more than time: throw,
-slash, block, bow, wheel, flight stick; crouching, lying and turning round are the body's.
+A few moves have code of their own, because their way depends on more than time: throw, block, bow, wheel and
+flight stick in `Rig::perform`; slash, leap, launch and jump make their points when they begin. Crouching, lying
+and turning round are the body's.
+
+**One move after another.** A hand that is about to throw something, or to put it away, does that first:
+`Rig::busy` says how long, and `Acts` waits. What a hand was holding still for (aiming, a wheel) goes on when
+the other thing is done (`under_`). In a combo the next step begins when the blow before has landed (`Rig::goes`).
+Moves of the head add up, so who is ducked and strikes stays low.
 
 **To add one:** a name in `enum class Move` (`moves.h`) and a row at the same place in `kMovements`; a line in
 `Doing.java` with a name, an emoji and a sentence. `tests/ProfileTest.java` fails until both sides agree, and
@@ -71,15 +78,37 @@ they are named after. Three rules came out of it that hold for nearly all games:
 - **An even speed around the moment a hand opens.** Some games take the speed at that instant, others the
   mean of up to a quarter of a second.
 
+## Moving by the arms
+
+Hundreds of games move as Gorilla Tag does, by the script its makers published. There is no button for walking
+in them: a hand that touches the ground stays there, and the player goes the other way. What follows from it:
+
+- **A push must be long, straight and at one speed.** The player flies on with 1.1 times the mean speed of the
+  last eight pictures, 6.5 m/s at most. A smoothed movement is slow at its end, and that is what would count.
+- **A hand is set down slowly.** Whatever speed it has when it touches throws the player off. With nothing to do
+  the hands stand on the ground beside the player (`kStand`), 0.7 m below the eyes, where turning does not
+  move anyone.
+- **Both hands count by their mean**, so a leap needs both at the same time.
+
+The left stick runs with a stroke of its own for running and one for walking (`kRun`, `kWalk`). Leap, Launch and
+Jump are made from where the hands are and where the player looks: 40 degrees up, and more the higher they
+look. Trees are climbed by squeezing with both hands, gaps by pressing outwards, ledges by both hands over
+the edge and down. `tests/rig_test.cpp` has a small player who moves by these rules (`Ape`) and checks that they
+run, stop, leap and jump.
+
 ## Profiles
 
-Which one a game gets by itself is guessed from its name (`Profiles.guess`). The player's choice is in
+Which one a game gets by itself is guessed from its name (`Profiles.guess`), and from its code if it has the
+names of that script in it (`Importer.movesByArms`, kept with the game). The player's choice is in
 `files/controls/games`, their own profiles in `files/controls/<id>.txt`. What they change in a game's ⚙ menu
-counts for that game alone (`PhoneSettings`). A ready-made profile is never changed: editing one in a game
-makes "Shooter for *that game*".
+counts for that game alone, as long as it is played with that profile (`PhoneSettings`). A ready-made profile is
+never changed: editing one in a game makes "Shooter for *that game*". One of the player's own is changed for all
+games that are played with it.
 
-A profile is text, one thing a line, so that players can send each other theirs. What comes from others is
-only ever read as this: unknown lines are left out, numbers are kept within reason.
+A profile is text, one thing a line, so that players can send each other theirs. It begins with the line
+`Pocket VR controls 1`. All lines after a `button` line belong to that button, also behind an empty line, so what is
+about the whole profile stands before the first one. What comes from others is only ever read as this: unknown
+lines are left out, numbers are kept within reason.
 
 ```
 Pocket VR controls 1
@@ -96,12 +125,13 @@ button reload
 name Reload
 at right 204 138
 size 32
-tap b 100 > reload
+tap upper 100 > reload
 up rack
 key volume_up
 ```
 
-**How hands and sticks behave.** The first of each is the usual one.
+**How hands and sticks behave.** Of the words the first is the usual one. The usual numbers are focus 4, crouch 0.6,
+lean 0.35, arm 0, slow 0.5 and blade 45.
 
 | Line | Ways |
 |---|---|
@@ -109,6 +139,7 @@ key volume_up
 | `finger` | what that finger does with the hand: `hand` moves it, `blade` moves the tip of a blade, `swing` one whole swing a swipe, `spin` a swing that goes on until it hits, `gun` points and fires |
 | `stance` | how hands rest: `relaxed`, `guard`, `blades`, `gun` |
 | `grips` | `tap` (a tap keeps them closed), `hold` |
+| `one` | `no`, `yes`: the whole screen moves the better hand, for games with one gun or one racket |
 | `climbs` | `no`, `yes`: grips reach out, hold on and pull |
 | `stick` | the left stick: `game`, `walks` through the room, runs on the `arms` |
 | `small` | magazines and pins are taken as is `usual` for the game, with the `trigger`, with the `grip` |
@@ -123,17 +154,23 @@ key volume_up
 
 **The app's own controls** can be hidden (`hide`), moved (`put`) and resized (`scale`, 0.5–2.5): `leftStick
 rightStick leftTrigger leftGrip rightTrigger rightGrip a b x y leftClick rightClick walk mode options menu moves`.
+`options`, the ⚙, is always there. A hidden grip shows while something is in that hand, until a tap opens it.
 
 **Places** are `left`, `right` or `middle` and dp from there and from the bottom (less than 0: from the top), or
-`free` and two parts of the screen. A small screen shrinks everything together. A button without `at` goes where
+`free` and two parts of the screen, 0 to 1 from the left and from the top. `at` is the button's middle and `size` the
+distance from there to its edge in dp (14 to 90, usually 26). A small screen shrinks everything together. A button without `at` goes where
 there is room.
 
-**A button** has up to seven gestures: `tap`, `hold`, `up`, `down`, `left`, `right`, `swipe`. Each does one thing or
-several with `>` between them, and a number of milliseconds for one that would otherwise last. `@left`,
-`@right`, `@other` or `@turns` after a word picks the hand. `stays yes` keeps it on until the next tap, `always yes`
+**A button** has up to six gestures: `tap`, `hold`, `up`, `down`, `left` and `right`. `swipe` stands for every way that
+has none of its own. Each does one thing or several with `>` between them, and a number of milliseconds for one
+that would otherwise last. Without a `hold`, a long press does what the tap does, if that can last. `@left`,
+`@right`, `@other` or `@turns` after a word picks the hand; without it, the one that holds something does it, or for
+things that need an empty hand the other one (`Acts.handOf`). `upper` and `lower` are the two buttons of the
+controller in that hand: B and A on the right, Y and X on the left. `stays yes` keeps it on until the next tap, `always yes`
 shows it also without Moves, `key` is one of `volume_up volume_down dpad_up dpad_down dpad_left dpad_right shake`.
 
-A recording is `tape <name> <data>` and is used as `tap tape:<name>` (`Tape.java`).
+A recording is `tape <name> <data>` and is used as `tap tape:<name>` (`Tape.java`). Whatever it leaves pressed or
+begun is ended with it; only a hand that was closed at its end stays closed.
 
 ## Strokes and shots
 
@@ -142,8 +179,9 @@ Two ways of playing need no buttons at all:
 - **`finger spin` and `swing`** (rhythm games). Each half of the screen is one blade. A swipe of 16 dp starts a
   swing of 240 degrees that way, and *where* it begins picks the lane: the thumb's resting place is between the
   hand's own two lanes. Bad cuts come from blades that turn too little, so the finger only says when, where and
-  which way. With `spin` the blade goes round until the game makes the controller vibrate. During a song a tap
-  cuts, in menus it clicks.
+  which way. With `spin` the blade goes round until the game makes the controller vibrate while it points ahead;
+  if nothing is hit, until the finger is gone. The app cannot know whether a song plays: a tap cuts downwards if
+  the last swipe was less than three seconds ago, otherwise it clicks.
 - **`finger gun`** (shooting galleries). A touch puts that hand on the line to what was touched, at once, and
   pulls the trigger 45 ms later.
 
@@ -151,4 +189,8 @@ Two ways of playing need no buttons at all:
 
 - `tests/rig_test.cpp`: the rig and every move, on any computer (`.github/workflows/build.yml` has the line).
 - `tests/ProfileTest.java`: every profile as text, every layout on eight sizes of screen, every guess.
+- `tests/touch/run.sh`: fingers on the app's real controls and button maker. A stand-in for the little of Android
+  they need (`android.txt`) runs on any Java, and the real rig is a program beside it (`rig.cpp`). It plays scenes
+  (steer with the thumb while the phone is tilted, throw and then reach to the hip) and four thousand rounds of
+  random fingers, after which nothing may be left pressed.
 - `tests/open_test.py ... --games screens`: the settings and the button maker on an emulator, with pictures.

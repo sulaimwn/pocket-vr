@@ -58,7 +58,7 @@ The free games used for testing, with links to their makers' releases, are in [`
 
 ## Controls
 
-Every game gets touch controls made for its kind. Pocket VR picks a **control profile** by the game's name. You can choose another one, change it, or make your own.
+Every game gets touch controls made for its kind. Pocket VR picks a **control profile** by the game's name, and for the many games that move like Gorilla Tag by what is in their code. You can choose another one, change it, or make your own.
 
 | Profile | What it gives you |
 |---|---|
@@ -66,7 +66,7 @@ Every game gets touch controls made for its kind. Pocket VR picks a **control pr
 | 🔫 **Shooter** | RT under your thumb. Aim down the sights, reload, hold with both hands, crouch, lean round corners, holsters on your body |
 | 🎯 **Shooting gallery** | Touch a target: the gun on that side points at it and fires |
 | 🎵 **Beat & rhythm** | A blade under each thumb. Swipe the way the arrow points, tilt the phone to dodge |
-| 🦍 **Gorilla** | Run, leap, climb and push off walls by your arms |
+| 🦍 **Gorilla** | The left stick runs on your arms. One big button leaps, jumps, kicks off walls and stops. Climb trees and gaps, haul yourself over ledges, swing from branches, swim |
 | 🥊 **Boxing** | A big button for each fist: tap to jab, swipe to hook, up for an uppercut, down for the body. Block, duck, weave |
 | ⚔️ **Swords** | Swipe to cut that way, tap to stab, hold for a blow from above. Parry, shield, holsters |
 | 🏹 **Bow & arrow**, ✨ **Magic**, 🎾 **Sport**, 🧗 **Climbing**, 🚗 **Driving & flying**, 👋 **Hang out**, 🧭 **Adventure** | The moves those games ask for |
@@ -79,14 +79,14 @@ Every game gets touch controls made for its kind. Pocket VR picks a **control pr
 
 In a game, tap **⚙** and then **Edit buttons**. Or tap **⚙** in the library to make a profile for as many games as you like. There a little figure shows what each button does.
 
-- **More than 110 things to choose from:** crouch, lie down, lean, reload, pull a rifle from your back, hook, uppercut, throw a grenade, swing a golf club, cast a fireball, wave, dance, and every button of the controllers.
-- **One button, up to seven things:** a tap, a long press, and swipes.
+- **More than 120 things to choose from:** crouch, lie down, lean, reload, pull a rifle from your back, hook, uppercut, throw a grenade, swing a golf club, cast a fireball, wave, dance, and every button of the controllers.
+- **One button, up to six things:** a tap, a long press, and swipes in four directions.
 - **Several in a row**, one after the other, by a single tap.
 - **Record your own move:** do it once with the controls, and a button does it again.
 - **Other triggers:** the volume keys, a gamepad's D-pad, or shaking the phone.
 - **Send a profile** to a friend as text. They tap **Paste one**.
 
-Ready-made profiles are never changed. Editing one in a game makes a copy for that game.
+Ready-made profiles are never changed. Editing one in a game makes a copy for that game. Editing one of your own changes it for every game you play with it.
 
 ### Looking, pointing, holding
 
@@ -94,11 +94,12 @@ Ready-made profiles are never changed. Editing one in a game makes a copy for th
 - **LG** and **RG** close a hand. A short tap keeps it closed until you tap again.
 - **Look** at the top switches to moving the hands with your fingers.
 - **Hold a throw, a bow or a swing** to build up strength, drag to aim, let go. Slide to the **✕** to take it back.
+- **An empty hand does what needs one.** With a gun in your right hand, the left one opens the door, waves or throws the grenade.
 - **Crouch:** tap to stay down, tap again to get up, or hold it.
 
-For climbing and moving by hand, hold **Grab**: the arm stretches out to where you look until the game says it touched something, and holds on. Drag while holding to pull yourself along. Tap to poke. In Gorilla-style games the left stick runs on your arms, and **L3** jumps.
+For climbing and moving by hand, hold **Grab**: the arm stretches out to where you look until the game says it touched something, and holds on. Drag while holding to pull yourself along. Tap to poke.
 
-The **⚙** menu has what is yours in every game: look speed, turning by moving the phone (always, or only while you aim), field of view, height, how low you crouch, your better hand, throw strength, button size, frame rate and resolution.
+The **⚙** menu has settings that each game keeps for itself: look speed, turning by moving the phone (always, or only while you aim), field of view, height, how low you crouch, your better hand, throw strength, button size, frame rate and resolution.
 
 **Gamepads** work too: the right stick looks around, L1 and R1 grip, L2 and R2 are the triggers, and Select opens the menu.
 

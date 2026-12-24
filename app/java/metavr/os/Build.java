@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// From Venture (https://github.com/Villagers654/Venture), src/runtime/java/framework/metavr/os/Build.java; changed December 2026.
 package metavr.os;
 
 /**
