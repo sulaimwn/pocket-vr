@@ -20,6 +20,7 @@ final class Figure extends View {
     private Canvas canvas;
     private float middleX, middleY, zoom, bodyX;
     boolean blades;       // it holds one in each hand
+    float bladeUp;        // degrees that they stand above where the hand points
     float across = 0.5f;  // where in this view it stands
 
     Figure(Context context) {
@@ -100,6 +101,8 @@ final class Figure extends View {
         if (lies) hips = add(v(neck[0], 0.13f, neck[2]), ahead, -0.52f);
         else hips = v(feet[0] + (head[0] - feet[0]) * 0.35f, Math.max(0.2f, neck[1] - 0.52f), feet[2] + (head[2] - feet[2]) * 0.35f + 0.04f);
 
+        feet[1] = lies ? 0 : Math.max(0, hips[1] - 0.94f);  // in a jump they leave the floor
+
         // The far side first.
         arm(0, neck, right, ahead);
         leg(-1, hips, feet, right, ahead, lies);
@@ -133,8 +136,10 @@ final class Figure extends View {
         bone(elbow, at, 0.07f, color);
         boolean closed = pose[i + 7] > 0.5f, pulls = pose[i + 8] > 0.5f;
         if (blades) {
-            bone(at, add(at, points, 1), 0.045f, hand == 0 ? 0x60ff4d4d : 0x604d8dff);
-            bone(at, add(at, points, 1), 0.016f, hand == 0 ? 0xffff8080 : 0xff9dc0ff);
+            double up = Math.toRadians(bladeUp);
+            float[] tip = add(at, turn(i + 3, v(0, (float) Math.sin(up), (float) -Math.cos(up))), 1);
+            bone(at, tip, 0.045f, hand == 0 ? 0x60ff4d4d : 0x604d8dff);
+            bone(at, tip, 0.016f, hand == 0 ? 0xffff8080 : 0xff9dc0ff);
         } else bone(at, add(at, points, 0.17f), 0.03f, pulls ? 0xffff5a4d : 0xffdfe7ea);
         ball(at, 0.055f, closed ? 0xffffffff : 0xff14191d, true);
         ball(at, 0.055f, color, false);

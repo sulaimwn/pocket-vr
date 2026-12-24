@@ -55,63 +55,115 @@ final class Profiles {
         button wrist
         at left 206 220
         tap wrist
-        """, """
+        """,
+        """
         name Shooter
         icon \uD83D\uDD2B
-        about Guns: aim, reload, hold with both hands, crouch, lean round corners, and holsters on your body.
+        about Guns: aim, reload, hold with both hands, crouch, lean round corners, and holsters on your body. RT is under your thumb.
         stance gun
         focus 15
         crosshair yes
+        put rightStick right 322 70
+        scale rightStick 0.8
+        put rightClick right 322 132
+        put rightTrigger right 126 112
+        scale rightTrigger 1.1
+        put a right 56 62
+        put b right 46 128
         button aim
-        at right 158 124
-        size 28
+        at right 214 62
+        size 30
         tap aim
+        button reload
+        at right 204 138
+        size 32
+        name Reload
+        icon \uD83D\uDD0B
+        tap b 100 > reload
+        left reload_vest
+        down gun_belt
+        up rack
+        right bolt
         button crouch
-        at right 280 156
+        at right 262 110
+        size 25
         tap crouch
         stays yes
-        button reload
-        at right 214 194
-        tap reload
+        button throw
+        at right 60 222
+        size 30
+        tap throw
         button hands
-        at right 276 218
-        size 24
+        at right 212 200
+        size 25
         tap two_hands
         stays yes
-        button throw
-        at right 290 92
-        tap throw
-        button left
+        button floor
+        at right 276 172
+        size 24
+        tap floor
+        button holsters
+        at left 272 96
+        size 38
+        name Holsters
+        tap hip
+        up shoulder
+        left chest
+        right hip
+        down belt
+        button grenade
+        at left 268 170
+        tap grenade
+        button leanl
         at left 48 186
         size 22
         tap lean_left
-        button right
+        button leanr
         at left 110 180
         size 22
         tap lean_right
-        button hip
-        at left 268 88
-        tap hip
-        button shoulder
-        at left 268 150
-        tap shoulder
-        button chest
-        at left 268 212
-        size 24
-        tap chest
-        button floor
-        at left 206 220
-        size 24
-        tap floor
-        """, """
+        """,
+        """
+        name Shooting gallery
+        icon \uD83C\uDFAF
+        about Touch a target: the gun on that side points at it and fires. Reload points the gun at the floor. Tilt the phone to dodge.
+        start hands
+        finger gun
+        stance gun
+        focus 15
+        tilt yes
+        lean 0.4
+        hide leftStick rightStick leftTrigger rightTrigger leftGrip rightGrip a b x y leftClick rightClick
+        button reload
+        at right 40 40
+        size 30
+        name Reload
+        icon \uD83D\uDD0B
+        tap tip_down@right
+        button reload2
+        at left 40 40
+        size 30
+        name Reload
+        icon \uD83D\uDD0B
+        tap tip_down@left
+        button duck
+        at right 110 36
+        size 28
+        tap duck
+        button duck2
+        at left 110 36
+        size 28
+        tap duck
+        """,
+        """
         name Beat & rhythm
         icon \uD83C\uDFB5
-        about A blade under each thumb: swipe through the blocks. Tilt the phone to lean, Duck is in both corners. A quick tap clicks.
+        about A blade under each thumb. Swipe the way the arrow points, a little before the block arrives. A quick tap clicks. Tilt the phone to dodge walls.
         start hands
-        finger blade
+        finger spin
         stance blades
+        blade 40
         tilt yes
-        lean 0.45
         hide leftStick rightStick leftTrigger leftGrip rightGrip a b x y leftClick rightClick
         put rightTrigger right 34 294
         scale rightTrigger 0.7
@@ -123,7 +175,8 @@ final class Profiles {
         at right 36 36
         size 28
         tap duck
-        """, """
+        """,
+        """
         name Gorilla
         icon \uD83E\uDD8D
         about Run, leap and climb by your arms. The left stick runs, a drag on Grab pulls you along.
@@ -136,10 +189,11 @@ final class Profiles {
         size 28
         tap leap
         button launch
-        at right 280 156
+        at right 270 128
+        size 27
         tap launch
         button tag
-        at right 290 92
+        at right 290 64
         tap tag
         button wallright
         at right 214 194
@@ -153,7 +207,8 @@ final class Profiles {
         button brake
         at left 268 88
         tap brake
-        """, """
+        """,
+        """
         name Boxing
         icon \uD83E\uDD4A
         about One big button for each fist: tap to jab, swipe across to hook, up for an uppercut, down for the body. The stick walks.
@@ -162,20 +217,20 @@ final class Profiles {
         crouch 0.7
         hide rightStick a b x y leftClick rightClick
         button right
-        name Right fist
-        icon \uD83E\uDD1C
         at right 112 100
         size 56
-        tap jab@right
+        name Right fist
+        icon \uD83E\uDD1C
+        tap punch@right
         up uppercut@right
         down body_blow@right
         left hook@right
         right hook@right
         button left
-        name Left fist
-        icon \uD83E\uDD1B
         at left 230 96
         size 48
+        name Left fist
+        icon \uD83E\uDD1B
         tap jab@left
         up uppercut@left
         down body_blow@left
@@ -186,7 +241,7 @@ final class Profiles {
         size 30
         tap block
         button duck
-        at right 232 130
+        at right 232 128
         tap duck
         button slipleft
         at left 206 180
@@ -196,97 +251,102 @@ final class Profiles {
         at left 264 180
         size 24
         tap lean_right
-        button flurry
+        button weave
         at right 232 190
         size 24
-        tap flurry
-        """, """
+        tap weave
+        button press
+        at right 290 158
+        size 24
+        name Press
+        tap poke
+        """,
+        """
         name Swords
         icon \u2694\uFE0F
         about A big button for your blade: swipe to slash that way, tap to stab, hold to raise it for a chop.
+        put rightStick right 322 70
+        scale rightStick 0.8
+        put rightClick right 322 132
         button blade
+        at right 226 84
+        size 46
         name Blade
         icon \u2694\uFE0F
-        at right 306 104
-        size 44
         tap stab
         hold chop
         swipe slash
+        button block
+        at right 158 140
+        size 24
+        tap fend
         button crouch
-        at right 158 124
+        at right 250 156
+        size 25
         tap crouch
         stays yes
         button throw
-        at right 214 194
+        at right 206 196
+        size 25
         tap throw
         button spin
-        at right 292 180
+        at right 268 212
         size 24
         tap spin
         button tome
-        at right 276 238
+        at right 314 188
         size 24
         tap to_me
-        button block
-        at left 268 88
-        tap block
+        button holsters
+        at left 272 96
+        size 38
+        name Holsters
+        tap hip
+        up shoulder
+        left chest
+        right hip
+        down belt
         button shield
-        at left 268 150
+        at left 268 170
         tap shield@other
-        button shoulder
-        at left 268 212
+        button guard
+        at left 206 222
         size 24
-        tap shoulder
-        button hip
-        at left 206 220
-        size 24
-        tap hip
-        """, """
-        name Climbing
-        icon \uD83E\uDDD7
-        about Grab reaches out to what you look at and holds on; drag to pull yourself along.
-        climbs yes
-        button climb
-        at right 158 124
-        size 28
-        tap climb
-        button pullup
-        at right 280 156
-        tap pull_up
-        button crouch
-        at right 290 92
-        tap crouch
-        stays yes
-        button hip
-        at left 268 88
-        tap hip
-        button leanl
-        at left 48 186
-        size 22
-        tap lean_left
-        button leanr
-        at left 110 180
-        size 22
-        tap lean_right
-        """, """
+        tap block
+        """,
+        """
         name Bow & arrow
         icon \uD83C\uDFF9
-        about Hold Bow to draw, drag to aim, let go to shoot.
+        about Hold Bow to draw, drag to aim, let go to shoot. Slide to the cross to keep the arrow.
         crosshair yes
+        put rightStick right 322 70
+        scale rightStick 0.8
+        put rightClick right 322 132
         button bow
-        at right 298 110
-        size 40
+        at right 226 84
+        size 44
         tap bow
         button crouch
-        at right 158 124
+        at right 250 154
+        size 25
         tap crouch
         stays yes
-        button shoulder
-        at left 268 88
-        tap shoulder
         button throw
-        at right 214 194
+        at right 158 140
+        size 24
         tap throw
+        button holsters
+        at left 272 96
+        size 38
+        name Holsters
+        tap hip
+        up shoulder
+        left chest
+        right hip
+        down belt
+        button shield
+        at left 268 170
+        tap shield@other
         button leanl
         at left 48 186
         size 22
@@ -295,30 +355,88 @@ final class Profiles {
         at left 110 180
         size 22
         tap lean_right
-        """, """
+        """,
+        """
+        name Magic
+        icon \u2728
+        about Hold a spell to charge it, let go to throw it where you look. Pull brings far things to your hand.
+        put rightStick right 322 70
+        scale rightStick 0.8
+        put rightClick right 322 132
+        button fireball
+        at right 226 84
+        size 40
+        tap fireball
+        button push
+        at right 158 140
+        size 25
+        tap force_push
+        button blast
+        at right 250 152
+        size 25
+        tap blast
+        button tome
+        at right 206 196
+        size 25
+        tap to_me
+        button circles
+        at right 268 212
+        size 24
+        tap circles
+        button shield
+        at left 272 96
+        size 32
+        tap shield@other
+        button wrist
+        at left 268 164
+        tap wrist
+        button crouch
+        at right 314 188
+        size 24
+        tap crouch
+        stays yes
+        button hip
+        at left 206 222
+        size 24
+        tap hip
+        """,
+        """
         name Sport
         icon \uD83C\uDFBE
-        about Rackets, clubs, balls and rods. Hold any of them for a harder stroke.
+        about Rackets, clubs, balls and rods. Hold any of them for a harder stroke. Racket: swipe for backhand, smash and serve.
+        put rightStick right 322 70
+        scale rightStick 0.8
+        put rightClick right 322 132
         button stroke
+        at right 226 84
+        size 46
         name Racket
         icon \uD83C\uDFBE
-        at right 306 104
-        size 44
         tap forehand
         left forehand
         right backhand
         down smash
-        up toss@other
-        button crouch
-        at right 158 124
-        tap crouch
-        stays yes
+        up serve
         button basket
-        at right 214 194
+        at right 158 140
+        size 24
         tap basket
         button underarm
-        at right 290 182
+        at right 250 156
+        size 25
         tap underarm
+        button toss
+        at right 206 196
+        size 25
+        tap toss
+        button dart
+        at right 268 212
+        size 24
+        tap dart
+        button disc
+        at right 314 188
+        size 24
+        tap disc
         button putt
         at left 268 88
         tap putt
@@ -330,55 +448,95 @@ final class Profiles {
         size 24
         tap bat
         button cast
-        at left 206 220
+        at left 206 222
         size 24
         tap cast
         button reel
-        at right 276 240
+        at left 176 282
         size 24
         tap reel
-        """, """
+        button rod
+        at left 110 298
+        size 24
+        tap rod_up
+        """,
+        """
+        name Climbing
+        icon \uD83E\uDDD7
+        about Grab reaches out to what you look at and holds on; drag to pull yourself along.
+        climbs yes
+        button climb
+        at right 158 124
+        size 28
+        tap climb
+        button pullup
+        at right 270 128
+        tap pull_up
+        button crouch
+        at right 290 64
+        tap crouch
+        stays yes
+        button hip
+        at left 268 88
+        tap hip
+        button leanl
+        at left 48 186
+        size 22
+        tap lean_left
+        button leanr
+        at left 110 180
+        size 22
+        tap lean_right
+        """,
+        """
         name Driving & flying
         icon \uD83D\uDE97
-        about Tap Wheel to take hold of it, then tilt the phone to steer.
+        about Tap Wheel or Stick to take hold of it, then steer with the left stick or by tilting the phone.
         tilt yes
         lean 0
         button wheel
         at left 280 96
-        size 36
+        size 34
         tap wheel
         stays yes
+        button stick
+        at right 158 124
+        size 27
+        tap flight
+        stays yes
         button back
-        at right 290 92
+        at right 270 128
         tap look_back
         button lever
-        at right 280 156
+        at right 290 64
         tap lever
         button reach
-        at right 158 124
-        tap reach
-        button reach2
         at left 268 170
         tap reach@left
-        """, """
+        button poke
+        at right 214 194
+        tap poke
+        """,
+        """
         name Hang out
         icon \uD83D\uDC4B
         about Say it with your hands: wave, point, clap, dance.
         button crouch
         at right 158 124
+        size 25
         tap crouch
         stays yes
         button wave
-        at right 280 156
+        at right 270 128
         tap wave
         button thumb
-        at right 290 92
+        at right 290 64
         tap thumb
         button clap
         at right 214 194
         tap clap
         button dance
-        at right 276 218
+        at right 276 192
         size 24
         tap dance
         stays yes
@@ -389,15 +547,15 @@ final class Profiles {
         at left 268 150
         tap high_five
         button bump
-        at left 206 220
+        at left 206 222
         size 24
         tap fist_bump
-        button cheer
+        button hands
         at left 268 212
         size 24
-        tap cheer
+        tap shake_hands
         button nod
-        at left 176 280
+        at left 176 282
         size 24
         tap nod
         button no
@@ -413,7 +571,8 @@ final class Profiles {
         size 24
         tap t_pose
         stays yes
-        """, """
+        """,
+        """
         name Adventure
         icon \uD83E\uDDED
         about Puzzles, simulators and survival: reach for things, use them, and carry them on your body.
@@ -422,39 +581,44 @@ final class Profiles {
         size 28
         tap reach
         button crouch
-        at right 280 156
+        at right 270 128
+        size 25
         tap crouch
         stays yes
         button floor
-        at right 290 92
+        at right 290 64
         tap floor
         button poke
         at right 214 194
         tap poke
-        button lever
-        at right 276 218
+        button use
+        at right 276 200
         size 24
         tap lever
         button mouth
         at right 190 262
         size 24
+        name Eat, drink
         tap mouth
-        button hip
-        at left 268 88
+        up drink
+        button holsters
+        at left 272 96
+        size 38
+        name Holsters
         tap hip
-        button shoulder
-        at left 268 150
-        tap shoulder
+        up shoulder
+        left chest
+        right hip
+        down belt
         button wrist
-        at left 206 220
+        at left 206 222
         size 24
         tap wrist
         button key
-        at left 268 212
-        size 24
+        at left 268 170
         tap turn_key
         """};
-    private static final String[] IDS = {STANDARD, "shooter", "rhythm", "gorilla", "boxing", "swords", "climbing", "bow", "sport", "driving", "social", "adventure"};
+    private static final String[] IDS = {STANDARD, "shooter", "gallery", "rhythm", "gorilla", "boxing", "swords", "bow", "magic", "sport", "climbing", "driving", "social", "adventure"};
 
     static List<Profile> builtIn() {
         List<Profile> out = new ArrayList<>();
@@ -576,8 +740,23 @@ final class Profiles {
 
     static Profile of(File appData, String game, String label) {
         String id = choice(appData, game);
-        return get(appData, id != null ? id : guess(game, label));
+        Profile out = get(appData, id != null ? id : guess(game, label));
+        // Which button drops the empty magazine is each game's own.
+        if (out.builtIn && ejectsByA(game)) for (Profile.Pad pad : out.pads) for (Profile.Action action : pad.does.values())
+            if (action.toString().startsWith("b 100 > reload")) action.steps.set(0, Profile.Step.read("a 100"));
+        return out;
     }
+
+    // --- What some games are known to want ---------------------------------------------------
+    private static boolean starts(String game, String... with) {
+        for (String one : with) if (game.toLowerCase(Locale.ROOT).startsWith(one)) return true;
+        return false;
+    }
+    private static boolean ejectsByA(String game) { return starts(game, "com.xrealgames.", "com.cmgames.intotheradius", "com.sdi.twd", "com.trianglefactory.breachers"); }
+    /** Whether it takes magazines and pins with the grip: most take small things with the trigger. */
+    static boolean smallByGrip(String game) { return starts(game, "com.armature.vr4", "com.cmgames.intotheradius", "com.bigboxvr.populationone", "com.sdi.twd", "com.cavemanstudio.contractors"); }
+    /** Degrees that the beam its menus are clicked with stands above where the hand points: Beat Saber's goes along the blade. */
+    static float beam(String game) { return starts(game, "com.beatgames.beatsaber") ? 40 : 0; }
 
     private static void write(File file, byte[] text) throws IOException {
         File whole = new File(file.getPath() + ".new");  // the older one stays until all of this is on the disk
@@ -594,24 +773,36 @@ final class Profiles {
     // --- What kind of game it is, by its name ----------------------------------------------
     // The first line with a match counts: the clearest signs come first. A sign of several words must be there as it stands.
     private static final String[][] SIGNS = {
-        {"gorilla", "gorilla", "gorillas", "monke", "monkey", "monkeys", "ape", "apes", "chimp", "capuchin", "baboon", "banana", "yeeps", "animal company", "big scary", "penguin paradise"},
-        {"rhythm", "beat", "beats", "saber", "beatsaber", "synth", "rhythm", "ragnarock", "audica", "ohshape", "drum", "drums", "audio trip", "audioshield", "music", "trombone"},
+        // Names that say something else than they mean.
+        {"adventure", "mechanic simulator", "job simulator", "vacation simulator", "cooking simulator", "wash simulator"},
+        {"swords", "assassin s creed", "jkxr", "jedi", "vader"},
+        {"boxing", "power beats", "powerbeats", "fit xr", "kung fu", "litesport", "liteboxer"},
+        {"gorilla", "gorilla", "gorillas", "monke", "monkey", "monkeys", "ape", "apes", "chimp", "capuchin", "baboon", "banana", "yeeps", "animal company", "big scary",
+            "penguin paradise"},
+        {"gallery", "pistol whip", "audica", "shooting gallery", "space pirate trainer", "duck season", "carnival shooter", "aim trainer"},
+        {"rhythm", "beat", "beats", "saber", "beatsaber", "synth", "rhythm", "ragnarock", "ohshape", "drum", "drums", "taiko", "paradiddle", "audio trip", "audioshield",
+            "music", "dance", "song beater", "samba", "supernatural", "fruit ninja", "space channel"},
         {"boxing", "boxing", "boxer", "box", "creed", "knockout", "boxvr", "fitxr", "bodycombat", "thrill of the fight", "punch", "punching", "fists"},
-        {"bow", "archery", "archer", "archers", "arrow", "arrows", "bow", "bows", "in death", "elven assassin", "quiver"},
-        {"climbing", "climb", "climbing", "climber", "climbey", "everest", "mountain", "parkour"},
-        {"sport", "tennis", "golf", "pong", "bowling", "bowl", "basketball", "baseball", "cricket", "badminton", "racket", "racquet", "gym class", "disc", "darts", "dart", "fishing", "volleyball",
-            "hockey", "football", "soccer", "sports", "sport", "billiards", "pickleball", "pool", "skeeball", "carnival", "nfl"},
-        {"driving", "race", "racing", "racer", "kart", "karts", "drive", "driver", "driving", "car", "cars", "rally", "speedway", "flight", "flying", "pilot", "plane", "planes", "warplanes",
-            "ultrawings", "airplane", "helicopter", "truck", "motorbike", "moto", "coaster"},
-        {"shooter", "shooter", "shoot", "shooting", "gun", "guns", "gunfight", "pistol", "sniper", "rifle", "war", "warfare", "weapon", "weapons", "bullet", "bullets", "zombie", "zombies", "soldier",
-            "sheriff", "western", "commando", "onward", "pavlov", "contractors", "superhot", "robo recall", "arizona sunshine", "resident evil", "saints sinners", "walking dead", "medal of honor",
-            "population one", "breachers", "ghosts of tabor", "hyper dash", "zero caliber", "into the radius", "drop dead", "blaston", "vail", "espire", "sniper elite", "crisis brigade",
-            "larcenauts", "fracked", "space pirate", "quake", "doom", "lambda 1vr", "half life", "wolfenstein", "rtcw", "laser tag", "lasertag", "paintball", "tabor", "exfil"},
-        {"swords", "sword", "swords", "blade", "blades", "samurai", "ninja", "knight", "knights", "gladiator", "sorcery", "battle talent", "until you fall", "gorn", "hellsweeper", "broken edge",
-            "dungeons", "dungeon", "swordsman", "viking", "katana", "asgard", "wrath", "warrior"},
+        {"bow", "archery", "archer", "archers", "arrow", "arrows", "bow", "bows", "in death", "elven assassin", "quiver", "qui vr", "holopoint", "sacralith"},
+        {"climbing", "climb", "climbing", "climber", "climbey", "everest", "mountain", "parkour", "stride"},
+        {"sport", "tennis", "golf", "pong", "bowling", "bowl", "basketball", "hoops", "baseball", "home run", "cricket", "badminton", "racket", "racquet", "gym class",
+            "disc", "darts", "dart", "cornhole", "fishing", "volleyball", "hockey", "football", "soccer", "sports", "sport", "billiards", "pickleball", "pickle", "pool",
+            "skeeball", "carnival", "nfl", "mlb"},
+        {"driving", "race", "racing", "racer", "kart", "karts", "drive", "driver", "driven", "driving", "car", "cars", "rally", "speedway", "nitro", "grid legends",
+            "dash dash", "flight", "flying", "pilot", "plane", "planes", "warplanes", "ultrawings", "airplane", "helicopter", "truck", "motorbike", "moto", "coaster"},
+        {"magic", "wizard", "wizards", "magic", "mage", "spell", "spells", "sorcerer", "witch"},
+        {"shooter", "shooter", "shoot", "shooting", "gun", "guns", "gunfight", "pistol", "sniper", "rifle", "war", "warfare", "weapon", "weapons", "bullet", "bullets",
+            "zombie", "zombies", "zombieland", "soldier", "sheriff", "western", "commando", "onward", "pavlov", "contractors", "superhot", "robo recall",
+            "arizona sunshine", "resident evil", "saints sinners", "walking dead", "medal of honor", "population one", "breachers", "ghosts of tabor", "tabor", "exfil",
+            "hyper dash", "zero caliber", "into the radius", "drop dead", "blaston", "vail", "espire", "crisis brigade", "larcenauts", "fracked", "metro",
+            "death horizon", "rogue incursion", "after the fall", "alvo", "crossfire", "operation", "sierra squad", "quake", "doom", "lambda 1vr", "half life",
+            "wolfenstein", "rtcw", "laser tag", "lasertag", "paintball", "bonelab", "galaxy s edge", "tea for god"},
+        {"swords", "sword", "swords", "blade", "blades", "samurai", "ninja", "knight", "knights", "gladiator", "sorcery", "battle talent", "until you fall", "gorn",
+            "hellsweeper", "broken edge", "dungeons", "dungeon", "swordsman", "viking", "katana", "asgard", "wrath", "warrior", "behemoth", "legendary tales",
+            "sairento"},
         {"social", "vrchat", "rec room", "recroom", "horizon", "chat", "hangout", "party", "meeting", "social"},
-        {"adventure", "simulator", "escape", "expect you to die", "red matter", "green hell", "survival", "puzzle", "puzzling", "wizard", "wizards", "myst", "cook", "cooking", "kitchen", "chef", "craft",
-            "horror", "detective", "mystery"},
+        {"adventure", "simulator", "escape", "expect you to die", "red matter", "green hell", "survival", "puzzle", "puzzling", "myst", "cook", "cooking", "kitchen",
+            "chef", "craft", "horror", "detective", "mystery", "township tale", "song in the smoke", "room vr", "cosmonious", "cubism"},
         // Only when nothing above says otherwise.
         {"boxing", "fight", "fighter", "fighting"},
     };

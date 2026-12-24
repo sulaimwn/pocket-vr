@@ -962,6 +962,8 @@ TEST_CASE("a hand that holds on stays there while the player crouches, leans and
   Player p;
   p.run(1);
   p.rig.reach(1, 0, 0);
+  p.run(0.06f);
+  CHECK(p.rig.touched(1));  // well within an arm's reach
   const auto wall = p.run(1).hands[1].grip.position;
   p.begin(Move::crouch);
   CHECK(length(p.run(0.6f).hands[1].grip.position - wall) < 0.005f);

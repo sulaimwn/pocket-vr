@@ -50,6 +50,10 @@ jobs:
           sudo apt-get install -y doctest-dev > /dev/null
           g++ -std=c++23 -O1 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -I app/cpp -isystem out/openxr/include tests/rig_test.cpp app/cpp/phone/rig.cpp app/cpp/phone/moves.cpp app/cpp/phone/components.cpp app/cpp/phone/hands.cpp app/cpp/phone/room.cpp app/cpp/phone/paths.cpp -o out/rig_test
           out/rig_test
+      - name: The control profiles, tested on their own
+        run: |
+          javac -cp "out/app/classes:$ANDROID_HOME/platforms/android-36/android.jar" -d out/profile_test tests/ProfileTest.java
+          java -cp out/app/classes:out/profile_test com.flatplay.lab.ProfileTest app/cpp/phone/moves.cpp
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: out/*.apk, retention-days: 30 }
   emulator:

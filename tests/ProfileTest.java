@@ -44,7 +44,7 @@ public final class ProfileTest {
         while (found.find()) known.put(found.group(1), found.group(2));
         check(known.size() > 60, "moves.cpp has only " + known.size() + " moves");
         List<String> asked = new ArrayList<>();
-        String held = " throw slash block bow wheel crouch lie look_back ";  // those with code of their own
+        String held = " throw slash block bow wheel flight crouch lie look_back ";  // those with code of their own
         for (Doing doing : Doing.all()) {
             check(!doing.name.isEmpty() && doing.name.length() <= 14 && !doing.about.isEmpty(), doing.id + " needs words");
             check(doing.group != null || doing.kind == Doing.Kind.WAIT, doing.id + " is in no group");
@@ -236,12 +236,16 @@ public final class ProfileTest {
         String[][] games = {
             {"com.fyian.TheThrillOfTheFight", "The Thrill Of The Fight", "boxing"}, {"com.beatgames.beatsaber", "Beat Saber", "rhythm"},
             {"com.AnotherAxiom.GorillaTag", "Gorilla Tag", "gorilla"}, {"com.x.gorillataghorror", "Tag Horror", "gorilla"}, {"unity.SUPERHOT_Team.SUPERHOT_VR_QA", "SUPERHOT VR", "shooter"},
-            {"com.davevillz.pavlov", "Pavlov Shack", "shooter"}, {"com.cloudheadgames.pistolwhip", "Pistol Whip", "shooter"}, {"com.drbeef.quakequest", "QuakeQuest", "shooter"},
+            {"com.davevillz.pavlov", "Pavlov Shack", "shooter"}, {"com.cloudheadgames.pistolwhip", "Pistol Whip", "gallery"}, {"com.drbeef.quakequest", "QuakeQuest", "shooter"},
             {"com.drbeef.lambda1vr", "Lambda1VR", "shooter"}, {"com.survios.Creed", "Creed: Rise to Glory", "boxing"}, {"com.warpfrog.BladeAndSorcery", "Blade & Sorcery: Nomad", "swords"},
             {"com.crytek.theclimb2", "The Climb 2", "climbing"}, {"com.MightyCoconut.WalkaboutMiniGolf", "Walkabout Mini Golf", "sport"}, {"com.forfun.eleven", "Eleven Table Tennis", "sport"},
             {"com.sealost.indeath", "In Death: Unchained", "bow"}, {"com.AgainstGravity.RecRoom", "Rec Room", "social"}, {"com.vrchat.oculus.quest", "VRChat", "social"},
             {"com.owlchemylabs.jobsimulator", "Job Simulator", "adventure"}, {"com.x.gunfight", "Gunfight", "shooter"}, {"com.ubi.rayman", "Rayman", "standard"}, {"a.b", "\u9B54\u6CD5", "standard"},
-            {"com.x.streetracer", "Street Racer", "driving"}, {"com.stressLevelZero.bonelab", "BONELAB", "standard"}, {"com.x.y", "Fight Night", "boxing"}, {"com.x.y", "Robot Warfare", "shooter"},
+            {"com.x.streetracer", "Street Racer", "driving"}, {"com.StressLevelZero.BONELAB", "BONELAB", "shooter"}, {"com.x.y", "Fight Night", "boxing"}, {"com.x.y", "Robot Warfare", "shooter"},
+            {"com.arcanemiracle.warofwizards", "War of Wizards", "magic"}, {"com.x.y", "Assassin's Creed Nexus VR", "swords"}, {"com.halfbrick.fruitninjavr", "Fruit Ninja", "rhythm"},
+            {"com.FiveMindCreations.PowerBeatsVR", "PowerBeatsVR", "boxing"}, {"com.x.y", "Samba de Amigo: Virtual Party", "rhythm"}, {"com.GameFormatic.CMSVRQuest", "Car Mechanic Simulator", "adventure"},
+            {"com.codemasters.gridlegends", "GRID Legends", "driving"}, {"com.x.y", "QuiVr", "bow"}, {"com.forevr.corn_hole", "ForeVR Cornhole", "sport"}, {"com.x.y", "Vader Immortal", "swords"},
+            {"com.CMGames.IntoTheRadius2", "Into the Radius 2", "shooter"}, {"com.polyarc.MossGame", "Moss", "standard"}, {"com.Drool.Thumper.quest", "Thumper", "standard"},
         };
         for (String[] game : games) same(Profiles.guess(game[0], game[1]), game[2], game[1]);
         for (Profile one : Profiles.builtIn()) check(!one.id.isEmpty(), "ids");

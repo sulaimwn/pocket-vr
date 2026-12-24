@@ -93,6 +93,8 @@ final class PhoneControls extends View implements Acts.Hands {
         boolean idle;     // another finger had the button first
         boolean ends;     // it ends what a tap began
         boolean strokes;  // it swiped
+        boolean blade;    // it draws strokes for the blade in that hand
+        long fired;       // and when this one shot the gun in it
         Runnable waits;   // for a long press
     }
 
@@ -127,6 +129,7 @@ final class PhoneControls extends View implements Acts.Hands {
 
     /** Shows the buttons of this profile, also after it was changed. */
     void load(Profile profile) {
+        boolean[] closed = {acts != null && grip(0).latched, acts != null && grip(1).latched};
         if (acts != null) letGo(true);
         if (profile != settings.profile()) settings.show(profile);
         hands = settings.startHands;
@@ -138,6 +141,7 @@ final class PhoneControls extends View implements Acts.Hands {
         for (Object[] about : KINDS) items.add(new Item(about));
         for (Profile.Pad pad : profile.pads) items.add(new Item(pad));
         for (Item item : items) if (item.name().equals(was)) picked = item;
+        for (int hand = 0; hand < 2; hand++) grip(hand).latched = closed[hand];  // what they hold stays in them
         layoutControls();
     }
     Profile profile() { return profile; }
@@ -248,6 +252,7 @@ final class PhoneControls extends View implements Acts.Hands {
             words(label, c.x, c.y, c.r * (label.length() > 2 ? 0.55f : 0.8f), on ? Color.BLACK : Color.WHITE, bright);
         }
         if (editor != null) return;
+        if (hands && (settings.finger == Profile.SWINGS || settings.finger == Profile.SPINS)) drawStrokes(alpha / 2);
         boolean aims = settings.crosshair && !hands;
         if (settings.climbs && !hands || aims) {  // where the hands will reach, or what a gun points at
             float x = getWidth() / 2f, y = getHeight() / 2f;
@@ -382,8 +387,19 @@ final class PhoneControls extends View implements Acts.Hands {
                 return;
             }
             finger.hand = hand;
-            // Down again right after letting go: the hand closes too. A blade is held all the while.
-            finger.grabs = !settings.blade && finger.start - lifted[hand] < AGAIN_MILLIS;
+            if (settings.finger == Profile.SWINGS || settings.finger == Profile.SPINS) {
+                finger.blade = true;
+                // Some blocks may be cut any way: for these it is enough to rest a finger.
+                wait(finger, STILL_MILLIS, () -> { if (!finger.moved && !finger.strokes) swing(finger, 0, -1); });
+                return;
+            }
+            // Down again right after letting go: the hand closes too. Blades and guns are held all the while.
+            finger.grabs = settings.finger == Profile.MOVES_HAND && finger.start - lifted[hand] < AGAIN_MILLIS;
+            if (settings.finger == Profile.SHOOTS) {
+                now(eases, hand);  // each touch is a shot of its own
+                never(rests, hand);
+                wait(finger, AIMED_MILLIS, () -> fire(finger));
+            }
             body.hold(hand, across(x), upward(y));
             if (finger.grabs) press(grip(hand), true);
             return;
@@ -448,12 +464,96 @@ final class PhoneControls extends View implements Acts.Hands {
             c.pressed = true;
             c.dx = tiltX;
             c.dy = tiltY;
-            if (c.hand == 0 && acts.does("wheel")) body.guide(tiltX);
+            if (c.hand == 0 && steers()) body.guide(tiltX, tiltY);
             else body.stick(c.hand, tiltX, tiltY);
-        } else if (finger.hand >= 0) body.hold(finger.hand, across(x), upward(y));
+        } else if (finger.blade) draw(finger);
+        else if (finger.hand >= 0) body.hold(finger.hand, across(x), upward(y));
         else if (c != null && c.kind == PAD) drag(c, finger, dx, dy);
         else if (finger.moved && !finger.idle) look(dx, dy);  // also from a trigger or a grip: one thumb aims and fires
     }
+
+    // --- Blades that strokes swing, and guns that a touch fires -----------------------------------
+    private static final long STILL_MILLIS = 70, AIMED_MILLIS = 45, SHOT_MILLIS = 70, SHOWN_MILLIS = 350;
+    private static final float STROKE = 16, LANE = 82, REST_IN = 201;  // dp: 13 mm are one lane; the thumb rests 32 mm from the edge
+    private final float[][] drawn = new float[2][5];              // each hand's last stroke, and when
+    // What is still to come when a finger is gone: the trigger is let go, and the gun goes back to its rest.
+    private final Runnable[] eases = new Runnable[2], rests = new Runnable[2];
+    private void later(Runnable[] which, int hand, long millis, Runnable what) {
+        which[hand] = () -> {
+            which[hand] = null;
+            what.run();
+        };
+        postDelayed(which[hand], millis);
+    }
+    private void now(Runnable[] which, int hand) {
+        Runnable what = which[hand];
+        never(which, hand);
+        if (what != null) what.run();
+    }
+    private void never(Runnable[] which, int hand) {
+        if (which[hand] != null) removeCallbacks(which[hand]);
+        which[hand] = null;
+    }
+
+    private void wait(Finger finger, long millis, Runnable then) {
+        finger.waits = () -> {
+            finger.waits = null;
+            then.run();
+            invalidate();
+        };
+        postDelayed(finger.waits, millis);
+    }
+
+    // The direction counts, and the line: the thumb's resting place is between the hand's own two lanes.
+    private void draw(Finger finger) {
+        float right = finger.x - finger.fromX, up = finger.fromY - finger.y, far = (float) Math.hypot(right, up);
+        // Going on the same way, the next one is measured from where the finger turns.
+        if (finger.strokes && right * finger.wayX + up * finger.wayY >= 0.34f * far) {
+            finger.fromX = finger.x;
+            finger.fromY = finger.y;
+        } else if (far >= STROKE * dp) swing(finger, right / far, up / far);
+    }
+    private float restX(int hand) { return hand == 0 ? Math.min(REST_IN * dp, getWidth() / 4f) : getWidth() - Math.min(REST_IN * dp, getWidth() / 4f); }
+    private void swing(Finger finger, float right, float up) {
+        forget(finger);
+        float x = (finger.hand == 0 ? -0.6f : 0.6f) + (finger.fromX - restX(finger.hand)) / (LANE * dp) * 0.6f, y = 1.33f - (finger.fromY - getHeight() / 2f) / (LANE * dp) * 0.55f;
+        body.stroke(finger.hand, x + 0.3f * right, y + 0.3f * up, right, up);
+        click(true);
+        drawn[finger.hand] = new float[] {finger.fromX, finger.fromY, finger.fromX + right * 60 * dp, finger.fromY - up * 60 * dp, SystemClock.uptimeMillis() % 1_000_000};
+        stroke(finger, right, up);
+    }
+    private void drawStrokes(int alpha) {
+        for (int hand = 0; hand < 2; hand++) {
+            fill.setColor(hand == 0 ? 0xffff8a80 : 0xff9dc0ff);
+            fill.setAlpha(alpha);
+            for (int lane = -1; lane < 2; lane += 2) for (int row = -1; row < 2; row++)
+                onto.drawCircle(restX(hand) + lane * LANE / 2 * dp, getHeight() / 2f + row * LANE * dp, 3 * dp, fill);
+            float[] last = drawn[hand];
+            float gone = (SystemClock.uptimeMillis() % 1_000_000 - last[4]) / SHOWN_MILLIS;
+            if (last[4] == 0 || gone < 0 || gone > 1) continue;
+            line.setColor(hand == 0 ? 0xffff8a80 : 0xff9dc0ff);
+            line.setAlpha(Math.round(255 * (1 - gone)));
+            line.setStrokeWidth(5 * dp);
+            onto.drawLine(last[0], last[1], last[2], last[3], line);
+            postInvalidateOnAnimation();
+        }
+    }
+
+    private void fire(Finger finger) {
+        finger.fired = SystemClock.uptimeMillis();
+        body.press(finger.hand == 0 ? PhoneRuntime.LEFT_TRIGGER : PhoneRuntime.RIGHT_TRIGGER, true);
+    }
+    // The shot lasts long enough for a slow game to see it, and the gun stays on its target until then.
+    private void ceaseFire(Finger finger, boolean taken) {
+        int hand = finger.hand;
+        forget(finger);
+        if (finger.fired == 0 && !taken) fire(finger);
+        long still = finger.fired == 0 ? 0 : Math.max(0, finger.fired + SHOT_MILLIS - SystemClock.uptimeMillis());
+        if (finger.fired != 0) later(eases, hand, still, () -> body.press(hand == 0 ? PhoneRuntime.LEFT_TRIGGER : PhoneRuntime.RIGHT_TRIGGER, false));
+        later(rests, hand, still + SHOT_MILLIS, () -> body.release(hand));
+    }
+
+    private boolean steers() { return acts.does("wheel") || acts.does("flight"); }
 
     private void look(float dx, float dy) {
         // Across the whole screen: about the width of what it shows.
@@ -480,11 +580,18 @@ final class PhoneControls extends View implements Acts.Hands {
                 press(grip(finger.arm), false);
                 lifted[finger.arm] = 0;
             } else if (finger.hand >= 0) {
-                body.release(finger.hand);
+                boolean clicks = !taken && !finger.moved && now - finger.start < TAP_MILLIS;
+                forget(finger);
+                if (settings.finger == Profile.SHOOTS) {
+                    ceaseFire(finger, taken);
+                    return;
+                }
+                if (finger.blade) body.restBlade(finger.hand);
+                else body.release(finger.hand);
                 if (finger.grabs) press(grip(finger.hand), false);
                 lifted[finger.hand] = now;
                 // Who swings blades points and clicks with a tap.
-                if (settings.blade && !taken && !finger.moved && now - finger.start < TAP_MILLIS) body.tap(across(x), upward(y));
+                if (settings.finger != Profile.MOVES_HAND && clicks) body.tap(across(x), upward(y));
             } else if (!hands && !taken && !finger.moved && now - finger.start < TAP_MILLIS) {
                 int aims = acts.hand("aim");
                 if (aims >= 0) acts.tap(Profile.Action.read((aims == 0 ? "lt " : "rt ") + 90));
@@ -494,7 +601,7 @@ final class PhoneControls extends View implements Acts.Hands {
         } else if (c.kind == STICK) {
             c.pressed = false;
             c.dx = c.dy = 0;
-            if (c.hand == 0 && acts.does("wheel")) body.guide(0);
+            if (c.hand == 0 && steers()) body.guide(0, 0);
             body.stick(c.hand, 0, 0);
         } else if (c.kind == OPTIONS) {
             if (!taken) host.openMenu();
@@ -596,7 +703,7 @@ final class PhoneControls extends View implements Acts.Hands {
             // Also for phones that do not feel themselves turn: across like a key, up and down.
             float turn = 2.5f * settings.wristSpeed / getHeight();
             body.turn(c.run.hand(), -dy * turn, 0, -dx * turn);
-        } else if (doing.id.equals("wheel")) body.guide((finger.x - finger.startX) / (90 * dp));
+        } else if (doing.id.equals("wheel") || doing.id.equals("flight")) body.guide((finger.x - finger.startX) / (90 * dp), (finger.startY - finger.y) / (90 * dp));
         else look(dx, dy);
     }
     private static void stroke(Finger finger, float wayX, float wayY) {
@@ -642,16 +749,16 @@ final class PhoneControls extends View implements Acts.Hands {
         c.kept = false;
         c.run = null;
         if (run == null) return;
-        boolean steered = run.doing() != null && run.doing().id.equals("wheel");
+        boolean steered = run.doing() != null && (run.doing().id.equals("wheel") || run.doing().id.equals("flight"));
         if (cancelled) run.cancel();
         else run.end(0, 0);
-        if (steered) body.guide(0);
+        if (steered) body.guide(0, 0);
     }
 
     // What is drawn back can be taken back.
     private static boolean charges(Acts.Run run) {
         Doing doing = run == null || run.done ? null : run.doing();
-        return doing != null && doing.how == Doing.How.HELD && (doing.group.equals(Doing.THROWS) || doing.group.equals(Doing.SPORT) || doing.id.equals("chop"));
+        return doing != null && doing.how == Doing.How.HELD && (doing.group.equals(Doing.THROWS) || doing.group.equals(Doing.SPORT) || doing.group.equals(Doing.MAGIC) || doing.id.equals("chop") || doing.id.equals("grenade"));
     }
     private Item cancelable() {
         for (Item c : items) if (c.pad != null && c.pressed && charges(c.run)) return c;
@@ -690,12 +797,14 @@ final class PhoneControls extends View implements Acts.Hands {
     /** The phone is tilted to a side by this much, in radians: steers a wheel that is held, or leans. */
     void tilted(float roll) {
         if (editor != null) return;
-        if (acts.does("wheel")) body.guide(soft(roll, 0.05f, 0.75f));
+        if (steers()) {
+            if (settings.tilt) body.guide(soft(roll, 0.05f, 0.75f), 0);
+        }
         else if (settings.tilt) PhoneRuntime.lean(soft(roll, 0.12f, 0.5f));
     }
     // Nothing near the middle, all of it at the end.
     private static float soft(float value, float from, float to) { return Math.signum(value) * Math.max(0, Math.min(1, (Math.abs(value) - from) / (to - from))); }
-    boolean feelsTilt() { return settings.tilt || acts.does("wheel"); }
+    boolean feelsTilt() { return settings.tilt; }
 
     // --- The hands ---------------------------------------------------------------------------
     /** The hand whose wrist the phone's own turning moves now, or -1. */
@@ -740,7 +849,16 @@ final class PhoneControls extends View implements Acts.Hands {
         body.press(c.kind, on);
     }
 
-    /** Releases everything held, as when the game leaves the screen. Who crouches stays down, unless it is `all`. */
+    /** The game has the screen again: the hands hold what they held. */
+    void back() {
+        for (int hand = 0; hand < 2; hand++) if (grip(hand).latched) {
+            body.press(Acts.grip(hand), false);
+            body.press(Acts.grip(hand), true);
+        }
+    }
+
+    /** Lets go of all buttons, as when the game leaves the screen. What a tap put into a hand stays there: a menu must not
+     *  drop the player's gun. Who crouches stays down, unless it is `all`. */
     void letGo(boolean all) {
         for (int i = 0; i < fingers.size(); i++) forget(fingers.valueAt(i));
         fingers.clear();
@@ -755,11 +873,16 @@ final class PhoneControls extends View implements Acts.Hands {
                 if (c.run != null) c.run.cancel();
                 c.run = null;
             }
-            c.pressed = c.latched = false;
+            c.pressed = false;
             c.dx = c.dy = 0;
         }
         acts.stop(down);
         body.letGo();
+        for (int hand = 0; hand < 2; hand++) {
+            never(eases, hand);
+            never(rests, hand);
+            if (grip(hand).latched) body.press(Acts.grip(hand), true);
+        }
         wrist = -1;
         cancels = false;
         invalidate();

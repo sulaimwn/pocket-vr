@@ -119,6 +119,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             settings.reload();
             controls.load(settings.profile());
         }
+        if (controls != null) controls.back();
         padTime = 0;
         Choreographer.getInstance().removeFrameCallback(this);
         Choreographer.getInstance().postFrameCallback(this);

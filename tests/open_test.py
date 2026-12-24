@@ -4,6 +4,7 @@
   open_test.py pocket-vr.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-pocket-vr.apk]] [--quake quakequest.apk]
   open_test.py pocket-vr.apk out/ --game any.apk [--data its-data.obb]
   open_test.py pocket-vr.apk out/ --games "bugdom vip"    free games by their names in games.json
+  open_test.py pocket-vr.apk out/ --games screens         the app's own settings and the button maker
 
 --angle draws with the OpenGL ES of Chrome's makers instead of the emulator's own, which
 is older than what games for a headset ask for. A 32-bit game needs pocket-vr-x86_64.apk
@@ -133,13 +134,13 @@ SKY = {"the sky ahead": ((255, 149, 0), (0, 1.9, -1)), "its lower half": ((255, 
 CURVED = {"curved panel": ((255, 0, 255), (0, 2.8, -3)), "its lower half": ((0, 255, 255), (0, 2.6, -3))}  # only the older system's
 
 
-def squares(name, wanted=None):
+def squares(name, wanted=None, eyes=1.6):
     w, h, at = picture(name)
     if not at: return bad.append(f"{name}: the emulator gave no picture")
     if w <= h: return bad.append(f"{name}: the game is not on its side")
     half = h / 2 / math.tan(math.radians(37.5))
     for what, (color, (x, y, z)) in (wanted or {**SQUARES, **(CURVED if "vrapi" in name else SURFACE)}).items():
-        seen = at(w / 2 + x / -z * half, h / 2 - (y - 1.6) / -z * half)
+        seen = at(w / 2 + x / -z * half, h / 2 - (y - eyes) / -z * half)
         if "left eye" in what and re.search(r"left eye's own picture starts with (?!3\d 4\d [67]\d)", log()):
             print(f"{name}: this emulator draws the right eye over the left one"); continue
         if all(abs(a - b) <= 12 for a, b in zip(seen, color)): continue
@@ -156,6 +157,7 @@ def demo(source, package, name):
         return bad.append(f"{name}: it did not run")
     squares(name)
     if "vrapi" not in name: led(name)
+    if "vulkan" in name: crouches(name, 158, 124)
     for _ in range(2):  # opens and closes
         sh("input keyevent KEYCODE_BACK"); time.sleep(2)
     if not until(r"FlatPlay *: the menu opens", 5): bad.append(f"{name}: Back does not open the menu")
@@ -172,6 +174,16 @@ def demo(source, package, name):
     pid = sh(f"pidof {APP}:game").strip()
     print(f"{name}: game process {pid}")
     keep(name)
+
+
+def crouches(name, x, y):
+    """The button that is x and y dp from the lower right corner: a tap takes the player down, the next one up again."""
+    w, h, _ = picture(f"{name}-up")
+    d = int(re.search(r"(\d+)\s*$", sh("wm density")).group(1)) / 160
+    ahead = {what: SQUARES[what] for what in ("red ahead", "white panel", "orange panel", "flipped panel")}
+    for step, eyes in (("crouched", 0.6 * 1.6), ("up-again", 1.6)):
+        sh(f"input tap {w - x * d:.0f} {h - y * d:.0f}"); time.sleep(1.5)
+        squares(f"{name}-{step}", ahead, eyes)
 
 
 def led(name):
@@ -223,19 +235,63 @@ def tap(what):
     return False
 
 
-def tap_text(what):
-    end = time.monotonic() + 30
+def see(what, seconds=30):
+    """Where something with this text or description is on the screen now; None when it does not come."""
+    end = time.monotonic() + seconds
     while True:
         sh("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
-        found = re.search(r'text="' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
-        if found: break
-        if time.monotonic() > end:
-            picture("no-" + what.replace(" ", "-").lower())
-            return False
+        found = re.search(r'(?:text|content-desc)="' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
+        if found:
+            x0, y0, x1, y1 = map(int, found.groups())
+            return (x0 + x1) // 2, (y0 + y1) // 2
+        if time.monotonic() > end: return None
         time.sleep(1)
-    x0, y0, x1, y1 = map(int, found.groups())
-    sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}")
-    return True
+
+
+def tap_text(what):
+    at = see(what)
+    if at: sh(f"input tap {at[0]} {at[1]}")
+    else: picture("no-" + re.sub(r"\W+", "-", what).strip("-").lower())
+    return bool(at)
+
+
+def screens():
+    """The settings and the button maker, as a player uses them: a profile of their own, a button more, the figure that does
+    what it says, and a game played with it."""
+    step = 0
+    def look(name):
+        nonlocal step
+        step += 1
+        shot(f"screens-{step:02}-{name}")
+    def go(what, name="", wait=1.5):
+        if not tap_text(what): return bad.append(f"screens: there is no {what}")
+        time.sleep(wait)
+        if name: look(name)
+    d = int(re.search(r"(\d+)\s*$", sh("wm density")).group(1)) / 160
+    corner = lambda x, y: f"{1560 - x * d:.0f} {720 - y * d:.0f}"
+    orders(add="demo", open="com.flatplay.demo.vulkan")
+    if not until(r"FlatDemo.*frame 120", 90): bad.append("screens: the demo did not run")
+    sh(f"am force-stop {APP}"); orders(); time.sleep(4); look("library")
+    go("Settings", "settings")
+    go('[^"]*Make your own', "name"); go("OK", "like")
+    go('[^"]*like Shooter', "editor", 4)
+    go('[^"]*Button', "picker"); go("Lie down", "lies"); go("Use this", "button")
+    go("\u2713"); go("Hands", "hands"); go("\u2713")
+    go('[^"]*Try'); sh(f"input tap {corner(262, 110)}"); time.sleep(1); look("tried")
+    go('[^"]*Go on changing'); go('[^"]*Done', "profile", 3)
+    go("Use it for a game", "games"); go('[^"]*[Dd]emo[^"]*'); go("OK", "chosen")
+    kept = sh(f"su 0 cat /data/data/{APP}/files/controls/my-controls.txt /data/data/{APP}/files/controls/games")
+    print(kept)
+    for wanted in ("name My controls", "tap lie", "like shooter", "com.flatplay.demo.vulkan=my-controls"):
+        if wanted not in kept: bad.append(f"screens: the profile was not kept: {wanted}")
+    orders(open="com.flatplay.demo.vulkan")
+    if not until(r"FlatDemo.*frame 120", 90): bad.append("screens: the demo did not run with it")
+    time.sleep(3); look("game")
+    crouches("screens-game", 262, 110)
+    sh(f"input tap 780 {36 * d:.0f}"); time.sleep(2); look("menu")
+    for i in range(1, 6): sh("input swipe 780 600 780 200 300"); time.sleep(1); look(f"menu-{i}")
+    print("the menu's buttons can be read:", see("Quit game", 3))
+    keep("screens")
 
 
 def unity(apk):
@@ -445,6 +501,7 @@ print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
 android = int(sh("getprop ro.build.version.sdk"))
 if args.games == "starts": starts(40)  # "Play some games" can look at this alone
+elif args.games == "screens": screens()
 elif args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
@@ -453,6 +510,7 @@ if args.demo:
     starts(6)
     sky("demo", "com.flatplay.demo.vulkan", "sky-vulkan")
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
+    screens()
 if args.unity: unity(args.unity)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
 if args.quake and android > 30: quake(args.quake)

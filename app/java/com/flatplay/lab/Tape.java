@@ -15,9 +15,10 @@ final class Tape {
     interface Player {
         void play(char what, float[] with, String move);
     }
-    // look, button, stick, hold, release, reach, pull, let, poke, tap, begin a move, end it, cancel it, wrist, straighten, wheel
-    private static final String WHATS = "lbshrepdktmncwvg", NAMED = "mnc";
-    private static final int[] NUMBERS = {2, 2, 3, 3, 1, 3, 3, 1, 2, 2, 1, 2, 1, 4, 1, 1};
+    // look, button, stick, hold, release, reach, pull, let, poke, tap, begin a move, end it, cancel it, wrist, straighten, wheel,
+    // a blade's stroke, its end
+    private static final String WHATS = "lbshrepdktmncwvgqz", NAMED = "mnc";
+    private static final int[] NUMBERS = {2, 2, 3, 3, 1, 3, 3, 1, 2, 2, 1, 2, 1, 4, 1, 2, 5, 1};
     static final int LONGEST = 12_000;  // milliseconds
     private static final int MOST = 1500;
 

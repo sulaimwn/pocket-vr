@@ -159,10 +159,12 @@ final class Profile {
 
     // How hands and sticks behave, and the usual choice. PhoneSettings reads them; what the player changes for one game goes before.
     static final String START = "start", CLIMBS = "climbs", STICK = "stick", GRIPS = "grips", STANCE = "stance", FINGER = "finger", FOCUS = "focus", ARM = "arm",
-            CROSSHAIR = "crosshair", TILT = "tilt", CROUCH = "crouch", LEAN = "lean", SLOW = "slow", PADS = "pads";
+            CROSSHAIR = "crosshair", TILT = "tilt", CROUCH = "crouch", LEAN = "lean", SLOW = "slow", PADS = "pads", SMALL = "small", BLADE = "blade";
+    // What a finger does where the hands are on the screen (rig.h's FingerHolds).
+    static final int MOVES_HAND = 0, MOVES_BLADE = 1, SWINGS = 2, SPINS = 3, SHOOTS = 4;
     private static final String[][] USUAL = {{START, "look", "hands"}, {CLIMBS, "no", "yes"}, {STICK, "game", "walks", "arms"}, {GRIPS, "tap", "hold"},
-            {STANCE, "relaxed", "guard", "blades", "gun"}, {FINGER, "hand", "blade"}, {CROSSHAIR, "no", "yes"}, {TILT, "no", "yes"}, {PADS, "shown", "hidden"}};
-    private static final Object[][] NUMBERS = {{FOCUS, 4f, 1f, 50f}, {ARM, 0f, 0f, 1.5f}, {CROUCH, 0.6f, 0.25f, 0.95f}, {LEAN, 0.35f, 0f, 0.8f}, {SLOW, 0.5f, 0.1f, 1f}};
+            {STANCE, "relaxed", "guard", "blades", "gun"}, {FINGER, "hand", "blade", "swing", "spin", "gun"}, {SMALL, "usual", "trigger", "grip"}, {CROSSHAIR, "no", "yes"}, {TILT, "no", "yes"}, {PADS, "shown", "hidden"}};
+    private static final Object[][] NUMBERS = {{FOCUS, 4f, 1f, 50f}, {ARM, 0f, 0f, 1.5f}, {CROUCH, 0.6f, 0.25f, 0.95f}, {LEAN, 0.35f, 0f, 0.8f}, {SLOW, 0.5f, 0.1f, 1f}, {BLADE, 45f, -30f, 90f}};
 
     String id;               // of its file, or a built-in one's word
     String name = "", face = "\uD83C\uDFAE", about = "";

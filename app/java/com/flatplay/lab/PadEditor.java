@@ -62,7 +62,12 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
     }
     private void load() {
         controls.load(profile);
-        if (behind != null) behind.blades = profile.on(Profile.FINGER);
+        if (behind != null) arm(behind);
+    }
+    private void arm(Figure figure) {
+        int finger = profile.way(Profile.FINGER);
+        figure.blades = profile.way(Profile.STANCE) == 2 || finger >= Profile.MOVES_BLADE && finger <= Profile.SPINS;
+        figure.bladeUp = profile.number(Profile.BLADE);
     }
 
     /** Whether anything is different from how it was. */
@@ -435,6 +440,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         FrameLayout stage = new FrameLayout(context);
         PhoneRuntime.tries(true);
         shown = new Figure(context);
+        arm(shown);
         stage.addView(shown, new FrameLayout.LayoutParams(FILL, FILL));
         side.addView(stage, new LinearLayout.LayoutParams(FILL, 0, 1));
         TextView name = ui.words("What should it do?", 17, Ui.TEXT, true), about = ui.words("Tap something to see it.", 13, Ui.QUIET, false);
@@ -599,11 +605,12 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
 
     // --- How hands and sticks behave ---------------------------------------------------------------
     private static final String[][] CHOICES = {{Profile.START, "It begins with", "looking around", "a hand under each thumb"},
-            {Profile.FINGER, "There the finger moves", "the hand itself", "the tip of a blade"},
+            {Profile.FINGER, "There a finger", "moves the hand", "moves the tip of a blade", "swings a blade, once a swipe", "swings a blade until it hits", "points a gun and fires"},
             {Profile.STANCE, "Hands rest", "relaxed", "up, on guard", "with blades up", "gun hand in the middle"},
             {Profile.GRIPS, "Grips", "a tap keeps them closed", "closed while you hold them"},
             {Profile.CLIMBS, "Grips also", "do nothing more", "reach out and pull you"},
             {Profile.STICK, "Left stick", "is the game's", "walks you round the room", "runs on your arms"},
+            {Profile.SMALL, "Magazines, pins", "as games usually have it", "with the trigger", "with the grip"},
             {Profile.CROSSHAIR, "Mark in the middle", "no", "yes"},
             {Profile.TILT, "Tilting the phone", "does nothing", "leans your head"},
             {Profile.PADS, "Your buttons", "are always shown", "come with Moves"}};
@@ -619,6 +626,7 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         number(list, Profile.CROUCH, "Crouching: height", 100, "%", new float[] {0.35f, 0.45f, 0.55f, 0.6f, 0.65f, 0.7f, 0.8f}, stay);
         number(list, Profile.LEAN, "Leaning", 100, " cm", new float[] {0, 0.2f, 0.35f, 0.45f, 0.6f}, stay);
         number(list, Profile.SLOW, "Looking while you aim", 100, "%", new float[] {0.25f, 0.35f, 0.5f, 0.7f, 1}, stay);
+        number(list, Profile.BLADE, "Blades point up by", 1, "\u00B0", new float[] {0, 15, 30, 40, 45, 60, 75}, stay);
         if (!profile.hidden.isEmpty()) {
             list.addView(ui.heading("Hidden: tap to bring back"));
             List<View> chips = new ArrayList<>();

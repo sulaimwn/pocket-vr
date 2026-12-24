@@ -27,9 +27,9 @@ final class Doing {
         AGAIN     // goes on and on while it is held
     }
 
-    static final String BODY = "Body", GUNS = "Guns", POCKETS = "Pockets", FISTS = "Fists", BLADES = "Blades", THROWS = "Throw & bow", SPORT = "Sport",
+    static final String BODY = "Body", GUNS = "Guns", POCKETS = "Pockets", FISTS = "Fists", BLADES = "Blades", THROWS = "Throw & bow", SPORT = "Sport", MAGIC = "Magic",
             ARMS = "Move by the arms", THINGS = "Use things", OTHERS = "Gestures", BUTTONS = "Controller buttons";
-    static final String[] GROUPS = {BODY, GUNS, POCKETS, FISTS, BLADES, THROWS, SPORT, ARMS, THINGS, OTHERS, BUTTONS};
+    static final String[] GROUPS = {BODY, GUNS, POCKETS, FISTS, BLADES, THROWS, SPORT, MAGIC, ARMS, THINGS, OTHERS, BUTTONS};
 
     final String id, name, face, group, about;
     final Kind kind;
@@ -79,6 +79,7 @@ final class Doing {
         add(new Doing("lean_left", "Lean", "\uD83D\uDC48", BODY, Kind.MOVE, How.HELD, "lean", 0, -1, "Your head goes to the left: look round a corner, dodge a wall or a punch."));
         add(new Doing("lean_right", "Lean", "\uD83D\uDC49", BODY, Kind.MOVE, How.HELD, "lean", 1, -1, "Your head goes to the right: look round a corner, dodge a wall or a punch."));
         held(BODY, "duck", "Duck", "\uD83E\uDD86", "Quickly down and up again. Hold it to stay under something.");
+        once(BODY, "weave", "Weave", "\u3030\uFE0F", "Under a punch and up on the other side.");
         once(BODY, "jump", "Jump", "\uD83E\uDD98", "A real hop, for games that watch your head. Many others jump with a button instead.");
         once(BODY, "about_face", "Turn round", "\uD83D\uDD04", "Half a turn, at once.");
         held(BODY, "look_back", "Look back", "\uD83D\uDD19", "Look behind you while you hold it.");
@@ -90,9 +91,15 @@ final class Doing {
 
         held(GUNS, "aim", "Aim", "\uD83C\uDFAF", "Brings the gun up to your eye. Drag to aim slowly, tap the screen to shoot.");
         held(GUNS, "two_hands", "Two hands", "\uD83E\uDD32", "The other hand takes the front of the gun. Tap to keep it there.").stays = true;
-        once(GUNS, "reload", "Reload", "\uD83D\uDD0B", "The other hand takes a magazine from your belt, pushes it in and pulls the slide.");
+        once(GUNS, "reload", "Reload", "\uD83D\uDD0B", "The other hand takes a magazine at your other hip and pushes it into the gun. Then Rack, if it was empty.");
+        once(GUNS, "reload_vest", "Reload (vest)", "\uD83E\uDDBA", "The same, with the magazines on your belly: Arizona Sunshine 2, Contractors.");
+        once(GUNS, "gun_belt", "Gun to belt", "\uD83E\uDD4B", "Holds the gun itself to your belt, where some games fill it.");
         once(GUNS, "rack", "Rack", "\uD83D\uDD27", "The other hand pulls the slide or bolt back once.");
+        once(GUNS, "bolt", "Bolt", "\uD83D\uDD29", "Pulls the handle at the side of a rifle.");
         once(GUNS, "pump", "Pump", "\u2195\uFE0F", "The other hand pumps a shotgun.");
+        once(GUNS, "tip_down", "Tip down", "\u2935\uFE0F", "Points the gun at the floor for a moment: reloads in Pistol Whip.");
+        held(GUNS, "grenade", "Grenade", "\uD83E\uDDE8", "Takes one from your chest, pulls the pin, and throws when you let go.");
+        again(GUNS, "shake_off", "Shake off", "\uD83E\uDDDF", "Both hands up and down: out of a grip.");
         add(new Doing("rapid_rt", "Rapid", "\uD83D\uDCA5", GUNS, Kind.RAPID, How.AGAIN, null, 1, PhoneRuntime.RIGHT_TRIGGER, "Pulls the right trigger again and again while you hold it."));
         add(new Doing("rapid_lt", "Rapid", "\uD83D\uDCA5", GUNS, Kind.RAPID, How.AGAIN, null, 0, PhoneRuntime.LEFT_TRIGGER, "Pulls the left trigger again and again while you hold it."));
 
@@ -105,11 +112,11 @@ final class Doing {
         pocket("back", "Lower back", "\uD83E\uDDF3", "Behind you, at the belt.");
         pocket("floor", "Floor", "\uD83D\uDC47", "Bends down and picks up what you look at, or puts it there.");
 
-        once(FISTS, "punch", "Punch", "\uD83D\uDC4A", "Straight out where you look. With something in the hand it stabs.").turns = true;
+        once(FISTS, "punch", "Punch", "\uD83E\uDD1C", "Straight out where you look. With something in the hand it stabs.").turns = true;
         once(FISTS, "jab", "Jab", "\uD83E\uDD4A", "A short, quick punch.").turns = true;
         once(FISTS, "hook", "Hook", "\uD83E\uDD1B", "Round from the side.").turns = true;
         once(FISTS, "uppercut", "Uppercut", "\uD83C\uDD99", "Up from below, under the chin.").turns = true;
-        once(FISTS, "body_blow", "Body blow", "\uD83E\uDD1C", "A straight punch, low.").turns = true;
+        once(FISTS, "body_blow", "Body blow", "\uD83E\uDEC1", "A straight punch, low.").turns = true;
         again(FISTS, "flurry", "Flurry", "\uD83C\uDF2A\uFE0F", "One punch after the other while you hold it.");
         held(FISTS, "block", "Block", "\uD83D\uDE46", "Both hands before your face.");
 
@@ -117,22 +124,33 @@ final class Doing {
         once(BLADES, "stab", "Stab", "\uD83D\uDDE1\uFE0F", "Drawn back, then straight ahead.");
         held(BLADES, "chop", "Chop", "\uD83E\uDE93", "From high over your head straight down. Hold it to keep it raised.");
         once(BLADES, "spin", "Spin", "\uD83C\uDF00", "Once round with your arm out: hits everything near you.");
+        held(BLADES, "fend", "Parry", "\uD83E\uDD62", "Holds the blade level before your face.");
         held(BLADES, "shield", "Shield", "\uD83D\uDEE1\uFE0F", "One hand before your chest.");
 
         held(THROWS, "throw", "Throw", "\uD83E\uDD3E", "Hold for more, let go to throw where you look.");
         held(THROWS, "toss", "Toss", "\uD83D\uDCA3", "A gentle lob, just ahead.");
         held(THROWS, "underarm", "Underarm", "\uD83C\uDFB3", "Low swing from behind, for bowling and grenades. Hold for more.");
+        held(THROWS, "dart", "Dart", "\uD83D\uDCCC", "A short, straight throw from beside your eye.");
+        held(THROWS, "disc", "Disc", "\uD83E\uDD4F", "From across your body, spinning. Hold for more.");
         held(THROWS, "bow", "Bow", "\uD83C\uDFF9", "Hold to draw, drag to aim, let go to shoot.");
 
         held(SPORT, "forehand", "Forehand", "\uD83C\uDFBE", "A stroke from the racket's side. Hold for more.");
         held(SPORT, "backhand", "Backhand", "\uD83C\uDFD3", "A stroke from across your body. Hold for more.");
-        held(SPORT, "smash", "Smash", "\uD83C\uDFF8", "From high above, down. Also a serve.");
+        held(SPORT, "smash", "Smash", "\uD83C\uDFF8", "From high above, down.");
+        once(SPORT, "serve", "Serve", "\uD83E\uDD4E", "The other hand throws the ball up, the racket hits it.");
         held(SPORT, "putt", "Putt", "\u26F3", "A low push along the floor. Hold for more.");
         held(SPORT, "golf", "Golf swing", "\uD83C\uDFCC\uFE0F", "A full swing across. Hold for more.");
         held(SPORT, "bat", "Bat", "\uD83C\uDFCF", "Swings a bat across.");
         held(SPORT, "basket", "Shoot hoops", "\uD83C\uDFC0", "Up over your head and off. Hold for more.");
         held(SPORT, "cast", "Cast", "\uD83C\uDFA3", "Throws a fishing line out.");
-        again(SPORT, "reel", "Reel in", "\uD83E\uDDF5", "The other hand turns the reel.");
+        again(SPORT, "reel", "Reel in", "\uD83E\uDDF5", "Winds the line in, by the trigger and by a crank.");
+        once(SPORT, "rod_up", "Strike", "\uD83D\uDC1F", "A quick lift of the rod: hooks the fish.");
+
+        held(MAGIC, "fireball", "Fireball", "\uD83D\uDD25", "Turns your palm up and charges, throws when you let go.");
+        once(MAGIC, "force_push", "Force push", "\uD83D\uDCA8", "Pulls the flat hand in and thrusts it out.");
+        held(MAGIC, "blast", "Blast", "\u26A1", "Both hands together, charged, then out.");
+        again(MAGIC, "circles", "Circles", "\u2B55", "Both hands draw circles.");
+        held(MAGIC, "to_me", "Pull to me", "\uD83E\uDDF2", "Points, closes and draws back: things far off fly into your hand.");
 
         once(ARMS, "leap", "Leap", "\uD83D\uDC38", "Both hands push you off the floor.");
         held(ARMS, "launch", "Launch", "\uD83D\uDE80", "Both arms out ahead, then a long, strong pull past you.");
@@ -146,7 +164,8 @@ final class Doing {
         add(new Doing("reach", "Reach", "\uD83D\uDD90\uFE0F", THINGS, Kind.REACH, How.HELD, null, -1, -1, "The hand goes out until it touches something and holds on. Drag to pull: doors, levers, drawers, ledges."));
         add(new Doing("poke", "Poke", "\uD83D\uDC46", THINGS, Kind.POKE, How.ONCE, null, -1, -1, "Presses what is in the middle of the view with a finger."));
         add(new Doing("wrist", "Wrist", "\uD83E\uDD1A", THINGS, Kind.WRIST, How.HELD, null, -1, -1, "The hand turns as you tilt the phone, or drag."));
-        held(THINGS, "mouth", "Eat, drink", "\uD83C\uDF54", "Brings what the hand holds to your mouth.");
+        again(THINGS, "mouth", "Eat", "\uD83C\uDF54", "Brings what the hand holds to your mouth, bite by bite.");
+        held(THINGS, "drink", "Drink", "\uD83E\uDD64", "To your lips, and tips it.");
         once(THINGS, "head", "On the head", "\uD83C\uDFA9", "Puts it on your head, or takes it off.");
         held(THINGS, "ear", "To the ear", "\uD83D\uDCDE", "Phones and radios.");
         held(THINGS, "watch", "Look at wrist", "\u231A", "Turns your wrist up to you, for menus worn there. Tap to keep it up.").stays = true;
@@ -154,15 +173,16 @@ final class Doing {
         again(THINGS, "crank", "Crank", "\uD83C\uDFA1", "Takes hold ahead of you and goes round and round: valves, winches.");
         once(THINGS, "lever", "Lever", "\uD83D\uDD79\uFE0F", "Takes hold ahead of you and pulls down.");
         once(THINGS, "push", "Push", "\uD83D\uDEAA", "A flat hand straight ahead: doors, big buttons.");
-        once(THINGS, "to_me", "Pull to me", "\uD83E\uDDF2", "Points, closes and flicks: things far off fly into your hand in some games.");
-        held(THINGS, "wheel", "Wheel", "\uD83D\uDE97", "Both hands on a steering wheel. Drag or tilt to steer, tap to keep hold of it.").stays = true;
+        held(THINGS, "wheel", "Wheel", "\uD83D\uDE97", "Both hands on a steering wheel. Steer with the left stick, or by dragging. Tap to keep hold of it.").stays = true;
+        held(THINGS, "flight", "Flight stick", "\u2708\uFE0F", "One hand on a plane's stick. Steer with the left stick, or by dragging. Tap to keep hold of it.").stays = true;
 
         again(OTHERS, "wave", "Wave", "\uD83D\uDC4B", "Hello!");
         held(OTHERS, "thumb", "Thumbs up", "\uD83D\uDC4D", "Good!");
         held(OTHERS, "point", "Point", "\u261D\uFE0F", "At what you look at.");
         again(OTHERS, "clap", "Clap", "\uD83D\uDC4F", "Applause.");
         held(OTHERS, "high_five", "High five", "\u270B", "A flat hand up and out.");
-        held(OTHERS, "fist_bump", "Fist bump", "\uD83E\uDD1D", "A fist out to theirs.");
+        held(OTHERS, "fist_bump", "Fist bump", "\uD83D\uDC4A", "A fist out to theirs.");
+        again(OTHERS, "shake_hands", "Shake hands", "\uD83E\uDD1D", "Nice to meet you.");
         held(OTHERS, "salute", "Salute", "\uD83C\uDF96\uFE0F", "Hand to the forehead.");
         held(OTHERS, "shrug", "Shrug", "\uD83E\uDD37", "Who knows.");
         again(OTHERS, "cheer", "Cheer", "\uD83D\uDE4C", "Both fists up.");

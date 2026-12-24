@@ -15,7 +15,8 @@ final class PhoneRuntime {
             LEFT_STICK = 8, RIGHT_STICK = 9, MENU = 10, BUTTONS = 11;
     static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4,
             ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7, HEADSET = 8, REMOTE = 9, THROW_STRENGTH = 10, TAKES_ARROW = 11,
-            CROUCH_TO = 12, LEAN_BY = 13, FOCUS = 14, STANCE = 15, FINGER_HOLDS = 16, HAND_TILT = 17, SIGHTS = 18, MAIN_HAND = 19;
+            CROUCH_TO = 12, LEAN_BY = 13, FOCUS = 14, STANCE = 15, FINGER_HOLDS = 16, HAND_TILT = 17, SIGHTS = 18, MAIN_HAND = 19,
+            BLADE_UP = 20, BEAM_UP = 21, SMALL_BY = 22;
     static final int STICK_GAME = 0, STICK_WALKS = 1, STICK_SWINGS_ARMS = 2;
 
     static volatile boolean vibration = true;
@@ -92,8 +93,12 @@ final class PhoneRuntime {
     static native void cancel(int move);
     /** All moves stop where they are, and nothing is thrown. Who crouches stays down. */
     static native void drop();
-    /** Turns the steering wheel both hands hold, from -1 to 1. */
-    static native void guide(float x);
+    /** Turns the steering wheel both hands hold, from -1 to 1, or tilts a plane's stick, with y forward. */
+    static native void guide(float x, float y);
+    /** A blade swings that way, y up, through the point x metres to the right of where the player stands and y above the floor. */
+    static native void stroke(int hand, float x, float y, float wayX, float wayY);
+    /** The finger that drew the stroke is gone. */
+    static native void restBlade(int hand);
     /** Leans to a side as the phone is tilted, from -1 to 1. */
     static native void lean(float side);
     /** Lets go of everything, and stands up. */

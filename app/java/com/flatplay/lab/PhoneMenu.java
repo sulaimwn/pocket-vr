@@ -134,7 +134,11 @@ final class PhoneMenu {
         named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms, L3 jumps"},
                 () -> settings.leftStick, v -> settings.leftStick = v);
         slider("Hands point higher", -45, 45, "%.0f°", () -> settings.handTilt, v -> settings.handTilt = v);
-        note("If guns or blades point too high or too low in this game.");
+        note("If guns point too high or too low in this game.");
+        slider("Blades stand up by", -30, 90, "%.0f°", () -> settings.bladeUp, v -> settings.bladeUp = v);
+        slider("The menus' beam points higher by", -60, 60, "%.0f°", () -> settings.beamUp, v -> settings.beamUp = v);
+        note("If a tap on this game's menus clicks above or below your finger.");
+        named("Magazines and pins", new String[] {"with the trigger", "with the grip"}, () -> settings.smallByGrip ? 1 : 0, v -> settings.smallByGrip = v == 1);
         slider("Gun sights above the hand", 0, 0.16f, "%.0f cm", 100, () -> settings.sights, v -> settings.sights = v);
         heading("Moves");
         named("Better hand", new String[] {"right", "left"}, () -> settings.leftHanded ? 1 : 0, v -> settings.leftHanded = v == 1);

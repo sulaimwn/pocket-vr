@@ -79,9 +79,17 @@ final class Body implements Tape.Player {
         PhoneRuntime.straighten(hand);
         note('v', "", hand);
     }
-    void guide(float x) {
-        PhoneRuntime.guide(x);
-        note('g', "", x);
+    void guide(float x, float y) {
+        PhoneRuntime.guide(x, y);
+        note('g', "", x, y);
+    }
+    void stroke(int hand, float x, float y, float wayX, float wayY) {
+        PhoneRuntime.stroke(hand, x, y, wayX, wayY);
+        note('q', "", hand, x, y, wayX, wayY);
+    }
+    void restBlade(int hand) {
+        PhoneRuntime.restBlade(hand);
+        note('z', "", hand);
     }
 
     /** Nothing is held any more. */
@@ -136,7 +144,9 @@ final class Body implements Tape.Player {
             case 'c': cancel(move); break;
             case 'w': turn(hand, with[1], with[2], with[3]); break;
             case 'v': straighten(hand); break;
-            case 'g': guide(with[0]); break;
+            case 'g': guide(with[0], with[1]); break;
+            case 'q': stroke(hand, with[1], with[2], with[3], with[4]); break;
+            case 'z': restBlade(hand); break;
             default: break;
         }
     }

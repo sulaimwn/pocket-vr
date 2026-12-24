@@ -31,8 +31,11 @@ final class PhoneSettings {
     int gyro;        // turning the phone turns the view: 0 never, 1 while aiming, 2 always
     int hands;       // what the player holds: 0 the controllers, 1 nothing, 2 the one remote of Gear VR and Oculus Go
     float crouch, lean;
+    float bladeUp, beamUp;   // degrees that a blade, and the beam a game's menus are clicked with, stand above where the hand points
+    boolean smallByGrip;     // the game takes magazines and pins with the grip
     // Only the profile has these.
-    boolean startHands, blade, crosshair, tilt;
+    boolean startHands, crosshair, tilt;
+    int finger;      // what one does where the hands are on the screen: Profile.MOVES_HAND and so on
     float slow;
     private final boolean handsOnly, seesRoom;
     private boolean told;
@@ -92,7 +95,7 @@ final class PhoneSettings {
         profile = next;
         read = Profiles.changed(appData, next.id);
         SharedPreferences.Editor editor = store.edit();
-        for (String key : new String[] {"climbs", "leftStick", "latchGrips", "pads", "crouch", "lean"}) editor.remove(key);
+        for (String key : new String[] {"climbs", "leftStick", "latchGrips", "pads", "crouch", "lean", "bladeUp", "smallByGrip"}) editor.remove(key);
         for (Layout.Own own : Layout.OWN) editor.remove(own.name + ".x").remove(own.name + ".y");
         editor.apply();
         read();
@@ -124,6 +127,8 @@ final class PhoneSettings {
         out.choose(Profile.PADS, pads ? 0 : 1);
         out.choose(Profile.CROUCH, crouch);
         out.choose(Profile.LEAN, lean);
+        out.choose(Profile.BLADE, bladeUp);
+        if (smallByGrip != usualSmall()) out.choose(Profile.SMALL, smallByGrip ? 2 : 1);
         for (Layout.Own own : Layout.OWN) {
             float[] moved = place(own.name);
             if (moved != null) out.moved.put(own.name, Layout.anchor(moved[0] * width, moved[1] * height, width, height, unit));
@@ -173,7 +178,8 @@ final class PhoneSettings {
         throwStrength = store.getFloat("throwStrength", 1);
         wristSpeed = store.getFloat("wristSpeed", 1.5f);
         handTilt = store.getFloat("handTilt", 0);
-        sights = store.getFloat("sights", 0.07f);
+        sights = store.getFloat("sights", 0.09f);
+        beamUp = store.getFloat("beamUp", usualBeam());
         rate = store.getInt("rate", 60);
         lines = store.getInt("lines", 900);
         leftStick = usualStick();
@@ -182,6 +188,8 @@ final class PhoneSettings {
         pads = !profile.on(Profile.PADS);
         crouch = profile.number(Profile.CROUCH);
         lean = profile.number(Profile.LEAN);
+        bladeUp = profile.number(Profile.BLADE);
+        smallByGrip = usualSmall();
         if (!plain) {
             leftStick = store.getInt("leftStick", leftStick);
             latchGrips = store.getBoolean("latchGrips", latchGrips);
@@ -189,9 +197,11 @@ final class PhoneSettings {
             pads = store.getBoolean("pads", pads);
             crouch = store.getFloat("crouch", crouch);
             lean = store.getFloat("lean", lean);
+            bladeUp = store.getFloat("bladeUp", bladeUp);
+            smallByGrip = store.getBoolean("smallByGrip", smallByGrip);
         }
         startHands = profile.on(Profile.START);
-        blade = profile.on(Profile.FINGER);
+        finger = profile.way(Profile.FINGER);
         crosshair = profile.on(Profile.CROSSHAIR);
         tilt = profile.on(Profile.TILT);
         slow = profile.number(Profile.SLOW);
@@ -199,6 +209,9 @@ final class PhoneSettings {
     // A game that is played with bare hands alone has no stick to walk with.
     private int usualStick() { return handsOnly && profile.way(Profile.STICK) == 0 ? PhoneRuntime.STICK_WALKS : profile.way(Profile.STICK); }
     private boolean usualClimbs() { return handsOnly || profile.on(Profile.CLIMBS); }
+    // What is known of the game, unless the profile says otherwise.
+    private boolean usualSmall() { return profile.way(Profile.SMALL) == 0 ? game != null && Profiles.smallByGrip(game.name) : profile.way(Profile.SMALL) == 2; }
+    private float usualBeam() { return game == null ? 0 : Profiles.beam(game.name); }
 
     void save() {
         SharedPreferences.Editor editor = store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
@@ -215,6 +228,9 @@ final class PhoneSettings {
         if (pads == !profile.on(Profile.PADS)) editor.remove("pads"); else editor.putBoolean("pads", pads);
         if (Math.abs(crouch - profile.number(Profile.CROUCH)) < 0.005f) editor.remove("crouch"); else editor.putFloat("crouch", crouch);
         if (Math.abs(lean - profile.number(Profile.LEAN)) < 0.005f) editor.remove("lean"); else editor.putFloat("lean", lean);
+        if (Math.abs(bladeUp - profile.number(Profile.BLADE)) < 0.5f) editor.remove("bladeUp"); else editor.putFloat("bladeUp", bladeUp);
+        if (Math.abs(beamUp - usualBeam()) < 0.5f) editor.remove("beamUp"); else editor.putFloat("beamUp", beamUp);
+        if (smallByGrip == usualSmall()) editor.remove("smallByGrip"); else editor.putBoolean("smallByGrip", smallByGrip);
         editor.apply();
         apply();
     }
@@ -245,7 +261,10 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.LEAN_BY, lean);
         PhoneRuntime.set(PhoneRuntime.FOCUS, profile.number(Profile.FOCUS));
         PhoneRuntime.set(PhoneRuntime.STANCE, profile.way(Profile.STANCE));
-        PhoneRuntime.set(PhoneRuntime.FINGER_HOLDS, blade ? 1 : 0);
+        PhoneRuntime.set(PhoneRuntime.FINGER_HOLDS, finger);
+        PhoneRuntime.set(PhoneRuntime.BLADE_UP, bladeUp);
+        PhoneRuntime.set(PhoneRuntime.BEAM_UP, beamUp);
+        PhoneRuntime.set(PhoneRuntime.SMALL_BY, smallByGrip ? 1 : 0);
         PhoneRuntime.set(PhoneRuntime.HAND_TILT, handTilt);
         PhoneRuntime.set(PhoneRuntime.SIGHTS, sights);
         PhoneRuntime.set(PhoneRuntime.MAIN_HAND, leftHanded && hands != 2 ? 0 : 1);
