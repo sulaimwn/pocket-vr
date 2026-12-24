@@ -17,6 +17,8 @@ The app's own screens show the same things without a game: `Figure` draws a seco
 
 ## Moves
 
+![Nine moves in ten moments each, drawn from their tables](images/moves.jpg)
+
 A table is a list of points a few tenths of a second apart: where the palm is, where the hand points, and
 whether grip and trigger are open or closed from there on. Lengths are metres, measured by a hand's own side
 (`x` out to that side, `y` up, `z` back), so one table does for both hands. Between the points runs a smooth

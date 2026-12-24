@@ -71,7 +71,11 @@ Every game gets touch controls made for its kind. Pocket VR picks a **control pr
 | ⚔️ **Swords** | Swipe to cut that way, tap to stab, hold for a blow from above. Parry, shield, holsters |
 | 🏹 **Bow & arrow**, ✨ **Magic**, 🎾 **Sport**, 🧗 **Climbing**, 🚗 **Driving & flying**, 👋 **Hang out**, 🧭 **Adventure** | The moves those games ask for |
 
+![The buttons of four profiles: Shooter, Gorilla, Boxing and Swords](docs/images/profiles.jpg)
+
 ### Make your own buttons
+
+![The button maker: groups of moves, and a figure that reloads a gun](docs/images/button-maker.jpg)
 
 In a game, tap **⚙** and then **Edit buttons**. Or tap **⚙** in the library to make a profile for as many games as you like. There a little figure shows what each button does.
 
