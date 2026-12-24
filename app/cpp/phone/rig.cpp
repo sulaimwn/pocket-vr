@@ -29,7 +29,7 @@ constexpr float kJumpLift = 0.12f, kJumpDown = 0.22f, kJumpEnd = 0.34f;
 
 // A throw: how long the hand is drawn back at least and until its full strength (seconds), its speed then (metres
 // a second), how much higher than the look it goes, and how far the hand speeds up, still holds on and ends (metres).
-constexpr float kDrawBack = 0.14f, kFullThrow = 0.7f, kThrow = 7, kThrowLift = 10 * kPi / 180;
+constexpr float kDrawBack = 0.18f, kDrawFollow = 0.045f, kFullThrow = 0.7f, kThrow = 7, kThrowLift = 10 * kPi / 180;
 constexpr float kSpeedUp = 0.3f, kLetGo = 0.5f, kThrowEnd = 1;
 constexpr float kAfter = 0.05f;    // seconds a hand goes on at that speed once it is open: a slow game still sees it
 // A slash: how far to either side of the look it goes, how long it takes, and until when the next one swings back.
@@ -259,7 +259,7 @@ Rig::Pose Rig::perform(Act& act, int hand, float dt) {
           act.along = aimed(act.from);
           act.power = kThrow * (0.5f + 0.5f * std::min(1.f, drawn / kFullThrow)) * settings_[std::size_t(Setting::throw_strength)];
         }
-        return {back, aimed(back), kMoveFollow, held, pulled};
+        return {back, aimed(back), kDrawFollow, held, pulled};
       }
       const float speeding = 2 * kSpeedUp / act.power, last = std::min(kThrowEnd, kLetGo + act.power * kAfter);
       const float gone = act.time < speeding ? act.power * act.time * act.time / (2 * speeding) : kSpeedUp + act.power * (act.time - speeding);

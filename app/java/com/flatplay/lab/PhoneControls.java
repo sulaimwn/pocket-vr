@@ -317,6 +317,8 @@ final class PhoneControls extends View {
             // Punches come from both hands in turn. With something in one of them, that one stabs.
             if (move == PhoneRuntime.PUNCH && !holds(0) && !holds(1)) hand = lastPunch < 0 ? hand : 1 - lastPunch;
             if (move == PhoneRuntime.PUNCH) lastPunch = hand;
+            // What one hand holds then is the bow: the other draws.
+            if (move == PhoneRuntime.BOW && holds(0) != holds(1)) hand = 1 - hand;
             c.moves = hand;
             PhoneRuntime.begin(move, hand);
         } else if (c.kind >= 0) {

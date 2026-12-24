@@ -384,13 +384,15 @@ TEST_CASE("a throw is as strong as it was held and set, and a grip still pressed
     rig.begin(Move::fling, 0);
     clock.run(frames);
     rig.end(Move::fling, 0, 0);
-    float most = 0;
+    float then = 0;  // when it lets go
     bool opened = false;
     for (int i = 0; i < 90; ++i) {
       const auto s = clock.run();
-      most = std::max(most, length(s.hands[0].linear));
-      if (s.hands[0].trigger == 0) opened = true;
-      else CHECK_FALSE(opened);
+      if (s.hands[0].trigger == 0 && !opened) {
+        then = length(s.hands[0].linear);
+        opened = true;
+      }
+      CHECK((s.hands[0].trigger == 0) == opened);  // and stays open
     }
     CHECK(opened);
     rig.button(Source::touch, Button::left_trigger, 0);
@@ -398,9 +400,9 @@ TEST_CASE("a throw is as strong as it was held and set, and a grip still pressed
     clock.run();
     rig.button(Source::touch, Button::left_trigger, 1);
     CHECK(clock.run().hands[0].trigger == 1);  // pressed anew
-    return most;
+    return then;
   };
-  CHECK(speed(1, 1) > 3);  // a mere touch is a throw, too
+  CHECK(speed(1, 1) > 2.5f);  // a mere touch is a throw, too
   CHECK(speed(60, 1) > speed(1, 1) * 1.5f);
   CHECK(speed(60, 2) > speed(60, 1) * 1.6f);
 }

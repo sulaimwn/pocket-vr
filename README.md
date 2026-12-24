@@ -71,7 +71,22 @@ Gorilla-style games start this way. For others, open the game's menu (**⚙**), 
 
 The menu also has look speed, turning by moving the phone, field of view, height, frame rate, resolution, button size, and **Move controls** to put the buttons where you like them.
 
-**Gamepads** work too: the right stick looks around, L1 and R1 grip, L2 and R2 are the triggers, and Select opens the menu. Reaching with Grab is on the touch screen only.
+### Arm moves
+
+Tap **Moves** at the top for buttons that move a whole arm:
+
+| Button | What it does |
+|---|---|
+| **Throw** | Hold to draw the arm back, longer for a stronger throw. Let go to throw where you look, and the hand lets go of what it holds |
+| **Slash** | Tap to swing to and fro, or swipe the button the way you want to cut |
+| **Punch** | Left and right in turn. With something in one hand, that hand stabs |
+| **Block** | Hold to keep both hands in front of your face |
+| **Bow** | Hold to draw, let go to shoot |
+| **Wrist** | Hold it and tilt the phone, or drag, to turn the hand. It turns back when you let go |
+
+Drag on Throw, Block or Bow while you hold it to aim. The game's menu (**⚙**) has your main hand, throw strength, wrist speed, whether the bow first takes an arrow from your back, and which of the buttons you want.
+
+**Gamepads** work too: the right stick looks around, L1 and R1 grip, L2 and R2 are the triggers, and Select opens the menu. Reaching with Grab and the arm moves are on the touch screen only.
 
 ## If a game fails
 

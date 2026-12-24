@@ -171,7 +171,7 @@ class Rig {
   float yaw_ = 0, pitch_ = 0, aspect_ = 2;
   XrVector3f feet_{};
   float height_;  // follows eye_height
-  std::array<float, std::size_t(Setting::count)> settings_;
+  std::array<float, std::size_t(Setting::count)> settings_{};
   std::array<std::array<float, std::size_t(Button::count)>, std::size_t(Source::count)> buttons_{};
   struct Press { bool unread = false, let_go = false; };
   std::array<std::array<Press, std::size_t(Button::count)>, std::size_t(Source::count)> presses_{};

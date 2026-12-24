@@ -10,6 +10,9 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   VrApi, the system Quest games used before (`vrapi.cpp`), on the same head, hands and screen.
   Which parts of it games lean on was learnt from [Venture](https://github.com/Villagers654/Venture)
   (GPL-3.0); none of the headset maker's files are used, and a few files are from Venture ([provenance](provenance.md)).
+  What a finger, the gyroscope or a gamepad does to the head and hands is in `rig.cpp`, also the moves of a
+  whole arm: a throw is a straight line at an even speed around the moment the hand opens, because games
+  measure the hand's speed there in different ways.
 - 32-bit games run through a translator, a library from the owner's fork of Venture
   (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
   each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,
