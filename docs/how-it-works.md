@@ -12,7 +12,8 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   (GPL-3.0); none of the headset maker's files are used, and a few files are from Venture ([provenance](provenance.md)).
   What a finger, the gyroscope or a gamepad does to the head and hands is in `rig.cpp`, also the moves of a
   whole arm: a throw is a straight line at an even speed around the moment the hand opens, because games
-  measure the hand's speed there in different ways.
+  measure the hand's speed there in different ways. It is as long as an arm allows, and the hand rests before
+  it: Unity's kit for VR takes the mean of the last quarter of a second.
 - 32-bit games run through a translator, a library from the owner's fork of Venture
   (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
   each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,
