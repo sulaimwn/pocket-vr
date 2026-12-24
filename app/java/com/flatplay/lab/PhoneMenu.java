@@ -79,7 +79,7 @@ final class PhoneMenu {
         list.removeAllViews();
         row(button("\u2039 Back", v -> again(host)));
         heading("Play this game with");
-        note("Each has its own buttons. Edit buttons makes you a copy of a ready-made one for this game, or changes one of yours. In Pocket VR's own settings you make more.");
+        note("Each has its own buttons. Edit buttons makes you a copy of a ready-made one for this game. One of your own it changes for every game played with it. In Pocket VR's settings you make more.");
         String choice = Profiles.choice(settings.appData(), settings.game().name), guess = Profiles.guess(settings.game());
         java.util.List<Profile> all = Profiles.own(settings.appData());
         all.addAll(Profiles.builtIn());

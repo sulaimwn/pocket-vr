@@ -95,7 +95,7 @@ final class PhoneRuntime {
     static native float busy(int move, int hand);
     /** Whether this move, which was let go or ends by itself, is not over yet. */
     static native boolean goes(int move);
-    /** After how many seconds of holding it is at its strongest. */
+    /** After how many seconds of holding it is at its strongest; 0 when it is always the same. */
     static native float charges(int move);
     /** All moves stop where they are, and nothing is thrown. Who crouches stays down. */
     static native void drop();

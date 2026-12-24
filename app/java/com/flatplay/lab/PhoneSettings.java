@@ -143,8 +143,9 @@ final class PhoneSettings {
         Profile out = profile.copy(profile.id, profile.name);
         climbed = climbs;
         stick = leftStick;
-        out.choose(Profile.CLIMBS, climbs ? 1 : 0);
-        out.choose(Profile.STICK, leftStick);
+        // What follows from the game itself does not belong in a profile.
+        if (climbs != usualClimbs()) out.choose(Profile.CLIMBS, climbs ? 1 : 0);
+        if (leftStick != usualStick()) out.choose(Profile.STICK, leftStick);
         out.choose(Profile.GRIPS, latchGrips ? 0 : 1);
         out.choose(Profile.PADS, pads ? 0 : 1);
         out.choose(Profile.CROUCH, crouch);

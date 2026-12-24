@@ -90,7 +90,9 @@ final class Acts {
                 }
                 return;
             }
-            after(last() && !lasts ? 0 : now.millis > 0 ? now.millis : !lasts ? 0 : now.doing.kind == Doing.Kind.PRESS ? SHORT_MILLIS : HELD_MILLIS);
+            // One of several: a blade is swung at once, other things are held for a moment.
+            boolean quick = !lasts || now.doing.id.equals("slash");
+            after(last() && !lasts ? 0 : now.millis > 0 ? now.millis : quick ? 0 : now.doing.kind == Doing.Kind.PRESS ? SHORT_MILLIS : HELD_MILLIS);
         }
         private void after(int millis) {
             if (millis <= 0) next();
@@ -268,8 +270,11 @@ final class Acts {
     static int grip(int hand) { return hand == 0 ? PhoneRuntime.LEFT_GRIP : PhoneRuntime.RIGHT_GRIP; }
     int better() { return hands.oneRemote() || !hands.leftHanded() ? 1 : 0; }
     /** The one that holds something, or the player's better one. */
-    private int main() { return hands.oneRemote() ? 1 : hands.holds(0) != hands.holds(1) ? hands.holds(0) ? 0 : 1 : better(); }
-    private int free() { return hands.holds(0) != hands.holds(1) ? hands.holds(0) ? 1 : 0 : better(); }
+    private int main() {
+        int gun = hand("two_hands");  // that one leads, whatever the other holds of it
+        return hands.oneRemote() ? 1 : gun >= 0 ? gun : hands.holds(0) != hands.holds(1) ? hands.holds(0) ? 0 : 1 : better();
+    }
+    private int free() { return hand("two_hands") >= 0 || hands.holds(0) != hands.holds(1) ? 1 - main() : better(); }
 
     private int handOf(Doing doing, String wanted) {
         if (doing.side >= 0) return doing.side;

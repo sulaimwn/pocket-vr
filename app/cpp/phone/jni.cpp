@@ -173,10 +173,7 @@ NATIVE(jint, end)(JNIEnv*, jclass, jint move, jint hand, jfloat x, jfloat y) { r
 NATIVE(void, cancel)(JNIEnv*, jclass, jint move, jint hand) { played().cancel(Move(move), hand); }
 NATIVE(jfloat, busy)(JNIEnv*, jclass, jint move, jint hand) { return played().busy(move < 0 ? Move::count : Move(move), hand); }
 NATIVE(jboolean, goes)(JNIEnv*, jclass, jint move) { return played().goes(Move(move)); }
-NATIVE(jfloat, charges)(JNIEnv*, jclass, jint move) {
-  const float seconds = move < 0 ? 0 : movement(Move(move)).charge;
-  return seconds > 0 ? seconds : 0.7f;  // a throw's
-}
+NATIVE(jfloat, charges)(JNIEnv*, jclass, jint move) { return played().charges(Move(move)); }
 NATIVE(void, drop)(JNIEnv*, jclass) { played().drop(); }
 NATIVE(void, guide)(JNIEnv*, jclass, jfloat x, jfloat y) { played().guide(x, y); }
 NATIVE(void, stroke)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y, jfloat wayX, jfloat wayY) { played().stroke(hand, x, y, wayX, wayY); }

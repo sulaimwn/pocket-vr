@@ -838,6 +838,33 @@ TEST_CASE("every movement stays within an arm's reach, never jumps, ends, and gi
   }
 }
 
+TEST_CASE("after every movement the hands are as open or closed as it told") {
+  for (int i = 0; i < int(Move::count); ++i) for (const int hand : {0, 1}) for (const int held : {0, 1, 2, 3}) {
+    const auto move = Move(i);
+    CAPTURE(movement(move).name);
+    CAPTURE(hand);
+    CAPTURE(held);
+    Player p;
+    for (const int h : {0, 1})
+      if (held & 1 << h) p.rig.button(Source::touch, h ? Button::right_grip : Button::left_grip, 1);
+    p.run(0.6f);
+    std::array<bool, 2> closed{(held & 1) != 0, (held & 2) != 0};
+    const auto told = [&](int change) {
+      apply(p.rig, change);
+      for (const int h : {0, 1}) closed[std::size_t(h)] = change & 1 << h ? false : change & 4 << h ? true : closed[std::size_t(h)];
+    };
+    told(p.rig.begin(move, hand));
+    p.run(1);
+    told(p.rig.end(move, 0, 0, hand));
+    p.run(3.5f);
+    for (const int h : {0, 1}) {
+      CAPTURE(h);
+      CHECK((p.hand(h).squeeze == 1) == closed[std::size_t(h)]);
+      CHECK(p.hand(h).trigger == 0);
+    }
+  }
+}
+
 TEST_CASE("the hand closes and opens where things hang on the player, however they look up or down") {
   const std::pair<Move, XrVector3f> places[]{{Move::hip, {0.22f, -0.68f, 0.05f}}, {Move::other_hip, {-0.20f, -0.68f, -0.01f}}, {Move::belt, {0.03f, -0.52f, -0.10f}}, {Move::chest, {0.06f, -0.33f, -0.10f}},
                                              {Move::shoulder, {0.13f, -0.05f, 0.20f}}, {Move::other_shoulder, {-0.14f, -0.05f, 0.17f}}, {Move::back, {0.10f, -0.59f, 0.27f}}};
@@ -1507,6 +1534,19 @@ TEST_CASE("nothing takes a hand away that is about to throw, and one can ask how
   }
   CHECK(ahead);
   CHECK((p.rig.busy(Move::hip, 1) == 0 && !p.rig.goes(Move::fling)));
+  // A blow is done when it has landed, not when the hand is back.
+  p.begin(Move::slash);
+  p.run(0.1f);
+  CHECK_FALSE(p.rig.goes(Move::slash));
+  p.end(Move::slash);
+  CHECK(p.rig.goes(Move::slash));
+  float lasts = 0;
+  while (p.rig.goes(Move::slash) && lasts < 2) {
+    p.step();
+    lasts += 1 / p.rate;
+  }
+  CHECK((lasts > 0.2f && lasts < 0.42f));
+  p.run(1);
   // Blows of the tables, too: the last thing a hand does with its grip.
   p.begin(Move::hip);
   CHECK(p.rig.busy(Move::reload, 0) > 0.1f);
@@ -1576,6 +1616,10 @@ TEST_CASE("two buttons for the head: the one that is still held counts") {
   p.run(0.5f);
   p.rig.end(Move::lean, 0, 0, 0);
   CHECK(p.run(0.8f).head.position.y == doctest::Approx(low).epsilon(0.01));
+  // A blow from down there does not lift the head.
+  p.begin(Move::body_blow);
+  for (float t = 0; t < 1.2f; t += 1 / p.rate) CHECK(p.step().head.position.y < low + 0.02f);
+  CHECK(p.run(0.3f).head.position.y == doctest::Approx(low).epsilon(0.01));
   p.end(Move::duck);
   CHECK(p.run(0.8f).head.position.y == doctest::Approx(1.6f).epsilon(0.01));
 }

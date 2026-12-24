@@ -1,0 +1,491 @@
+Just as much of Android as the touch controls, the button maker and their settings need to run on any computer, for
+TouchTest.java. run.sh cuts it into files at the lines that begin with "===".
+=== android/annotation/SuppressLint.java
+package android.annotation;
+public @interface SuppressLint { String[] value(); }
+=== android/app/Activity.java
+package android.app;
+import android.content.Context;
+import android.content.Intent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+public class Activity extends Context {
+    public Intent intent;
+    public boolean finished, destroyed;
+    public int asked = -1;  // the orientation
+    protected void onCreate(android.os.Bundle state) {}
+    protected void onResume() {}
+    protected void onPause() {}
+    public void onWindowFocusChanged(boolean has) {}
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) { return false; }
+    public void onBackPressed() {}
+    public Intent getIntent() { return intent; }
+    public void finish() { finished = true; }
+    public boolean isFinishing() { return finished; }
+    public boolean isDestroyed() { return destroyed; }
+    public void setContentView(View view) {}
+    public Window getWindow() { return new Window(); }
+    public WindowManager getWindowManager() { return new WindowManager(); }
+    public void setRequestedOrientation(int orientation) { asked = orientation; }
+}
+=== android/app/AlertDialog.java
+package android.app;
+public class AlertDialog {
+    public interface On { void onClick(AlertDialog dialog, int which); }
+    public static class Builder {
+        public Builder(android.content.Context context) {}
+        public Builder setTitle(CharSequence title) { return this; }
+        public Builder setView(android.view.View view) { return this; }
+        public Builder setPositiveButton(CharSequence text, On on) { return this; }
+        public Builder setNegativeButton(CharSequence text, On on) { return this; }
+        public AlertDialog show() { return new AlertDialog(); }
+    }
+}
+=== android/content/Context.java
+package android.content;
+import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
+public class Context {
+    public static final int MODE_PRIVATE = 0;
+    public static final String SENSOR_SERVICE = "sensor";
+    public static File data;
+    public static final Map<String, SharedPreferences> PREFERENCES = new HashMap<>();
+    public SharedPreferences getSharedPreferences(String name, int mode) { return PREFERENCES.computeIfAbsent(name, key -> new SharedPreferences()); }
+    public File getDataDir() { return data; }
+    public Context getBaseContext() { return this; }
+    public Object getSystemService(String name) { return android.hardware.SensorManager.ONE; }
+    public android.content.res.Resources getResources() { return new android.content.res.Resources(); }
+}
+=== android/content/Intent.java
+package android.content;
+public class Intent {
+    public String extra;
+    public String getStringExtra(String name) { return extra; }
+}
+=== android/content/SharedPreferences.java
+package android.content;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+public class SharedPreferences {
+    public final Map<String, Object> all = new TreeMap<>();
+    @SuppressWarnings("unchecked") private <T> T get(String key, T usual) { return all.containsKey(key) ? (T) all.get(key) : usual; }
+    public float getFloat(String key, float usual) { return get(key, usual); }
+    public int getInt(String key, int usual) { return get(key, usual); }
+    public boolean getBoolean(String key, boolean usual) { return get(key, usual); }
+    public String getString(String key, String usual) { return get(key, usual); }
+    public boolean contains(String key) { return all.containsKey(key); }
+    public Map<String, ?> getAll() { return all; }
+    public Editor edit() { return new Editor(); }
+    public class Editor {
+        private final List<Runnable> changes = new ArrayList<>();
+        private boolean clears;
+        private Editor add(Runnable change) { changes.add(change); return this; }
+        public Editor putFloat(String key, float value) { return add(() -> all.put(key, value)); }
+        public Editor putInt(String key, int value) { return add(() -> all.put(key, value)); }
+        public Editor putBoolean(String key, boolean value) { return add(() -> all.put(key, value)); }
+        public Editor putString(String key, String value) { return add(() -> all.put(key, value)); }
+        public Editor remove(String key) { return add(() -> all.remove(key)); }
+        public Editor clear() { clears = true; return this; }
+        public void apply() {
+            if (clears) all.clear();
+            changes.forEach(Runnable::run);
+        }
+    }
+}
+=== android/content/pm/ActivityInfo.java
+package android.content.pm;
+public class ActivityInfo { public static final int SCREEN_ORIENTATION_LANDSCAPE = 0, SCREEN_ORIENTATION_SENSOR_LANDSCAPE = 6, SCREEN_ORIENTATION_REVERSE_LANDSCAPE = 8; }
+=== android/content/pm/FeatureInfo.java
+package android.content.pm;
+public class FeatureInfo {
+    public static final int FLAG_REQUIRED = 1;
+    public String name;
+    public int flags;
+}
+=== android/content/pm/PackageInfo.java
+package android.content.pm;
+public class PackageInfo { public FeatureInfo[] reqFeatures; }
+=== android/content/res/ColorStateList.java
+package android.content.res;
+public class ColorStateList { public static ColorStateList valueOf(int color) { return null; } }
+=== android/content/res/Resources.java
+package android.content.res;
+public class Resources { public android.util.DisplayMetrics getDisplayMetrics() { return new android.util.DisplayMetrics(); } }
+=== android/graphics/Canvas.java
+package android.graphics;
+public class Canvas {
+    public void drawCircle(float x, float y, float r, Paint paint) {}
+    public void drawText(String text, float x, float y, Paint paint) {}
+    public void drawArc(float left, float top, float right, float bottom, float from, float by, boolean middle, Paint paint) {}
+    public void drawLine(float x, float y, float toX, float toY, Paint paint) {}
+}
+=== android/graphics/Color.java
+package android.graphics;
+public class Color { public static final int WHITE = -1, BLACK = 0xff000000; }
+=== android/graphics/Paint.java
+package android.graphics;
+public class Paint {
+    public static final int ANTI_ALIAS_FLAG = 1;
+    public enum Style { STROKE, FILL }
+    public enum Align { CENTER }
+    public enum Cap { ROUND }
+    public Paint(int flags) {}
+    public void setStyle(Style style) {}
+    public void setTextAlign(Align align) {}
+    public void setStrokeCap(Cap cap) {}
+    public void setFakeBoldText(boolean on) {}
+    public void setColor(int color) {}
+    public void setAlpha(int alpha) {}
+    public void setStrokeWidth(float width) {}
+    public void setTextSize(float size) {}
+    public float ascent() { return -1; }
+    public float descent() { return 0.2f; }
+    public float measureText(String text) { return text.length(); }
+}
+=== android/graphics/Rect.java
+package android.graphics;
+public class Rect { public Rect(int left, int top, int right, int bottom) {} }
+=== android/graphics/Typeface.java
+package android.graphics;
+public class Typeface {
+    public static final int NORMAL = 0;
+    public static Typeface create(String family, int style) { return null; }
+}
+=== android/graphics/drawable/Drawable.java
+package android.graphics.drawable;
+public class Drawable {}
+=== android/graphics/drawable/GradientDrawable.java
+package android.graphics.drawable;
+public class GradientDrawable extends Drawable {
+    public void setColor(int color) {}
+    public void setCornerRadius(float radius) {}
+}
+=== android/graphics/drawable/RippleDrawable.java
+package android.graphics.drawable;
+public class RippleDrawable extends Drawable { public RippleDrawable(android.content.res.ColorStateList color, Drawable under, Drawable mask) {} }
+=== android/hardware/Sensor.java
+package android.hardware;
+public class Sensor {
+    public static final int TYPE_GYROSCOPE = 4, TYPE_GRAVITY = 9, TYPE_LINEAR_ACCELERATION = 10;
+    private final int type;
+    public Sensor(int type) { this.type = type; }
+    public int getType() { return type; }
+}
+=== android/hardware/SensorEvent.java
+package android.hardware;
+public class SensorEvent {
+    public float[] values;
+    public long timestamp;
+    public Sensor sensor;
+}
+=== android/hardware/SensorEventListener.java
+package android.hardware;
+public interface SensorEventListener {
+    void onSensorChanged(SensorEvent event);
+    void onAccuracyChanged(Sensor sensor, int accuracy);
+}
+=== android/hardware/SensorManager.java
+package android.hardware;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+public class SensorManager {
+    public static final SensorManager ONE = new SensorManager();
+    public static final int SENSOR_DELAY_GAME = 1;
+    private record Listens(SensorEventListener who, Sensor to) {}
+    private final List<Listens> on = new ArrayList<>();
+    private final Map<Integer, Sensor> all = new HashMap<>();
+    public int listeners() { return on.size(); }
+    public Sensor getDefaultSensor(int type) { return all.computeIfAbsent(type, Sensor::new); }
+    public boolean registerListener(SensorEventListener who, Sensor to, int delay) { return on.add(new Listens(who, to)); }
+    public void unregisterListener(SensorEventListener who, Sensor to) { on.remove(new Listens(who, to)); }
+    public void unregisterListener(SensorEventListener who) { on.removeIf(one -> one.who == who); }
+}
+=== android/os/Build.java
+package android.os;
+public class Build {
+    public static class VERSION { public static final int SDK_INT = 36; }
+}
+=== android/os/Bundle.java
+package android.os;
+public class Bundle {}
+=== android/os/Handler.java
+package android.os;
+public class Handler {
+    public Handler(Looper looper) {}
+    public boolean postDelayed(Runnable what, long millis) { return SystemClock.post(this, what, millis); }
+    public void removeCallbacks(Runnable what) { SystemClock.remove(this, what); }
+}
+=== android/os/Looper.java
+package android.os;
+public class Looper { public static Looper getMainLooper() { return null; } }
+=== android/os/SystemClock.java
+package android.os;
+import java.util.Comparator;
+import java.util.TreeSet;
+/** Time goes on only when the test says so, and what waited for it is done then. */
+public class SystemClock {
+    private record Due(long at, long number, Object by, Runnable what) {}
+    private static final TreeSet<Due> WAITING = new TreeSet<>(Comparator.comparingLong(Due::at).thenComparingLong(Due::number));
+    private static long now = 1_000_000, number;
+    public static long uptimeMillis() { return now; }
+    public static boolean post(Object by, Runnable what, long millis) { return WAITING.add(new Due(now + Math.max(0, millis), number++, by, what)); }
+    public static void remove(Object by, Runnable what) { WAITING.removeIf(one -> one.by == by && one.what == what); }
+    public static int waiting() { return WAITING.size(); }
+    public static void forget() { WAITING.clear(); }
+    public static void pass(long millis) {
+        long until = now + millis;
+        while (!WAITING.isEmpty() && WAITING.first().at <= until) {
+            Due first = WAITING.pollFirst();
+            now = Math.max(now, first.at);
+            first.what.run();
+        }
+        now = until;
+    }
+}
+=== android/text/InputFilter.java
+package android.text;
+public interface InputFilter { class LengthFilter implements InputFilter { public LengthFilter(int longest) {} } }
+=== android/util/DisplayMetrics.java
+package android.util;
+public class DisplayMetrics {
+    public float density = 2.75f;
+    public int widthPixels, heightPixels;
+}
+=== android/util/Log.java
+package android.util;
+public class Log { public static int w(String tag, String text, Throwable why) { return 0; } }
+=== android/util/SparseArray.java
+package android.util;
+import java.util.ArrayList;
+import java.util.TreeMap;
+public class SparseArray<T> {
+    private final TreeMap<Integer, T> all = new TreeMap<>();
+    public T get(int key) { return all.get(key); }
+    public void put(int key, T value) { all.put(key, value); }
+    public void remove(int key) { all.remove(key); }
+    public int size() { return all.size(); }
+    public T valueAt(int index) { return new ArrayList<>(all.values()).get(index); }
+    public void clear() { all.clear(); }
+}
+=== android/view/Display.java
+package android.view;
+public class Display {
+    public static int rotation = Surface.ROTATION_90;
+    public int getRotation() { return rotation; }
+    public void getRealMetrics(android.util.DisplayMetrics out) {
+        boolean side = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270;
+        out.widthPixels = side ? 2288 : 1056;
+        out.heightPixels = side ? 1056 : 2288;
+    }
+}
+=== android/view/Gravity.java
+package android.view;
+public class Gravity { public static final int CENTER = 17, TOP = 48, BOTTOM = 80, START = 0x800003, END = 0x800005, CENTER_VERTICAL = 16, CENTER_HORIZONTAL = 1; }
+=== android/view/HapticFeedbackConstants.java
+package android.view;
+public class HapticFeedbackConstants { public static final int CLOCK_TICK = 4, VIRTUAL_KEY = 1; }
+=== android/view/KeyEvent.java
+package android.view;
+public class KeyEvent {
+    public static final int ACTION_DOWN = 0;
+    public int getKeyCode() { return 0; }
+    public int getAction() { return 0; }
+    public int getRepeatCount() { return 0; }
+}
+=== android/view/MotionEvent.java
+package android.view;
+public class MotionEvent {
+    public static final int ACTION_DOWN = 0, ACTION_UP = 1, ACTION_MOVE = 2, ACTION_CANCEL = 3, ACTION_POINTER_DOWN = 5, ACTION_POINTER_UP = 6, FLAG_CANCELED = 0x20;
+    public int action, index, flags;
+    public int[] ids;
+    public float[] xs, ys;
+    public int getActionMasked() { return action; }
+    public int getActionIndex() { return index; }
+    public int getFlags() { return flags; }
+    public int getPointerCount() { return ids.length; }
+    public int getPointerId(int i) { return ids[i]; }
+    public float getX(int i) { return xs[i]; }
+    public float getY(int i) { return ys[i]; }
+}
+=== android/view/Surface.java
+package android.view;
+public class Surface { public static final int ROTATION_0 = 0, ROTATION_90 = 1, ROTATION_180 = 2, ROTATION_270 = 3; }
+=== android/view/View.java
+package android.view;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+public class View {
+    public static final int SYSTEM_UI_FLAG_IMMERSIVE_STICKY = 1, SYSTEM_UI_FLAG_FULLSCREEN = 2, SYSTEM_UI_FLAG_HIDE_NAVIGATION = 4, SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN = 8,
+            SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION = 16, SYSTEM_UI_FLAG_LAYOUT_STABLE = 32;
+    public interface OnClickListener { void onClick(View view); }
+    public static class AccessibilityDelegate { public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {} }
+    public ViewGroup parent;
+    public OnClickListener click;
+    public CharSequence about;
+    public float alpha = 1;
+    private Object tag;
+    private int width, height, scrolled;
+    public View(Context context) {}
+    public void size(int width, int height) {
+        int w = this.width, h = this.height;
+        this.width = width;
+        this.height = height;
+        onSizeChanged(width, height, w, h);
+    }
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {}
+    protected void onDraw(Canvas canvas) {}
+    public boolean onTouchEvent(MotionEvent event) { return false; }
+    public int getWidth() { return width; }
+    public int getHeight() { return height; }
+    public Object getTag() { return tag; }
+    public void setTag(Object tag) { this.tag = tag; }
+    public int getScrollY() { return scrolled; }
+    public void scrollTo(int x, int y) { scrolled = y; }
+    public void setOnClickListener(OnClickListener on) { click = on; }
+    public void setContentDescription(CharSequence text) { about = text; }
+    public void setAlpha(float alpha) { this.alpha = alpha; }
+    public ViewPropertyAnimator animate() { return new ViewPropertyAnimator(this); }
+    public boolean post(Runnable what) { return postDelayed(what, 0); }
+    public boolean postDelayed(Runnable what, long millis) { return SystemClock.post(this, what, millis); }
+    public boolean removeCallbacks(Runnable what) { SystemClock.remove(this, what); return true; }
+    public void invalidate() {}
+    public void postInvalidateOnAnimation() {}
+    public void postInvalidateDelayed(long millis) {}
+    public boolean performHapticFeedback(int what) { return true; }
+    public void requestUnbufferedDispatch(MotionEvent event) {}
+    public void setSystemGestureExclusionRects(java.util.List<android.graphics.Rect> all) {}
+    public void setSystemUiVisibility(int flags) {}
+    public void setPadding(int left, int top, int right, int bottom) {}
+    public void setBackground(Drawable drawable) {}
+    public void setBackgroundColor(int color) {}
+    public void setForeground(Drawable drawable) {}
+    public void setClickable(boolean on) {}
+    public void setMinimumHeight(int height) {}
+    public void setAccessibilityDelegate(AccessibilityDelegate delegate) {}
+    public void setAccessibilityHeading(boolean on) {}
+}
+=== android/view/ViewGroup.java
+package android.view;
+import android.content.Context;
+import java.util.ArrayList;
+import java.util.List;
+public class ViewGroup extends View {
+    public static class LayoutParams {
+        public static final int MATCH_PARENT = -1, WRAP_CONTENT = -2;
+        public LayoutParams(int width, int height) {}
+    }
+    public static class MarginLayoutParams extends LayoutParams {
+        public int topMargin, bottomMargin, leftMargin, rightMargin;
+        public MarginLayoutParams(int width, int height) { super(width, height); }
+        public void setMargins(int left, int top, int right, int bottom) {}
+        public void setMarginStart(int start) {}
+    }
+    public final List<View> children = new ArrayList<>();
+    public ViewGroup(Context context) { super(context); }
+    public void addView(View view) { addView(view, null); }
+    public void addView(View view, LayoutParams params) {
+        if (view.parent != null) throw new IllegalStateException("it has a parent already");
+        view.parent = this;
+        children.add(view);
+    }
+    public void removeView(View view) { if (children.remove(view)) view.parent = null; }
+    public void removeAllViews() { while (!children.isEmpty()) removeView(children.get(0)); }
+    public int getChildCount() { return children.size(); }
+    public View getChildAt(int index) { return children.get(index); }
+}
+=== android/view/ViewPropertyAnimator.java
+package android.view;
+public class ViewPropertyAnimator {
+    private final View view;
+    ViewPropertyAnimator(View view) { this.view = view; }
+    public ViewPropertyAnimator alpha(float alpha) { view.alpha = alpha; return this; }
+    public ViewPropertyAnimator setDuration(long millis) { return this; }
+}
+=== android/view/Window.java
+package android.view;
+public class Window {
+    public WindowManager.LayoutParams getAttributes() { return new WindowManager.LayoutParams(); }
+    public void setAttributes(WindowManager.LayoutParams params) {}
+    public View getDecorView() { return new View(null); }
+}
+=== android/view/WindowManager.java
+package android.view;
+public class WindowManager {
+    public static class LayoutParams {
+        public static final int LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS = 3, LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES = 1;
+        public int layoutInDisplayCutoutMode;
+    }
+    public Display getDefaultDisplay() { return new Display(); }
+}
+=== android/view/accessibility/AccessibilityNodeInfo.java
+package android.view.accessibility;
+public class AccessibilityNodeInfo { public void setClassName(CharSequence name) {} }
+=== android/widget/EditText.java
+package android.widget;
+public class EditText extends TextView {
+    public EditText(android.content.Context context) { super(context); }
+    public void setHint(CharSequence hint) {}
+    public void setSingleLine(boolean on) {}
+    public void setFilters(android.text.InputFilter[] filters) {}
+    public void setSelection(int at) {}
+}
+=== android/widget/FrameLayout.java
+package android.widget;
+public class FrameLayout extends android.view.ViewGroup {
+    public static class LayoutParams extends MarginLayoutParams {
+        public int gravity;
+        public LayoutParams(int width, int height) { super(width, height); }
+        public LayoutParams(int width, int height, int gravity) { super(width, height); }
+    }
+    public FrameLayout(android.content.Context context) { super(context); }
+}
+=== android/widget/HorizontalScrollView.java
+package android.widget;
+public class HorizontalScrollView extends FrameLayout {
+    public HorizontalScrollView(android.content.Context context) { super(context); }
+    public void setHorizontalScrollBarEnabled(boolean on) {}
+}
+=== android/widget/LinearLayout.java
+package android.widget;
+public class LinearLayout extends android.view.ViewGroup {
+    public static final int VERTICAL = 1;
+    public static class LayoutParams extends MarginLayoutParams {
+        public LayoutParams(int width, int height) { super(width, height); }
+        public LayoutParams(int width, int height, float weight) { super(width, height); }
+    }
+    public LinearLayout(android.content.Context context) { super(context); }
+    public void setGravity(int gravity) {}
+    public void setOrientation(int orientation) {}
+}
+=== android/widget/ScrollView.java
+package android.widget;
+public class ScrollView extends FrameLayout { public ScrollView(android.content.Context context) { super(context); } }
+=== android/widget/TextView.java
+package android.widget;
+public class TextView extends android.view.View {
+    private CharSequence text = "";
+    public TextView(android.content.Context context) { super(context); }
+    public CharSequence getText() { return text; }
+    public void setText(CharSequence text) { this.text = text; }
+    public void setTextSize(float size) {}
+    public void setTextColor(int color) {}
+    public void setTypeface(android.graphics.Typeface face) {}
+    public void setGravity(int gravity) {}
+    public void setMinHeight(int height) {}
+    public void setMaxLines(int lines) {}
+}
+=== android/widget/Toast.java
+package android.widget;
+public class Toast {
+    public static final int LENGTH_LONG = 1;
+    public static Toast makeText(android.content.Context context, CharSequence text, int length) { return new Toast(); }
+    public void show() {}
+}

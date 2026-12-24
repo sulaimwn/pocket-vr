@@ -606,9 +606,13 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         // One of the player's own may be other games', too: what was changed for this game alone stays out of it.
         Profile now = settings.profile().builtIn ? settings.whole(controls.getWidth(), controls.getHeight(), controls.unit()) : settings.profile();
         editor = new PadEditor(themed, controls, now, null, changed -> {
+            if (changed != null && !keep(changed)) {
+                editor.goOn();
+                return;
+            }
             root.removeView(editor);
             editor = null;
-            if (changed == null || !keep(changed)) settings.reload();
+            if (changed == null) settings.reload();
             controls.load(settings.profile());
         });
         root.addView(editor, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

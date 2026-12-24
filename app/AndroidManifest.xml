@@ -57,7 +57,7 @@
         <activity android:name=".SettingsActivity" android:exported="false" android:theme="@style/Library"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
         <activity android:name=".EditorActivity" android:exported="false" android:theme="@style/Library" android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density|locale|layoutDirection|fontScale|fontWeightAdjustment" />
         <provider android:name=".ReportProvider" android:authorities="com.flatplay.lab.report"
             android:exported="false" android:grantUriPermissions="true" />
 

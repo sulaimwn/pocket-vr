@@ -145,11 +145,7 @@ final class PhoneControls extends View implements Acts.Hands {
         for (Object[] about : KINDS) items.add(new Item(about));
         for (Profile.Pad pad : profile.pads) items.add(new Item(pad));
         for (Item item : items) if (item.name().equals(was)) picked = item;
-        // What they hold stays in them, if there is a button to let go of it.
-        for (int hand = 0; hand < 2; hand++) {
-            grip(hand).latched = closed[hand] && !profile.hidden.contains(grip(hand).own.name);
-            if (closed[hand] && !grip(hand).latched) body.press(Acts.grip(hand), false);
-        }
+        for (int hand = 0; hand < 2; hand++) grip(hand).latched = closed[hand];  // what they hold stays in them
         layoutControls();
     }
     Profile profile() { return profile; }
@@ -200,7 +196,7 @@ final class PhoneControls extends View implements Acts.Hands {
     private boolean shown(Item c) {
         if (c.kind == OPTIONS) return editor == null;
         if (c.pad != null) return editor != null || (settings.showControls && (c.pad.always || settings.pads));
-        if (profile.hidden.contains(c.own.name)) return false;
+        if (profile.hidden.contains(c.own.name)) return editor == null && c.latched;  // something is in that hand: there has to be a way to let go
         if (c.kind == WALK && !settings.room) return false;
         if (c.kind == SHOW_PADS) {
             boolean some = false;
@@ -297,8 +293,9 @@ final class PhoneControls extends View implements Acts.Hands {
             float x = i == 0 ? 1 : i == 1 ? -1 : 0, y = i == 2 ? 1 : i == 3 ? -1 : 0;
             words(i == 0 ? "\u203A" : i == 1 ? "\u2039" : i == 2 ? "\u02C5" : "\u02C4", c.x + x * c.r * 0.8f, c.y + y * c.r * 0.8f, c.r * 0.34f, ink, bright);
         }
-        if (c.pressed && charges(c.run)) {  // how strong it is by now
-            float part = Math.min(1, (SystemClock.uptimeMillis() - c.since) / (1000 * PhoneRuntime.charges(PhoneRuntime.move(c.run.doing().move))));
+        float full = c.pressed && charges(c.run) ? 1000 * PhoneRuntime.charges(PhoneRuntime.move(c.run.doing().move)) : 0;
+        if (full > 0) {  // how strong it is by now
+            float part = Math.min(1, (SystemClock.uptimeMillis() - c.since) / full);
             line.setColor(Color.WHITE);
             line.setAlpha(255);
             line.setStrokeWidth(4 * dp);
@@ -387,7 +384,7 @@ final class PhoneControls extends View implements Acts.Hands {
             if (!hands) return;
             int hand = settings.oneHand || oneRemote() ? acts.better() : x < getWidth() / 2f ? 0 : 1;
             for (int i = 0; i < fingers.size(); i++)
-                if (fingers.valueAt(i).hand == hand) return;  // that hand is held already
+                if (fingers.valueAt(i).hand == hand || fingers.valueAt(i).arm == hand) return;  // that hand is held already
             if (settings.climbs) {
                 finger.arm = finger.hand = hand;
                 body.reach(hand, across(x), upward(y));
@@ -630,7 +627,7 @@ final class PhoneControls extends View implements Acts.Hands {
         } else if (c.kind == PAD) {
             lift(c, finger, taken);
         } else if (c.kind >= 0) {
-            if (taken) {  // what a tap had put into the hand stays in it
+            if (taken || c.touches > 1) {  // what a tap had put into the hand stays in it; and the last finger decides
                 press(c, false);
                 return;
             }

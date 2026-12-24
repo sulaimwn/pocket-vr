@@ -368,8 +368,8 @@ final class PadEditor extends FrameLayout implements PhoneControls.Editor {
         its.does.put(gesture, action);
         if (gesture == Profile.Gesture.TAP) {
             its.stays = stays;
-            // A ready-made name says what it did before.
-            if (ready != null && ready.name.equals(its.name) && ready.face.equals(its.face)) its.name = its.face = "";
+            // A name that was not the player's says what it did before.
+            if (its.name.matches("Move \\d+") || ready != null && ready.name.equals(its.name) && ready.face.equals(its.face)) its.name = its.face = "";
         }
         if (its.does.size() > 1 && its.size < 34) its.size = 40;  // room for a swipe
         return its;

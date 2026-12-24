@@ -8,6 +8,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.util.DisplayMetrics;
 import android.view.Surface;
 
 import java.util.HashSet;
@@ -65,11 +66,16 @@ final class Feel implements SensorEventListener {
         feel(Sensor.TYPE_LINEAR_ACCELERATION, controls.hasKey("shake"));
         // A phone that is tilted on purpose does not turn its picture round for that.
         boolean lock = tilts || turns;
-        if (lock == locked) return;
+        if (lock == locked || lock && !sideways()) return;  // while this screen opens, the display may still be upright
         locked = lock;
         activity.setRequestedOrientation(!lock ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : reversed() ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
     }
-    // As it is now, which may still be upright while this screen opens.
+    @SuppressWarnings("deprecation")
+    private boolean sideways() {
+        DisplayMetrics size = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(size);
+        return size.widthPixels > size.heightPixels;
+    }
     @SuppressWarnings("deprecation")
     private boolean reversed() {
         int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();

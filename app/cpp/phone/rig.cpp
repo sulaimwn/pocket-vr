@@ -187,7 +187,7 @@ void Rig::stretch(int hand, float x, float y, bool pokes) {
 void Rig::reach(int hand, float x, float y) {
   if (hand < 0 || hand > 1) return;
   std::lock_guard lock(mutex_);
-  if (left(acts_[hand]) <= 0) aside(hand);
+  if (left(acts_[hand], hand) <= 0) aside(hand);
   stretch(hand, x, y, false);
 }
 void Rig::poke(float x, float y) {
@@ -260,12 +260,16 @@ bool Rig::closed(int hand, bool trigger) const {
   if (trigger) return pressed(hand ? Button::right_trigger : Button::left_trigger) > 0.5f && !spent_[hand].trigger;
   return pressed(hand ? Button::right_grip : Button::left_grip) > 0.5f && !spent_[hand].grip;
 }
-std::span<const Key> Rig::keys(const Act& act) const { return act.second ? movement(act.move).other : movement(act.move).lead; }
+std::span<const Key> Rig::keys(const Act& act, int hand) const {
+  if (act.move == Move::slash) return made_[hand];
+  if (act.move == Move::leap || act.move == Move::launch || act.move == Move::spring) return {made_[hand].data(), std::size_t(act.planted && act.move != Move::launch ? 3 : 4)};
+  return act.second ? movement(act.move).other : movement(act.move).lead;
+}
 void Rig::aside(int hand) {
   if (const auto& now = acts_[hand]; now.step == Act::Step::ready && !now.ended) under_[hand] = now;
   acts_[hand] = {};
 }
-float Rig::left(const Act& act) const {
+float Rig::left(const Act& act, int hand) const {
   if (act.step == Act::Step::none || (!act.ended && !act.lets_down)) return 0;
   if (act.move == Move::fling) {
     if (act.opened || (!act.squeezed && !act.pulled)) return 0;
@@ -276,7 +280,7 @@ float Rig::left(const Act& act) const {
     if (act.lets_down) return std::max(0.02f, kLetsDown - act.waited);
     return act.step == Act::Step::ready ? std::max(0.02f, (settings_[std::size_t(Setting::takes_arrow)] > 0.5f ? kFetch : 0) + kNock + kClose + kShortDraw - act.time) : 0;
   }
-  const auto all = keys(act);
+  const auto all = keys(act, hand);
   float until = 0;
   for (std::size_t i = 0; i < all.size(); ++i) {
     const Key before = i ? all[i - 1] : Key{};
@@ -288,23 +292,33 @@ float Rig::left(const Act& act) const {
 float Rig::busy(Move move, int hand) const {
   if (hand < 0 || hand > 1) return 0;
   std::lock_guard lock(mutex_);
-  float out = left(acts_[hand]);
+  float out = left(acts_[hand], hand);
   if (std::size_t(move) >= std::size_t(Move::count)) return out;
   const auto& table = movement(move);
   const bool both = !table.other.empty() || move == Move::block || move == Move::bow || move == Move::wheel || move == Move::leap || move == Move::launch || move == Move::spring;
   if (table.lead.empty() && !table.other.empty()) out = 0;  // it is the other hand's alone
   if (table.lead.empty() && table.other.empty() && !table.head.empty()) return 0;
-  return both ? std::max(out, left(acts_[1 - hand])) : out;
+  return both ? std::max(out, left(acts_[1 - hand], 1 - hand)) : out;
 }
 bool Rig::goes(Move move) const {
   std::lock_guard lock(mutex_);
-  for (const auto& act : acts_)
-    if (act.step != Act::Step::none && act.move == move && act.ended) return true;
+  for (int i = 0; i < 2; ++i) {
+    const auto& act = acts_[i];
+    if (act.step == Act::Step::none || act.move != move || !act.ended) continue;
+    const auto all = keys(act, i);
+    if (all.size() < 2 || all.back().space != Anchor::rest || act.time < all[all.size() - 2].time) return true;
+  }
   if (move == Move::about_face) return std::abs(turning_) > 0.1f;
   return head_act_.active && head_act_.move == move && head_act_.ended;
 }
+float Rig::charges(Move move) const {
+  if (std::size_t(move) >= std::size_t(Move::count)) return 0;
+  if (move == Move::fling) return kFullThrow;
+  if (move == Move::bow) return (get(Setting::takes_arrow) > 0.5f ? kFetch : 0) + kNock + kClose + kDraw;
+  return movement(move).charge;
+}
 bool Rig::start(Move move, int hand, bool second) {
-  if (left(acts_[hand]) > 0) return false;
+  if (left(acts_[hand], hand) > 0) return false;
   auto& arm = arms_[hand];
   Act act;
   act.step = Act::Step::ready;
@@ -329,7 +343,7 @@ bool Rig::start(Move move, int hand, bool second) {
   return true;
 }
 int Rig::after(const Act& act, int hand) {
-  const auto all = keys(act);
+  const auto all = keys(act, hand);
   if (all.empty()) return 0;
   const auto last = all.back().grip;
   const bool opens = act.squeezed && (last == Hold::open || last == Hold::change), closes = !act.squeezed && (last == Hold::closed || last == Hold::change);
@@ -407,8 +421,8 @@ int Rig::end(Move move, float x, float y, int hand) {
     turning_ += kPi;
     looks_back_ = false;
   }
-  if (leans(head_act_)) head_act_.ended = true;
-  if (leans(head_under_)) head_under_ = {};
+  for (auto* act : {&head_act_, &head_under_})
+    if (leans(*act)) act->ended = true;
   for (auto& under : under_)
     if (its(under)) under = {};
   int opens = 0;
@@ -471,7 +485,6 @@ void Rig::cancel(Move move, int hand) {
     if (its(act)) act = {};
   for (auto* act : {&head_act_, &head_under_})
     if (act->active && act->move == move && (hand < 0 || act->side == (hand ? 1.f : -1.f))) act->ended = true;
-  if (head_under_.ended) head_under_ = {};
 }
 void Rig::drop() {
   std::lock_guard lock(mutex_);
@@ -587,7 +600,7 @@ Rig::Pose Rig::follow(Act& act, int hand, float dt) {
                       key(kRaised + 0.22f, 0.36f, {0, 0, 0.28f}, 0.95f, {0, 0, 0.2f}, false), Key{.time = kRaised + 0.46f, .at = {}, .space = Anchor::rest}};
   }
   if (pushes && (act.step == Act::Step::ready || act.time == 0)) push(act, hand);
-  const auto keys = act.move == Move::slash ? std::span<const Key>(made_[hand]) : pushes ? std::span<const Key>(made_[hand].data(), act.planted && act.move != Move::launch ? 3 : 4) : act.second ? table.other : table.lead;
+  const auto keys = this->keys(act, hand);
   const int count = int(keys.size());
   const auto let_go = [&] { return act.ended && act.waited >= table.least; };
   if (!act.ended) act.held += dt;
@@ -662,8 +675,11 @@ Rig::Pose Rig::follow(Act& act, int hand, float dt) {
 // Where the head is out of its place now: what a movement does with it, and a phone that is tilted.
 HeadKey Rig::sway(float dt) {
   HeadKey wanted{};
-  auto& act = head_act_;
-  if (act.active) {
+  // Who is ducked and strikes goes on from there. Of two sides to lean to, the later one counts.
+  const bool instead = head_act_.active && head_act_.move == head_under_.move;
+  for (auto* one : {&head_act_, &head_under_}) {
+    auto& act = *one;
+    if (!act.active) continue;
     const auto& table = movement(act.move);
     act.time += dt;
     if (table.waits >= 0 && act.time >= table.waits && !(act.ended && act.waited >= table.least)) {
@@ -674,17 +690,19 @@ HeadKey Rig::sway(float dt) {
         act.time = table.waits;
       }
     }
-    wanted = head_at(table.head, act.time);
-    wanted.side *= act.side;
-    wanted.yaw *= act.side;
-    wanted.roll *= act.side;
+    auto at = head_at(table.head, act.time);
+    at.side *= act.side;
+    at.yaw *= act.side;
+    at.roll *= act.side;
     if (table.head.back().time <= act.time && (table.waits < 0 || (act.ended && act.waited >= table.least))) {
-      act = std::exchange(head_under_, {});
-      act.time = act.waited = 0;
+      act = {};
       sway_.yaw = std::remainder(sway_.yaw, 360.f);  // once round is where it was
-      wanted.yaw = 0;
+      at.yaw = 0;
     }
+    if (one == &head_under_ && instead) continue;
+    for (const auto what : {&HeadKey::side, &HeadKey::up, &HeadKey::back, &HeadKey::yaw, &HeadKey::pitch, &HeadKey::roll}) wanted.*what += at.*what;
   }
+  if (!head_act_.active) head_act_ = std::exchange(head_under_, {});
   wanted.side += tilt_;
   for (const auto what : {&HeadKey::side, &HeadKey::up, &HeadKey::back, &HeadKey::yaw, &HeadKey::pitch, &HeadKey::roll})
     sway_.*what += (wanted.*what - sway_.*what) * blend(dt, kSway);

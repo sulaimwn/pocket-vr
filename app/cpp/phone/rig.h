@@ -121,8 +121,10 @@ class Rig {
   // Seconds until a hand that this move needs (or this hand alone, without one) has done what it is at: an object thrown,
   // a magazine put in. Until then nothing else may have it.
   float busy(Move move, int hand) const;
-  // Whether this move, which was let go or ends by itself, is not over yet.
+  // Whether this move, which was let go or ends by itself, is not done yet. On the way back to its rest the hand is.
   bool goes(Move move) const;
+  // Seconds of holding it until it is as strong as it gets; 0 for those that are always the same.
+  float charges(Move move) const;
   // Every move ends here and now: nothing is thrown. Who crouches stays down.
   void drop();
   // Turns the steering wheel both hands hold: from -1, all the way left, to 1. Or tilts the stick
@@ -236,9 +238,9 @@ class Rig {
   bool by_arms() const { return LeftStick(int(settings_[std::size_t(Setting::left_stick)])) == LeftStick::arms; }
   Spot spot(const Key& key, const Act& act, int hand) const;  // from the eyes, along the stage's axes
   int after(const Act& act, int hand);                    // what the hand is at the end of its table, as begin() tells it
-  float left(const Act& act) const;                       // seconds until it opens or closes its hand for the last time
+  float left(const Act& act, int hand) const;             // seconds until it opens or closes its hand for the last time
   void aside(int hand);                                   // what is held on goes on when the hand is free again
-  std::span<const Key> keys(const Act& act) const;
+  std::span<const Key> keys(const Act& act, int hand) const;  // of its table, or those made for it
   HeadKey sway(float dt);
   bool closed(int hand, bool trigger) const;  // as the buttons say
 
@@ -250,7 +252,7 @@ class Rig {
   float turning_ = 0;     // radians of a turn that is still to come
   float tilt_ = 0;
   XrVector2f guide_{};
-  HeadAct head_act_, head_under_;  // the second waits, as under_ does
+  HeadAct head_act_, head_under_;  // the second was held before, and goes on under the first
   HeadKey sway_{};        // where the head is out of its place
   std::array<float, std::size_t(Setting::count)> settings_{};
   std::array<std::array<float, std::size_t(Button::count)>, std::size_t(Source::count)> buttons_{};
