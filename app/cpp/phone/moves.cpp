@@ -5,7 +5,7 @@
 
 namespace flat::phone {
 namespace {
-// Where the numbers are from: what games and the kits they are made with measure, as far as that is public (docs/moves.md).
+// Where the numbers are from: what games and the kits they are made with measure, as far as that is public (docs/controls.md).
 using enum Anchor;
 constexpr auto kOpen = Hold::open, kClosed = Hold::closed, kChange = Hold::change, kBegan = Hold::began;
 constexpr XrVector3f kDown{0, -1, 0}, kUp{0, 1, 0};

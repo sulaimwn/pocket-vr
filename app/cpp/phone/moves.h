@@ -10,7 +10,7 @@
 #include <string_view>
 
 namespace flat::phone {
-// Java knows them by their names (moves.cpp, Moves.java).
+// Java knows them by their names (moves.cpp, Doing.java).
 enum class Move {
   // Those whose way depends on more than time have code of their own (Rig::perform).
   fling,   // drawn back while the button is held, then thrown: what the hand holds flies off

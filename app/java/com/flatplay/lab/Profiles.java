@@ -158,7 +158,7 @@ final class Profiles {
         """
         name Beat & rhythm
         icon \uD83C\uDFB5
-        about A blade under each thumb. Swipe the way the arrow points, a little before the block arrives. A quick tap clicks. Tilt the phone to dodge walls.
+        about A blade under each thumb. Swipe the way the arrow points, a little before the block arrives. In menus a tap clicks. Tilt the phone to dodge walls.
         start hands
         finger spin
         stance blades
@@ -598,7 +598,7 @@ final class Profiles {
         button mouth
         at right 190 262
         size 24
-        name Eat, drink
+        name Food
         tap mouth
         up drink
         button holsters

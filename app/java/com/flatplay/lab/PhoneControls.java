@@ -389,8 +389,8 @@ final class PhoneControls extends View implements Acts.Hands {
             finger.hand = hand;
             if (settings.finger == Profile.SWINGS || settings.finger == Profile.SPINS) {
                 finger.blade = true;
-                // Some blocks may be cut any way: for these it is enough to rest a finger.
-                wait(finger, STILL_MILLIS, () -> { if (!finger.moved && !finger.strokes) swing(finger, 0, -1); });
+                // Some blocks may be cut any way: for these a tap is enough.
+                if (plays()) wait(finger, STILL_MILLIS, () -> { if (!finger.moved && !finger.strokes) swing(finger, 0, -1); });
                 return;
             }
             // Down again right after letting go: the hand closes too. Blades and guns are held all the while.
@@ -473,7 +473,7 @@ final class PhoneControls extends View implements Acts.Hands {
     }
 
     // --- Blades that strokes swing, and guns that a touch fires -----------------------------------
-    private static final long STILL_MILLIS = 70, AIMED_MILLIS = 45, SHOT_MILLIS = 70, SHOWN_MILLIS = 350;
+    private static final long STILL_MILLIS = 70, AIMED_MILLIS = 45, SHOT_MILLIS = 70, SHOWN_MILLIS = 350, SONG_MILLIS = 3000;
     private static final float STROKE = 16, LANE = 82, REST_IN = 201;  // dp: 13 mm are one lane; the thumb rests 32 mm from the edge
     private final float[][] drawn = new float[2][5];              // each hand's last stroke, and when
     // What is still to come when a finger is gone: the trigger is let go, and the gun goes back to its rest.
@@ -511,8 +511,14 @@ final class PhoneControls extends View implements Acts.Hands {
         if (finger.strokes && right * finger.wayX + up * finger.wayY >= 0.34f * far) {
             finger.fromX = finger.x;
             finger.fromY = finger.y;
-        } else if (far >= STROKE * dp) swing(finger, right / far, up / far);
+        } else if (far >= STROKE * dp) {
+            swiped = SystemClock.uptimeMillis();
+            swing(finger, right / far, up / far);
+        }
     }
+    // Who swiped a moment ago is in the middle of a song: there a tap cuts. In a game's menus it clicks.
+    private boolean plays() { return swiped != 0 && SystemClock.uptimeMillis() - swiped < SONG_MILLIS; }
+    private long swiped;
     private float restX(int hand) { return hand == 0 ? Math.min(REST_IN * dp, getWidth() / 4f) : getWidth() - Math.min(REST_IN * dp, getWidth() / 4f); }
     private void swing(Finger finger, float right, float up) {
         forget(finger);
@@ -585,6 +591,10 @@ final class PhoneControls extends View implements Acts.Hands {
                 if (settings.finger == Profile.SHOOTS) {
                     ceaseFire(finger, taken);
                     return;
+                }
+                if (finger.blade && clicks && plays()) {
+                    clicks = false;
+                    if (!finger.strokes) swing(finger, 0, -1);
                 }
                 if (finger.blade) body.restBlade(finger.hand);
                 else body.release(finger.hand);
