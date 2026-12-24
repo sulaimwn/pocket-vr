@@ -330,9 +330,7 @@ final class Importer {
     private static Set<String> libraries(PackageInfo info, String kind) throws IOException {
         Set<String> names = new HashSet<>();
         try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
-            for (ZipEntry entry : Collections.list(zip.entries()))
-                if (entry.getName().startsWith(kind) && entry.getName().endsWith(".so") && entry.getName().indexOf('/', kind.length()) < 0)
-                    names.add(entry.getName().substring(entry.getName().lastIndexOf('/') + 1));
+            for (ZipEntry entry : Collections.list(zip.entries())) if (Game.library(entry.getName(), kind) != null) names.add(Game.library(entry.getName(), kind));
         }
         return names;
     }

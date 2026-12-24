@@ -79,6 +79,12 @@ final class Game {
     boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
+    /** The library that an entry of an APK is, for a processor whose folder begins like this; null for anything else. */
+    static String library(String entry, String folder) {
+        // lib/<processor>/<library>: Android takes none from deeper down.
+        return entry.startsWith(folder) && entry.endsWith(".so") && entry.split("/").length == 3 ? entry.substring(entry.lastIndexOf('/') + 1) : null;
+    }
+
     static File all(File appData) { return new File(appData, "files/games"); }
     private static File selection(File appData) { return new File(appData, "files/selected"); }
 

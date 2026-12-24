@@ -34,6 +34,7 @@ public final class ProfileTest {
         layouts();
         store();
         guesses();
+        libraries();
         System.out.println(checks + " checks, " + wrong + " wrong");
         if (wrong > 0) System.exit(1);
     }
@@ -332,6 +333,17 @@ public final class ProfileTest {
         }
         check(Profiles.get(home, "../../x") == null && Profiles.get(home, null) == null, "no such profile");
         for (File file : new File(home, "files/controls").listFiles()) file.delete();
+    }
+
+    /** Which files of an APK are its libraries: once the 32-bit ones were not found, and every such game was refused. */
+    private static void libraries() {
+        String narrow = "lib/armeabi", wide = "lib/arm64-v8a/";
+        same(Game.library("lib/armeabi-v7a/libgame.so", narrow), "libgame.so", "a 32-bit library");
+        same(Game.library("lib/armeabi/libgame.so", narrow), "libgame.so", "one for the oldest processors");
+        same(Game.library("lib/arm64-v8a/libgame.so", wide), "libgame.so", "a 64-bit one");
+        for (String other : new String[] {"lib/armeabi-v7a/libgame.so", "lib/arm64-v8a/deeper/libgame.so", "lib/arm64-v8a/notes.txt", "assets/lib/arm64-v8a/libgame.so", "lib/arm64-v8a/"})
+            check(Game.library(other, wide) == null, other + " is no 64-bit library");
+        check(Game.library("lib/arm64-v8a/libgame.so", narrow) == null && Game.library("lib/armeabi-v7a/x/libgame.so", narrow) == null, "nor a 32-bit one");
     }
 
     private static void guesses() {

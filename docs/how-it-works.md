@@ -31,7 +31,7 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   button maker. `tests/rig_test.cpp`, `tests/ProfileTest.java` and `tests/touch` need no phone.
   "Build and test" does so on GitHub for every push, with the free games of `tests/games.json` that the
   commit's message names ("[games: rtcw lambda]", or "[games]" for all but the conformance test and those marked
-  "beyond"); "Play some games" plays a few
+  "beyond"; without a word, one 32-bit game); "Play some games" plays a few
   with a build that is there already, traced and repeated as wanted.
 - `tools/build.sh`: builds `out/pocket-vr.apk` and the demo games.
 
