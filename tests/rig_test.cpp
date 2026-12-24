@@ -480,14 +480,16 @@ TEST_CASE("a slash swings the way it is told, and to and fro without") {
     rig.end(Move::slash, x, y);
     XrVector3f fastest{};
     float widest = 0;
-    RigState first = clock.run(4);
-    for (int i = 0; i < 24; ++i) {
+    // Only the cut: a hand told a way is first raised on that side.
+    const auto first = clock.run(x == 0 && y == 0 ? 4 : 9);
+    for (int i = 0; i < 12; ++i) {
       const auto s = clock.run();
       if (length(s.hands[1].linear) > length(fastest)) fastest = s.hands[1].linear;
       widest = std::max(widest, std::acos(std::clamp(dot(forward(first.hands[1].aim.orientation), forward(s.hands[1].aim.orientation)), -1.f, 1.f)));
     }
     CHECK(length(fastest) > 3);
     CHECK(widest > 100 * kPi / 180);
+    clock.run(20);
     return normalized(fastest);
   };
   // Raised on another side, the blade goes round what is in front of the player.
