@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- An OpenXR game for tools/play_test.py: a NativeActivity with
+<!-- An OpenXR game for tests/open_test.py: a NativeActivity with
      what a Quest manifest has that a phone lacks. @SUFFIX@ names its graphics API. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.flatplay.demo.@SUFFIX@"

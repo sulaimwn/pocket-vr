@@ -907,7 +907,8 @@ VRAPI(float) vrapi_GetSystemStatusFloat(const Java*, int status) { return status
 VRAPI(bool) vrapi_GetPropertyInt(const Java*, int property, int* out) {
   Lock lock(g_lock);
   if (!out) return false;
-  *out = property == 24 ? 2 : vr().properties[property];  // 24: the hand used last
+  // 24: the device used last, by the number it has in the list (vrapi_EnumerateInputDevices): the right one.
+  *out = property == 24 ? (remote() ? 0 : bare_hands() ? 4 : 2) : vr().properties[property];
   return true;
 }
 VRAPI(void) vrapi_SetPropertyInt(const Java*, int property, int value) {

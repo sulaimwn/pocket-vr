@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  */
 final class Extra {
     // Unreal's may be more than two. A phone's browser writes (1) into the name of a second download, and some sites a number.
-    private static final Pattern NAME = Pattern.compile("(main|patch|overflow\\d+)\\.(?:(\\d+)\\.)?([\\w.]+?)(?:-\\d{1,3})?(?: ?\\(\\d+\\))?\\.obb", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NAME = Pattern.compile("(main|patch|overflow\\d+)\\.(?:(\\d+)\\.)?([a-z_][\\w.]*?)(?:-\\d{1,3})?(?: ?\\(\\d+\\))?\\.obb", Pattern.CASE_INSENSITIVE);
     private static final String PART = "(?:\\.part\\d+)";  // of a file in several pieces, after the game's name
     // Other files that belong there, in an archive with the folders as they are on a headset. No name may lead out of its folder.
     private static final String FILE = "((?:(?!\\.\\.?/)[^/]+/)*(?!\\.\\.?$)[^/]+)";
@@ -74,9 +74,12 @@ final class Extra {
 
     /** One with a name of another kind that says its game all the same; null when it says none that is here. */
     static Extra naming(Context context, String name) {
+        if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) return null;  // a game whose download went wrong
         for (Game game : Game.every(context.getDataDir()))
-            if (Pattern.compile("(?:^|\\W)" + Pattern.quote(game.name) + PART + "?(?:-\\d{1,3})?(?: ?\\(\\d+\\))?\\.\\w+$", Pattern.CASE_INSENSITIVE).matcher(name).find())
-                return new Extra(plain(name), game.name, null, null);
+            if (Pattern.compile("(?:^|\\W)" + Pattern.quote(game.name) + PART + "?(?:-\\d{1,3})?(?: ?\\(\\d+\\))?\\.\\w+$", Pattern.CASE_INSENSITIVE).matcher(name).find()) {
+                Extra main = main(context, name, game);  // <package>.obb
+                return main != null ? main : new Extra(plain(name), game.name, null, null);
+            }
         return null;
     }
 
@@ -163,10 +166,22 @@ final class Extra {
         }
     }
 
-    /** The files go with their game. */
+    /** The files that settle() put there go with their game. Others there are the player's own. */
     static void remove(String game) {
-        for (File file : files(unreals(game))) file.delete();
+        for (File file : files(unreals(game))) {
+            Extra extra = of(file.getName());
+            if (extra != null && extra.kind != null) file.delete();
+        }
         unreals(game).delete();  // only when nothing is left in it
+    }
+
+    /** Copies that were cut short when Android ended this app. Not while a game is being added. */
+    static void clean(Context context) {
+        for (Game game : Game.every(context.getDataDir())) {
+            File folder = folder(context, game.name);
+            File[] halves = folder == null ? null : folder.listFiles(file -> file.getName().endsWith(HALF));
+            if (halves != null) for (File half : halves) half.delete();
+        }
     }
 
     // The name may have other letters large or small than the game's, or go on after it (main.<package>.part0.obb).

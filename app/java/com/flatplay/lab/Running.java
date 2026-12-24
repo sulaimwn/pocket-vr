@@ -59,7 +59,7 @@ final class Running {
      *  /proc does not tell: Android hides an app's processes from one another there. */
     static int process(File appData) {
         int pid = last(appData);
-        if (pid == 0) return 0;
+        if (pid == 0 || pid == android.os.Process.myPid()) return 0;  // numbers are used again, after a restart of the phone from the start
         try {
             Os.kill(pid, 0);  // sends nothing, only asks; other apps' processes answer no
             return pid;

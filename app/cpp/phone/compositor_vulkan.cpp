@@ -339,7 +339,7 @@ class VulkanCompositor final : public Compositor {
   bool bottom_up() const override { return false; }
   XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count) override {
     if (!count && std::ranges::find(formats_, info.format) == formats_.end()) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
-    // A cube is made for the games that ask for one, and never drawn (layers.cpp).
+    // A cube's sides are drawn as six pictures (layers.cpp).
     const bool cube = info.faceCount == 6 && info.arraySize == 1 && info.width == info.height;
     if ((info.faceCount != 1 && !cube) || info.sampleCount != 1 ||
         (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))

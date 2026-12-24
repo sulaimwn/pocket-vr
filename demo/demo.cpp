@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A small OpenXR game that draws coloured squares at known places, so a
-// screenshot shows whether the phone runtime (src/phone_runtime) puts the eye,
+// screenshot shows whether the phone runtime (app/cpp/phone) puts the eye,
 // the hands and the layers where they belong, and logs the input it gets.
 //
 // Straight ahead red, right green, left blue, behind yellow, above white, a

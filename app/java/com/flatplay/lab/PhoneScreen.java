@@ -114,7 +114,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             firstAt = System.nanoTime();
             firstCount = PhoneRuntime.pictures();
         }
-        if (controls != null) feel.on(a, controls);
+        if (controls != null && a == activity) feel.on(a, controls);  // not for a page that the game opened over it
+        else feel.stop();
         if (controls != null && editor == null && settings.stale()) {  // it was changed in the library meanwhile
             settings.reload();
             controls.load(settings.profile());

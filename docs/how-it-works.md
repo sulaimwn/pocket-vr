@@ -5,15 +5,14 @@ full-screen view, with touch controls in place of the headset and controllers.
 A game opens inside this app. Its file is not changed and nothing is installed.
 
 - `app/java`: the library (`MainActivity`, `LibraryView`, `Importer`), the container that opens a
-  game, and the phone's screen and controls (`Phone*`).
+  game, the phone's screen (`PhoneScreen`), and the controls with their profiles and the button maker
+  ([controls.md](controls.md)).
 - `app/cpp/phone`: the headset a phone stands in for. An OpenXR runtime that is its own loader, and
   VrApi, the system Quest games used before (`vrapi.cpp`), on the same head, hands and screen.
   Which parts of it games lean on was learnt from [Venture](https://github.com/Villagers654/Venture)
   (GPL-3.0); none of the headset maker's files are used, and a few files are from Venture ([provenance](provenance.md)).
-  What a finger, the gyroscope or a gamepad does to the head and hands is in `rig.cpp`, also the moves of a
-  whole arm: a throw is a straight line at an even speed around the moment the hand opens, because games
-  measure the hand's speed there in different ways. It is as long as an arm allows, and the hand rests before
-  it: Unity's kit for VR takes the mean of the last quarter of a second.
+  What a finger, the gyroscope or a gamepad does to the head and hands is in `rig.cpp`; the moves that a
+  button plays, from crouching to reloading, are tables in `moves.cpp`.
 - 32-bit games run through a translator, a library from the owner's fork of Venture
   (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
   each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,
@@ -26,7 +25,8 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   the linker keeps a library's calls, `imports.cpp`). That also lets Unreal's games find theirs without
   access to all files, and save in a folder of their own instead of the one such games share there.
 - `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
-  `tests/open_test.py` opens these and real games on an emulator.
+  `tests/open_test.py` opens these and real games on an emulator, and walks through the settings and the
+  button maker. `tests/rig_test.cpp` and `tests/ProfileTest.java` need no phone.
   "Build and test" does so on GitHub for every push, with the free games of `tests/games.json` that the
   commit's message names ("[games: rtcw lambda]", or "[games]" for all); "Play some games" plays a few
   with a build that is there already, traced and repeated as wanted.

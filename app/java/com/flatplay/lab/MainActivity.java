@@ -127,11 +127,13 @@ public final class MainActivity extends Activity {
 
     private final Runnable redraw = () -> { if (!busy) show(); };
 
-    // For the tests: --es add <file, or demo> and --es open <package>. They come by another
-    // name of this screen, which a store build leaves out and only a computer over adb may use.
+    // For the tests: --es add <file, or demo>, --es open <package> and --es controls <profile>. They come by
+    // another name of this screen, which a store build leaves out and only a computer over adb may use.
+    private String ordered;  // the profile for the game that is opened next
     private void orders(Intent intent) {
         if (intent.getComponent() == null || !intent.getComponent().getClassName().equals("com.flatplay.lab.Orders")) return;
         String file = intent.getStringExtra("add"), open = intent.getStringExtra("open");
+        ordered = intent.getStringExtra("controls");
         if (file != null) {
             List<Item> items = new ArrayList<>();
             for (String one : file.split(",")) items.add(new Item(() -> one.equals("demo") ? getAssets().open("demo.apk") : new FileInputStream(one), one, 0));
@@ -513,8 +515,7 @@ public final class MainActivity extends Activity {
         if (busy) return;
         work("Removing " + game.label + "...");
         new Thread(() -> {
-            Game selected = Game.selected(getDataDir());
-            if (selected != null && selected.name.equals(game.name)) stopGame();
+            stopGame(game.name);
             Importer.delete(game.home);
             Extra.remove(game.name);
             getSharedPreferences("asked", 0).edit().remove(game.name).apply();
@@ -545,6 +546,12 @@ public final class MainActivity extends Activity {
             Log.w("FlatPlay", "no such game");
             return;
         }
+        if (ordered != null) try {
+            Profiles.choose(getDataDir(), game.name, ordered);
+        } catch (IOException e) {
+            Log.w("FlatPlay", "choosing controls", e);
+        }
+        ordered = null;
         work("Opening " + game.label + "...");
         new Thread(() -> {
             // Each game gets a process of its own, made for it. Sent while the last one
@@ -595,11 +602,13 @@ public final class MainActivity extends Activity {
 
     // Its first screen may be gone by now: whichever is there comes back.
     private void resume() {
-        for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) {
+        for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) try {
             Intent first = task.getTaskInfo().baseIntent;
             if (first.getComponent() == null || !first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) continue;
             task.moveToFront();
             return;
+        } catch (IllegalArgumentException gone) {
+            // It ended just now.
         }
         startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
@@ -697,6 +706,11 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** The same, when it is this one that runs. */
+    private void stopGame(String name) {
+        Game selected = Game.selected(getDataDir());
+        if (selected != null && selected.name.equals(name)) stopGame();
+    }
     /** Ends the game's process and waits until it is gone. Not on the main thread. */
     private void stopGame() {
         Running.stopServices(this);

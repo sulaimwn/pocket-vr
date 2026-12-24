@@ -14,6 +14,7 @@ import java.nio.file.Files;
 final class Trouble {
     private Trouble() {}
 
+    private static final java.util.List<Integer> CRASHES = java.util.Arrays.asList(4, 5, 6, 7, 8, 11, 31);  // the signals of an error in native code
     private static final long SOON = 120_000;  // milliseconds: later than that it was more likely the player
 
     private static File seen(Context context) { return new File(context.getDataDir(), "files/seen.pid"); }
@@ -32,18 +33,25 @@ final class Trouble {
         return report.contains("(" + game.name + ")") && !report.contains("picture is on the screen");
     }
 
+    // The one that the report is about: another may have been chosen since, and not begun.
+    private static Game played(File data, String report) {
+        if (report.isEmpty()) return Game.selected(data);
+        for (Game game : Game.every(data)) if (report.contains("(" + game.name + ")")) return game;
+        return null;
+    }
+
     /** Null when there is nothing to tell. */
     static String of(Context context) {
         File data = context.getDataDir();
         int pid = Running.last(data);
-        Game game = Game.selected(data);
+        String report = Report.read(data);
+        Game game = played(data, report);
         if (pid == 0 || game == null || Running.process(data) != 0) return null;
         try {
             if (new String(Files.readAllBytes(seen(context).toPath()), StandardCharsets.UTF_8).equals(Integer.toString(pid))) return null;
         } catch (IOException never) {
             // Nothing was dismissed yet.
         }
-        String report = Report.read(data);
         if (report.contains("no way to open this game")) return game.label + " starts in a way Pocket VR can't open yet.";
         ApplicationExitInfo end = Build.VERSION.SDK_INT >= 30 ? FullReport.end(context) : null;
         int why = end == null ? 0 : end.getReason();
@@ -56,7 +64,7 @@ final class Trouble {
         if (report.contains("closed itself before") || why == ApplicationExitInfo.REASON_EXIT_SELF && !report.contains("picture is on the screen"))
             return game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
         if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
-                || why == ApplicationExitInfo.REASON_CRASH_NATIVE) return game.label + " crashed.";
+                || why == ApplicationExitInfo.REASON_CRASH_NATIVE || why == ApplicationExitInfo.REASON_SIGNALED && CRASHES.contains(end.getStatus())) return game.label + " crashed.";
         if (why == ApplicationExitInfo.REASON_ANR) return game.label + " stopped answering, so Android closed it.";
         if (why == ApplicationExitInfo.REASON_LOW_MEMORY) return "Android closed " + game.label + " because it needed the memory.";
         return null;

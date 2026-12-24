@@ -6,6 +6,7 @@
 #include "phone/runtime.h"
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
 
 namespace flat::phone {
@@ -406,12 +407,17 @@ std::vector<int> haptic_hands(const Session& session, const XrHapticActionInfo& 
   return out;
 }
 }  // namespace
+// The hands that the phone's one motor shakes for, a bit each: the one that shook last.
+static std::atomic<unsigned> g_shaken{0};
 void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude) {
   const int milliseconds = nanoseconds <= 0 ? 15 : int(std::clamp<std::int64_t>(nanoseconds / 1'000'000, 10, 2000));
   const int strength = int(std::clamp(amplitude, 0.f, 1.f) * 255);
   if (strength <= 0) return;
   for (const int hand : hands)
     if (rig().touched(hand)) PHONE_LOG("the %s hand touched something", hand ? "right" : "left");
+  unsigned all = 0;
+  for (const int hand : hands) all |= 1u << hand;
+  g_shaken = all;
   vibrate(milliseconds, strength);
 }
 namespace {
@@ -468,12 +474,15 @@ API sample_rate(XrSession handle, const XrHapticActionInfo* info, XrDevicePcmSam
   return XR_SUCCESS;
 }
 API stop_haptics(XrSession handle, const XrHapticActionInfo* info) {
+  unsigned stop = 0;
   {
     Lock lock(g_lock);
-    if (!get<Session>(handle)) return XR_ERROR_HANDLE_INVALID;
-    if (!info || !get<Action>(info->action)) return XR_ERROR_HANDLE_INVALID;
+    const auto session = get<Session>(handle);
+    const auto action = session && info ? get<Action>(info->action) : nullptr;
+    if (!action) return XR_ERROR_HANDLE_INVALID;
+    for (const int hand : haptic_hands(*session, *info, *action)) stop |= 1u << hand;
   }
-  vibrate(0, 0);
+  if (g_shaken & stop) vibrate(0, 0);  // the other hand goes on
   return XR_SUCCESS;
 }
 API bound_sources(XrSession handle, const XrBoundSourcesForActionEnumerateInfo* info, std::uint32_t capacity,

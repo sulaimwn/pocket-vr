@@ -3,7 +3,8 @@
 
 [games] in the commit's message means all of games.json, [games: bugdom vip] these. A run
 started by hand says so itself. Two kinds only come when they are named: the conformance test
-([games: cts]), and games that need more than GitHub's emulator has ("beyond").
+([games: cts]), and games that need more than GitHub's emulator has ("beyond"). One that
+spoils the emulator for others comes at the end of its machine ("last").
 """
 import json, os, re
 from pathlib import Path
@@ -14,5 +15,5 @@ asked = os.environ.get("ASKED") or " ".join(m or "all" for m in re.findall(r"\[g
 names = [name for word in asked.split() for name in ([g["name"] for g in about if "cts" not in g and "beyond" not in g] if word == "all" else [word])]
 unknown = [n for n in names if n not in known]
 if unknown: raise SystemExit(f"not in games.json: {unknown}")
-machines = -(-len(names) // 5)
-print("batches=" + json.dumps([" ".join(names[i::machines]) for i in range(machines)]))
+machines, last = -(-len(names) // 5), {g["name"] for g in about if g.get("last")}
+print("batches=" + json.dumps([" ".join(sorted(names[i::machines], key=last.__contains__)) for i in range(machines)]))

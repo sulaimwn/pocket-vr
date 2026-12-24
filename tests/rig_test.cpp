@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The headset and controllers a phone stands in for (src/phone/rig.h).
+// The headset and controllers a phone stands in for (app/cpp/phone/rig.h).
 #include "phone/components.h"
 #include "phone/hands.h"
 #include "phone/math.h"

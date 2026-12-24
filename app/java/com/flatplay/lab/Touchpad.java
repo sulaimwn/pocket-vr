@@ -42,7 +42,8 @@ final class Touchpad {
         if (asked != game.getClass()) listens = listens(asked = game.getClass());
         int news = now & ~before, gone = before & ~now;
         if (news == 0 && gone == 0 && step == 0) return;
-        before = now;
+        int later = step > 0 ? PRESSED : 0;  // a press that begins during a slide is news still when that is over
+        before = now & ~later | before & later;
         if (listens && (news & BACK) != 0) game.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
         if (listens && (gone & BACK) != 0) game.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
         if (step > 0) {

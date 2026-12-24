@@ -161,6 +161,7 @@ def demo(source, package, name):
     for _ in range(2):  # opens and closes
         sh("input keyevent KEYCODE_BACK"); time.sleep(2)
     if not until(r"FlatPlay *: the menu opens", 5): bad.append(f"{name}: Back does not open the menu")
+    hidden(name)
     forget()  # a game may have been away for a moment while it started
     sh("input keyevent KEYCODE_HOME")
     left = time.monotonic()
@@ -173,7 +174,15 @@ def demo(source, package, name):
     elif not until(r"FlatDemo.*state 5", 30): bad.append(f"{name}: continuing did not bring it back")
     pid = sh(f"pidof {APP}:game").strip()
     print(f"{name}: game process {pid}")
+    hidden(name)
     keep(name)
+
+
+def hidden(name):
+    """All of a demo's code is ours, as the app's is: none of it may call what Android hides."""
+    ours = sh(f"pidof {APP} {APP}:game").split()
+    for line in log().splitlines():
+        if "Accessing hidden" in line and line.split()[2] in ours: bad.append(f"{name}: a hidden Android call: {line[31:200]}")
 
 
 def crouches(name, x, y):
@@ -295,7 +304,7 @@ def screens():
     kept = sh(f"su 0 cat /data/data/{APP}/files/controls/my-controls.txt")
     if kept.count("tap crouch") != 2: bad.append("screens: the button made over the game was not kept")
     crouches("screens-game-again", 262, 110)
-    press(780, 63); press(379, 279, "profiles")
+    press(780, 63); press(607, 279, "profiles")
     for i in range(1, 9): sh("input swipe 780 600 780 200 300"); time.sleep(0.7)
     look("profiles-end")
     keep("screens")
@@ -367,9 +376,9 @@ def quake(apk):
         return bad.append("quake: it did not start")
     time.sleep(12); picture("quake-1-start")
     press(f"{w / 2 + 56 * d:.0f} {36 * d:.0f}"); time.sleep(3); picture("quake-2-menu")
-    press(right(106, 62)); time.sleep(3); press(right(106, 62)); time.sleep(16); picture("quake-3-new-game")
+    press(right(56, 62)); time.sleep(3); press(right(56, 62)); time.sleep(16); picture("quake-3-new-game")  # A, in the Shooter profile
     sh(f"input swipe {left(96, 92)} {left(96, 137)} 2500"); time.sleep(1); picture("quake-4-walked")
-    press(right(60, 222), 900); picture("quake-5-fired")
+    press(right(126, 112), 900); picture("quake-5-fired")
     sh(f"input swipe {w * 2 // 3} {h // 2} {w // 3} {h // 2} 800"); time.sleep(1); picture("quake-6-looked")
     keep("quake")
     if "player entered the game" not in sh("cat /sdcard/QuakeQuest/id1/qconsole.log"): bad.append("quake: no game was started")
@@ -404,7 +413,7 @@ def game(apk, data, flat=False):
     asked, wait = time.monotonic(), 240
     press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
     sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
-    orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it")
+    orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it", controls="standard")  # where the presses are
     over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
     if flat:
@@ -492,8 +501,8 @@ def games(names):
         for file in files: file.unlink()
         for name_ in about.get("props", {}): sh(f"setprop {name_} ''")
         results[name] = bad
+        (top / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")  # the next one may end the emulator
     out, bad = top, [f"{name}: {line}" for name, lines in results.items() for line in lines]
-    (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     for name, lines in results.items(): print(f"{name:14} {'; '.join(lines) or 'played'}")
 
 

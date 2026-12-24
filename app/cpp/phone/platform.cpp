@@ -119,7 +119,8 @@ std::uint64_t get_page(const char*, int type) { return answer_later(std::uint32_
 std::uint64_t ping() { return answer_later(kPing, true, "Net_Ping"); }
 // Where on this device a game keeps what Meta once copied to its servers. It is a folder like any other.
 std::uint64_t save_folder() {
-  if (g_folder.empty() || (mkdir(g_folder.c_str(), 0700) && errno != EEXIST)) return answer_later(kSaveFolder, true, "CloudStorage2_GetUserDirectoryPath");
+  const auto made = [](const std::string& folder) { return !mkdir(folder.c_str(), 0700) || errno == EEXIST; };
+  if (g_folder.empty() || !made(g_folder.substr(0, g_folder.rfind('/'))) || !made(g_folder)) return answer_later(kSaveFolder, true, "CloudStorage2_GetUserDirectoryPath");
   return answer_later(kSaveFolder, false, {}, g_folder);
 }
 const char* text_of(const Message* m) { return m ? m->text.c_str() : ""; }

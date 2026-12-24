@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -73,13 +74,13 @@ final class Importer {
 
     interface Progress { void at(long bytes); }
 
-    /** `replacing` is run before a game that is there already gives way to this copy. */
-    static Game add(Context context, InputStream source, Progress progress, Runnable replacing) throws IOException, Refused {
+    /** `replacing` hears its package name before a game that is there already gives way to this copy. */
+    static Game add(Context context, InputStream source, Progress progress, Consumer<String> replacing) throws IOException, Refused {
         return add(context, source, progress, replacing, null, null);
     }
 
     /** The same for an archive that is said to be `owner`'s data: what is in it, or else it `itself`, as some games read it. */
-    static Game add(Context context, InputStream source, Progress progress, Runnable replacing, Game owner, Extra itself) throws IOException, Refused {
+    static Game add(Context context, InputStream source, Progress progress, Consumer<String> replacing, Game owner, Extra itself) throws IOException, Refused {
         File games = Game.all(context.getDataDir());
         games.mkdirs();
         BUSY.lock();
@@ -96,6 +97,7 @@ final class Importer {
         if (!BUSY.tryLock()) return;  // a game is being added right now
         try {
             finish(Game.all(context.getDataDir()));
+            Extra.clean(context);
         } finally {
             BUSY.unlock();
         }
@@ -121,7 +123,7 @@ final class Importer {
         }
     }
 
-    private static Game add(Context context, File games, InputStream source, Progress progress, Runnable replacing, Game owner, Extra itself)
+    private static Game add(Context context, File games, InputStream source, Progress progress, Consumer<String> replacing, Game owner, Extra itself)
             throws IOException, Refused {
         // A new name each time: Android remembers a file's contents by where it is,
         // and would answer with the last game added.
@@ -146,7 +148,7 @@ final class Importer {
             // A newer copy of a game keeps what it saved. Until the new copy is in
             // place the saves stay where they are.
             File before = new File(games, REPLACED + name);
-            if (home.exists()) replacing.run();
+            if (home.exists()) replacing.accept(name);
             if (home.exists() && !home.renameTo(before)) throw new IOException("the game's older copy is in use");
             if (!incoming.renameTo(home)) {
                 before.renameTo(home);
@@ -191,7 +193,7 @@ final class Importer {
         return games;
     }
 
-    private static Game addAll(Context context, File games, File archive, List<String> inside, Progress progress, Runnable replacing, Game owner)
+    private static Game addAll(Context context, File games, File archive, List<String> inside, Progress progress, Consumer<String> replacing, Game owner)
             throws IOException, Refused {
         Game last = null, game = owner;
         Refused first = null;
@@ -199,8 +201,9 @@ final class Importer {
             for (String as : inside) {
                 String name = place(as);
                 try (InputStream in = zip.getInputStream(zip.getEntry(as))) {
-                    Extra extra = Extra.of(name);
-                    if (extra == null && owner != null) extra = Extra.within(name, owner);
+                    boolean game_ = name.toLowerCase(Locale.ROOT).endsWith(".apk") && !Extra.isData(name);  // as inside() sorts them
+                    Extra extra = game_ ? null : Extra.of(name);
+                    if (extra == null && owner != null && !game_) extra = Extra.within(name, owner);
                     if (extra == null && Extra.isLoose(name)) {
                         if (game == null) continue;  // it was refused
                         extra = Extra.of(name, game);
@@ -312,7 +315,7 @@ final class Importer {
         Set<String> names = new HashSet<>();
         try (ZipFile zip = new ZipFile(info.applicationInfo.sourceDir)) {
             for (ZipEntry entry : Collections.list(zip.entries()))
-                if (entry.getName().startsWith(kind) && entry.getName().endsWith(".so"))
+                if (entry.getName().startsWith(kind) && entry.getName().endsWith(".so") && entry.getName().indexOf('/', kind.length()) < 0)
                     names.add(entry.getName().substring(entry.getName().lastIndexOf('/') + 1));
         }
         return names;
@@ -370,6 +373,9 @@ final class Importer {
                 if (narrow.isEmpty()) throw new Refused("This game has no code for this phone.");
                 if (!new File(context.getApplicationInfo().nativeLibraryDir, Names.TRANSLATOR).exists())
                     throw new Refused("This is a 32-bit game, which this version of Pocket VR cannot play.");
+                // The translator guards memory by the pages of 4 KB that 32-bit code counts on.
+                if (android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) != 4096)
+                    throw new Refused("This is a 32-bit game. It needs a phone whose memory has pages of 4 KB, and this one's are larger.");
             }
             boolean prepared = names.contains("libventure_phone_runtime.so");
             File libraries = new File(folder, "lib");
