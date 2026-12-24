@@ -379,14 +379,16 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onSensorChanged(SensorEvent event) {
         long last = gyroTime;
         gyroTime = event.timestamp;
-        if (!settings.gyro || last == 0 || menu != null || activity == null) return;
+        int wrist = controls == null ? -1 : controls.wrist();
+        if (!settings.gyro && wrist < 0 || last == 0 || menu != null || activity == null) return;
         float dt = Math.min((event.timestamp - last) * 1e-9f, 0.05f);
         // The sensor's axes are the phone's, held upright; the game is held on its side.
         int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
         float x = event.values[0], y = event.values[1];
         float yaw = rotation == Surface.ROTATION_90 ? x : rotation == Surface.ROTATION_270 ? -x : y;
         float pitch = rotation == Surface.ROTATION_90 ? -y : rotation == Surface.ROTATION_270 ? y : x;
-        PhoneRuntime.look(yaw * dt, pitch * dt);
+        if (wrist >= 0) PhoneRuntime.turn(wrist, pitch * dt * settings.wristSpeed, yaw * dt * settings.wristSpeed, event.values[2] * dt * settings.wristSpeed);
+        else PhoneRuntime.look(yaw * dt, pitch * dt);
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}

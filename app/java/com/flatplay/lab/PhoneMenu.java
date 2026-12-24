@@ -95,6 +95,15 @@ final class PhoneMenu {
         named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms, L3 jumps"},
                 () -> settings.leftStick, v -> settings.leftStick = v);
         toggle("Vibration", () -> settings.vibration, v -> settings.vibration = v);
+        heading("Arm moves");
+        toggle("Show buttons for arm moves", () -> settings.moves, v -> settings.moves = v);
+        note("Throw: hold longer for more, let go to throw where you look. Slash: tap, or swipe the button the way to cut. "
+                + "Block and Bow: hold. Wrist: hold and tilt the phone, or drag. Drag on Throw, Block or Bow to aim.");
+        chips(PhoneControls.MOVES);
+        named("Main hand", new String[] {"right", "left"}, () -> settings.leftHanded ? 1 : 0, v -> settings.leftHanded = v == 1);
+        slider("Throw strength", 0.4f, 2, "%.1f\u00d7", () -> settings.throwStrength, v -> settings.throwStrength = v);
+        slider("Wrist speed", 0.5f, 3, "%.1f\u00d7", () -> settings.wristSpeed, v -> settings.wristSpeed = v);
+        toggle("Bow: first take an arrow from the back", () -> settings.takesArrow, v -> settings.takesArrow = v);
         heading("Controls");
         toggle("Show touch controls", () -> settings.showControls, v -> settings.showControls = v);
         slider("Opacity", 0.1f, 1, "%.1f", () -> settings.opacity, v -> settings.opacity = v);
@@ -151,6 +160,34 @@ final class PhoneMenu {
             row.addView(views[i], place);
         }
         list.addView(row);
+    }
+
+    private void note(String text) {
+        TextView view = label(text, 13, 0xFFB0B4BC);
+        view.setPadding(0, px(4), 0, px(4));
+        list.addView(view);
+    }
+
+    // One small button for each: lit while it is there.
+    private void chips(String[] names) {
+        for (int from = 0; from < names.length; from += 3) {
+            View[] three = new View[Math.min(3, names.length - from)];
+            for (int i = 0; i < three.length; i++) {
+                int bit = 1 << from + i;
+                Button view = button(names[from + i], null);
+                view.setAlpha((settings.hiddenMoves & bit) == 0 ? 1 : 0.35f);
+                view.setContentDescription(names[from + i] + ((settings.hiddenMoves & bit) == 0 ? ", shown" : ", hidden"));
+                view.setOnClickListener(v -> {
+                    settings.hiddenMoves ^= bit;
+                    settings.save();
+                    boolean shown = (settings.hiddenMoves & bit) == 0;
+                    view.setAlpha(shown ? 1 : 0.35f);
+                    view.setContentDescription(view.getText() + (shown ? ", shown" : ", hidden"));
+                });
+                three[i] = view;
+            }
+            row(three);
+        }
     }
 
     private void slider(String name, float low, float high, String format, Get<Float> get, Set<Float> set) {

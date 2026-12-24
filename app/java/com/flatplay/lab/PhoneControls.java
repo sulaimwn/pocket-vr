@@ -20,7 +20,8 @@ import java.util.List;
  * The touch controls over the game: a controller's sticks and buttons, and the
  * rest of the screen. There a drag turns the head and a tap points the right
  * hand and pulls its trigger; with the hands chosen, each half of the screen
- * holds its hand where the finger is.
+ * holds its hand where the finger is. Buttons for moves of the whole arm (throw,
+ * slash and so on) and for the wrist come with one more.
  */
 @SuppressLint("ViewConstructor")
 final class PhoneControls extends View {
@@ -28,7 +29,11 @@ final class PhoneControls extends View {
         void openMenu();
     }
 
-    private static final int STICK = -1, MODE = -2, OPTIONS = -3, WALK = -4;
+    private static final int STICK = -1, MODE = -2, OPTIONS = -3, WALK = -4, SHOW_MOVES = -5, WRIST = -6;
+    private static final int MOVE = -20;  // and PhoneRuntime's number of the move
+    /** The buttons that come with "Moves": the moves in PhoneRuntime's order, then the wrist. */
+    static final String[] MOVES = {"Throw", "Slash", "Punch", "Block", "Bow", "Wrist"};
+    private static final long FULL_THROW_MILLIS = 700;  // rig.cpp's kFullThrow
     private static final long TAP_MILLIS = 220, LATCH_MILLIS = 250, AGAIN_MILLIS = 300;
 
     private static final class Control {
@@ -41,6 +46,7 @@ final class PhoneControls extends View {
         float x, y, r;        // pixels
         float dx, dy;         // a stick's tilt
         boolean pressed, latched;
+        int moves;            // the hand that makes its move
         long since;
 
         Control(String name, String label, int kind, int hand, float radius, String side, float homeX, float homeY) {
@@ -64,6 +70,7 @@ final class PhoneControls extends View {
         boolean moved, grabs;
         int hand = -1;  // the hand it holds
         int arm = -1;   // the arm it reaches and pulls with
+        boolean done;   // its slash is on the way, or another finger had the button first
     }
 
     private final Control[] controls = {
@@ -83,6 +90,13 @@ final class PhoneControls extends View {
         new Control("walk", "Walk", WALK, 0, 24, "middle", -100, -36),  // only in a room (mixed reality)
         new Control("mode", "Look", MODE, 0, 24, "middle", -34, -36),
         new Control("options", "\u2699", OPTIONS, 0, 20, "middle", 34, -36),
+        new Control("moves", "Moves", SHOW_MOVES, 0, 24, "middle", 152, -36),
+        new Control("throw", MOVES[0], MOVE + PhoneRuntime.THROW, 1, 26, "right", 290, 92),
+        new Control("slash", MOVES[1], MOVE + PhoneRuntime.SLASH, 1, 26, "right", 280, 156),
+        new Control("punch", MOVES[2], MOVE + PhoneRuntime.PUNCH, 1, 26, "right", 214, 194),
+        new Control("block", MOVES[3], MOVE + PhoneRuntime.BLOCK, 0, 26, "left", 268, 88),
+        new Control("bow", MOVES[4], MOVE + PhoneRuntime.BOW, 0, 26, "left", 268, 150),
+        new Control("wrist", MOVES[5], WRIST, 0, 26, "left", 206, 220),
     };
 
     private final PhoneSettings settings;
@@ -93,6 +107,7 @@ final class PhoneControls extends View {
     private final SparseArray<Finger> fingers = new SparseArray<>();
     private final long[] lifted = new long[2];
     private boolean hands, editing;
+    private int wrist = -1, lastPunch = -1;
 
     PhoneControls(Context context, PhoneSettings settings, Host host) {
         super(context);
@@ -142,6 +157,8 @@ final class PhoneControls extends View {
 
     private boolean shown(Control c) {
         if (c.kind == WALK && !settings.room) return false;
+        int move = c.kind == WRIST ? MOVES.length - 1 : c.kind >= MOVE && c.kind < MOVE + MOVES.length - 1 ? c.kind - MOVE : -1;
+        if (move >= 0 && (!settings.moves || (settings.hiddenMoves & 1 << move) != 0)) return false;
         return editing || settings.showControls || c.kind == OPTIONS || c.kind == MODE || c.kind == WALK;
     }
 
@@ -150,7 +167,7 @@ final class PhoneControls extends View {
         int alpha = Math.round(255 * settings.opacity);
         for (Control c : controls) {
             if (!shown(c)) continue;
-            boolean on = c.pressed || c.latched || (c.kind == MODE && hands) || (c.kind == WALK && settings.leftStick == PhoneRuntime.STICK_WALKS);
+            boolean on = c.pressed || c.latched || (c.kind == SHOW_MOVES && settings.moves) || (c.kind == MODE && hands) || (c.kind == WALK && settings.leftStick == PhoneRuntime.STICK_WALKS);
             fill.setColor(on ? Color.WHITE : Color.BLACK);
             fill.setAlpha(on ? alpha * 6 / 10 : alpha / 3);
             line.setColor(editing ? Color.YELLOW : Color.WHITE);
@@ -162,6 +179,14 @@ final class PhoneControls extends View {
                 fill.setAlpha(alpha * 7 / 10);
                 canvas.drawCircle(c.x + c.dx * c.r * 0.6f, c.y - c.dy * c.r * 0.6f, c.r * 0.42f, fill);
                 continue;
+            }
+            if (c.kind == MOVE + PhoneRuntime.THROW && c.pressed) {  // how strong it is by now
+                float part = Math.min(1, (float) (SystemClock.uptimeMillis() - c.since) / FULL_THROW_MILLIS);
+                line.setAlpha(255);
+                line.setStrokeWidth(4 * dp);
+                canvas.drawArc(c.x - c.r, c.y - c.r, c.x + c.r, c.y + c.r, -90, 360 * part, false, line);
+                line.setStrokeWidth(1.5f * dp);
+                if (part < 1) postInvalidateOnAnimation();
             }
             text.setColor(on ? Color.BLACK : Color.WHITE);
             text.setAlpha(Math.min(255, alpha + 60));
@@ -275,6 +300,25 @@ final class PhoneControls extends View {
             fingers.put(id, finger);
             settings.leftStick = settings.leftStick == PhoneRuntime.STICK_WALKS ? PhoneRuntime.STICK_GAME : PhoneRuntime.STICK_WALKS;
             settings.save();
+        } else if (c.kind == SHOW_MOVES) {
+            settings.moves = !settings.moves;  // what the hands hold stays in them
+            settings.save();
+        } else if (c.kind == WRIST) {
+            finger.done = c.pressed;  // another finger is on it
+            if (finger.done) return;
+            c.pressed = true;
+            wrist = mainHand();
+        } else if (c.kind <= MOVE + PhoneRuntime.BOW && c.kind >= MOVE) {
+            finger.done = c.pressed;
+            if (finger.done) return;
+            c.pressed = true;
+            c.since = finger.start;
+            int move = c.kind - MOVE, hand = mainHand();
+            // Punches come from both hands in turn. With something in one of them, that one stabs.
+            if (move == PhoneRuntime.PUNCH && !holds(0) && !holds(1)) hand = lastPunch < 0 ? hand : 1 - lastPunch;
+            if (move == PhoneRuntime.PUNCH) lastPunch = hand;
+            c.moves = hand;
+            PhoneRuntime.begin(move, hand);
         } else if (c.kind >= 0) {
             c.since = finger.start;
             c.pressed = true;
@@ -285,6 +329,35 @@ final class PhoneControls extends View {
                 PhoneRuntime.reach(c.hand, c.hand == 0 ? -0.04f : 0.04f, 0);
             }
         }
+    }
+
+    /** The hand whose wrist the phone's own turning moves now, or -1. */
+    int wrist() { return wrist; }
+
+    private boolean holds(int hand) {
+        Control c = grip(hand);
+        return c.pressed || c.latched;
+    }
+
+    // The one that holds something, or the player's better one.
+    private int mainHand() {
+        return holds(0) != holds(1) ? holds(0) ? 0 : 1 : settings.leftHanded ? 0 : 1;
+    }
+
+    // What a hand held by a tap on its grip is let go in the move (rig.cpp), not by the next tap.
+    private void unlatch(int hand) {
+        Control c = grip(hand);
+        if (!c.latched) return;
+        c.latched = false;
+        PhoneRuntime.button(PhoneRuntime.TOUCH, c.kind, 0);
+    }
+
+    // The player lets go of a move's button, or swiped it: (x, y) is the way, y up.
+    private void finish(Control c, float x, float y) {
+        int move = c.kind - MOVE;
+        c.pressed = false;
+        PhoneRuntime.end(move, x, y);
+        if (move == PhoneRuntime.THROW || move == PhoneRuntime.BOW) unlatch(c.moves);
     }
 
     private static boolean grips(Control c) { return c.kind == PhoneRuntime.LEFT_GRIP || c.kind == PhoneRuntime.RIGHT_GRIP; }
@@ -321,7 +394,16 @@ final class PhoneControls extends View {
             PhoneRuntime.stick(PhoneRuntime.TOUCH, c.hand, tiltX, tiltY);
         } else if (finger.hand >= 0) {
             PhoneRuntime.hold(finger.hand, across(x), upward(y));
-        } else if (c == null && finger.moved) {
+        } else if (c != null && c.kind == WRIST) {
+            // Also for phones that do not feel themselves turn: across like a key, up and down.
+            float turn = 2.5f * settings.wristSpeed / getHeight();
+            if (!finger.done && wrist >= 0) PhoneRuntime.turn(wrist, -dy * turn, 0, -dx * turn);
+        } else if (c != null && c.kind == MOVE + PhoneRuntime.SLASH) {
+            float wayX = x - finger.startX, wayY = finger.startY - y;
+            if (finger.done || Math.hypot(wayX, wayY) < 14 * dp) return;
+            finger.done = true;
+            finish(c, wayX, wayY);
+        } else if ((c == null || c.kind >= MOVE && c.kind <= MOVE + PhoneRuntime.BOW && !finger.done) && finger.moved) {
             // Across the whole screen: about the width of what it shows.
             float turn = (float) Math.toRadians(settings.fov) / getHeight() * 1.6f * settings.lookSpeed;
             PhoneRuntime.look(-dx * turn, -dy * turn);
@@ -355,6 +437,13 @@ final class PhoneControls extends View {
             PhoneRuntime.stick(PhoneRuntime.TOUCH, c.hand, 0, 0);
         } else if (c.kind == OPTIONS) {
             host.openMenu();
+        } else if (c.kind == WRIST) {
+            if (finger.done) return;
+            c.pressed = false;
+            if (wrist >= 0) PhoneRuntime.straighten(wrist);
+            wrist = -1;
+        } else if (c.kind >= MOVE && c.kind <= MOVE + PhoneRuntime.BOW) {
+            if (!finger.done) finish(c, 0, 0);
         } else if (c.kind >= 0) {
             c.pressed = false;
             boolean grip = grips(c) && !settings.climbs;
@@ -389,6 +478,8 @@ final class PhoneControls extends View {
         PhoneRuntime.release(1);
         PhoneRuntime.let(0);
         PhoneRuntime.let(1);
+        PhoneRuntime.drop();
+        wrist = lastPunch = -1;
         invalidate();
     }
 }

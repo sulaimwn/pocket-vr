@@ -14,7 +14,8 @@ final class PhoneRuntime {
     static final int LEFT_TRIGGER = 0, RIGHT_TRIGGER = 1, LEFT_GRIP = 2, RIGHT_GRIP = 3, X = 4, Y = 5, A = 6, B = 7,
             LEFT_STICK = 8, RIGHT_STICK = 9, MENU = 10, BUTTONS = 11;
     static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4,
-            ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7, HEADSET = 8, REMOTE = 9;
+            ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7, HEADSET = 8, REMOTE = 9, THROW_STRENGTH = 10, TAKES_ARROW = 11;
+    static final int THROW = 0, SLASH = 1, PUNCH = 2, BLOCK = 3, BOW = 4;
     static final int STICK_GAME = 0, STICK_WALKS = 1, STICK_SWINGS_ARMS = 2;
 
     static volatile boolean vibration = true;
@@ -78,6 +79,15 @@ final class PhoneRuntime {
     static native void poke(float x, float y);
     static native void pull(int hand, float across, float up);
     static native void let(int hand);
+    /** A move of the whole arm, which this hand makes or leads (rig.h). */
+    static native void begin(int move, int hand);
+    /** Its button is let go; a slash goes the way (x, y), y up, or to and fro without one. */
+    static native void end(int move, float x, float y);
+    /** All moves stop where they are, and nothing is thrown. */
+    static native void drop();
+    /** The wrist turns by these angles about the view's axes: right, up, towards the player. */
+    static native void turn(int hand, float x, float y, float z);
+    static native void straighten(int hand);
     static native void tap(float x, float y);
     /** What the remote does that a game may take for the headset's own touchpad (Touchpad); 0 for most games. */
     static native int pad();

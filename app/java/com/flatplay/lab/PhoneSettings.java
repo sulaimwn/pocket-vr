@@ -12,9 +12,12 @@ import java.io.File;
 final class PhoneSettings {
     private final SharedPreferences store;
 
-    float lookSpeed, fov, height, reach, pull, opacity, scale;
+    float lookSpeed, fov, height, reach, pull, opacity, scale, throwStrength, wristSpeed;
     boolean gyro, latchGrips, vibration, padLooks, showControls;
     boolean climbs;  // the grips reach out, hold on and pull; a tap pokes
+    boolean moves;   // the buttons for moves of the whole arm are there
+    boolean leftHanded, takesArrow;
+    int hiddenMoves; // a bit for each the player does not want (PhoneControls.MOVES)
     boolean room;    // the game is told of a room around the player, for mixed reality
     int rate, lines, leftStick;
     int hands;               // what the player holds: 0 the controllers, 1 nothing, 2 the one remote of Gear VR and Oculus Go
@@ -59,6 +62,12 @@ final class PhoneSettings {
         vibration = store.getBoolean("vibration", true);
         padLooks = store.getBoolean("padLooks", true);
         showControls = store.getBoolean("showControls", true);
+        moves = store.getBoolean("moves", false);
+        hiddenMoves = store.getInt("hiddenMoves", 0);
+        leftHanded = store.getBoolean("leftHanded", false);
+        takesArrow = store.getBoolean("takesArrow", false);
+        throwStrength = store.getFloat("throwStrength", 1);
+        wristSpeed = store.getFloat("wristSpeed", 1.5f);
         rate = store.getInt("rate", 60);
         lines = store.getInt("lines", 900);
     }
@@ -69,6 +78,8 @@ final class PhoneSettings {
                 .putBoolean("gyro", gyro).putInt("leftStick", leftStick).putBoolean("latchGrips", latchGrips)
                 .putBoolean("climbs", climbs).putInt("hands", hands).putBoolean("room", room)
                 .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks)
+                .putBoolean("moves", moves).putInt("hiddenMoves", hiddenMoves).putBoolean("leftHanded", leftHanded)
+                .putBoolean("takesArrow", takesArrow).putFloat("throwStrength", throwStrength).putFloat("wristSpeed", wristSpeed)
                 .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines).apply();
         apply();
     }
@@ -95,6 +106,8 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.REACH, reach);
         PhoneRuntime.set(PhoneRuntime.LEFT_STICK_USE, leftStick);
         PhoneRuntime.set(PhoneRuntime.REFRESH_RATE, rate);
+        PhoneRuntime.set(PhoneRuntime.THROW_STRENGTH, throwStrength);
+        PhoneRuntime.set(PhoneRuntime.TAKES_ARROW, takesArrow ? 1 : 0);
         PhoneRuntime.set(PhoneRuntime.BARE_HANDS, hands == 1 ? 1 : 0);
         PhoneRuntime.set(PhoneRuntime.REMOTE, hands == 2 ? 1 : 0);
         if (!told) {  // a game may ask once, and count on it from then on

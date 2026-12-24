@@ -328,6 +328,275 @@ TEST_CASE("a hand closes only where it arrives, and a poke comes back by itself,
   CHECK(clock.run(2).hands[0].squeeze == 0);
 }
 
+TEST_CASE("a throw draws the hand back, then lets go at full speed where the player looks") {
+  for (const float rate : {30.f, 60.f, 90.f}) {
+    CAPTURE(rate);
+    Rig rig;
+    std::int64_t now = 1;
+    const auto run = [&] { return rig.advance(now += std::int64_t(1e9 / rate)); };
+    rig.look(kPi / 2, 0);  // left: -X is ahead
+    for (int i = 0; i < 60; ++i) run();
+    rig.button(Source::touch, Button::right_grip, 1);  // it holds something
+    run();
+    rig.buttons_read();
+    rig.begin(Move::fling, 1);
+    RigState s;
+    for (int i = 0; i < int(rate); ++i) {
+      s = run();
+      CHECK(s.hands[1].squeeze == 1);
+    }
+    CHECK(s.hands[1].grip.position.x > 0);  // behind the eyes
+    CHECK(length(s.hands[1].linear) < 0.05f);
+    rig.end(Move::fling, 0, 0);
+    rig.button(Source::touch, Button::right_grip, 0);  // the controls let go at once, the hand when it should
+    auto before = s;
+    bool open = false;
+    for (int i = 0; i < int(rate) && !open; ++i) {
+      before = s;
+      s = run();
+      open = s.hands[1].squeeze == 0;
+    }
+    REQUIRE(open);
+    const auto &v = s.hands[1].linear, seen = (s.hands[1].grip.position - before.hands[1].grip.position) * rate;
+    CHECK(length(seen) > 5.5f);  // what a game measures itself
+    CHECK(length(v) > 5);        // and what it is told
+    for (const auto& way : {v, seen}) {
+      CHECK(dot(normalized(way), {-1, 0, 0}) > 0.96f);
+      CHECK(way.y > 0);
+      CHECK(std::abs(way.z) < 0.6f);
+    }
+    s = run();  // the frame after that is as fast: a game that looks late sees a throw, too
+    CHECK(s.hands[1].linear.x < -4);
+    for (int i = 0; i < int(rate); ++i) s = run();
+    CHECK(length(s.hands[1].linear) < 0.05f);
+    CHECK(s.hands[1].squeeze == 0);
+  }
+}
+
+TEST_CASE("a throw is as strong as it was held and set, and a grip still pressed does not catch again") {
+  const auto speed = [](int frames, float strength) {
+    Rig rig;
+    Clock clock{rig};
+    rig.set(Setting::throw_strength, strength);
+    rig.button(Source::touch, Button::left_trigger, 1);  // some games hold with this one
+    clock.run(30);
+    rig.buttons_read();
+    rig.begin(Move::fling, 0);
+    clock.run(frames);
+    rig.end(Move::fling, 0, 0);
+    float most = 0;
+    bool opened = false;
+    for (int i = 0; i < 90; ++i) {
+      const auto s = clock.run();
+      most = std::max(most, length(s.hands[0].linear));
+      if (s.hands[0].trigger == 0) opened = true;
+      else CHECK_FALSE(opened);
+    }
+    CHECK(opened);
+    rig.button(Source::touch, Button::left_trigger, 0);
+    rig.buttons_read();
+    clock.run();
+    rig.button(Source::touch, Button::left_trigger, 1);
+    CHECK(clock.run().hands[0].trigger == 1);  // pressed anew
+    return most;
+  };
+  CHECK(speed(1, 1) > 3);  // a mere touch is a throw, too
+  CHECK(speed(60, 1) > speed(1, 1) * 1.5f);
+  CHECK(speed(60, 2) > speed(60, 1) * 1.6f);
+}
+
+TEST_CASE("a slash swings the way it is told, and to and fro without") {
+  Rig rig;
+  Clock clock{rig};
+  clock.run(30);
+  const auto swing = [&](float x, float y) {
+    rig.begin(Move::slash, 1);
+    clock.run(2);
+    rig.end(Move::slash, x, y);
+    XrVector3f fastest{};
+    float widest = 0;
+    RigState first = clock.run(4);
+    for (int i = 0; i < 24; ++i) {
+      const auto s = clock.run();
+      if (length(s.hands[1].linear) > length(fastest)) fastest = s.hands[1].linear;
+      widest = std::max(widest, std::acos(std::clamp(dot(forward(first.hands[1].aim.orientation), forward(s.hands[1].aim.orientation)), -1.f, 1.f)));
+    }
+    CHECK(length(fastest) > 3);
+    CHECK(widest > 100 * kPi / 180);
+    return normalized(fastest);
+  };
+  CHECK(swing(1, 0).x > 0.95f);
+  CHECK(swing(-3, 0).x < -0.95f);
+  CHECK(swing(0, -0.2f).y < -0.95f);
+  CHECK(swing(0, 1).y > 0.95f);
+  clock.run(120);
+  const auto there = swing(0, 0), back = swing(0, 0);
+  CHECK(there.x < -0.5f);  // the right hand strikes down across the player
+  CHECK(there.y < -0.5f);
+  CHECK(dot(there, back) < -0.9f);
+}
+
+TEST_CASE("a punch goes straight out where the player looks, at once, and comes back") {
+  Rig rig;
+  Clock clock{rig};
+  rig.look(0, 0.4f);
+  auto s = clock.run(60);
+  const auto ahead = forward(s.head.orientation);
+  rig.begin(Move::punch, 0);
+  float furthest = 0, fastest = 0;
+  for (int i = 0; i < 16; ++i) {
+    s = clock.run();
+    furthest = std::max(furthest, dot(s.hands[0].aim.position - s.head.position, ahead));
+    if (length(s.hands[0].linear) > fastest) {
+      fastest = length(s.hands[0].linear);
+      CHECK(s.hands[0].squeeze == 0);  // controllers press nothing by it
+    }
+  }
+  CHECK(furthest > 0.65f);
+  CHECK(fastest > 5);
+  CHECK(dot(clock.run(60).hands[0].aim.position - s.head.position, ahead) < 0.5f);
+  rig.set(Setting::bare_hands, 1);
+  rig.begin(Move::punch, 0);
+  CHECK(clock.run(8).hands[0].squeeze == 1);  // a bare hand is a fist
+}
+
+TEST_CASE("blocking holds both hands before the face, but not one that holds on") {
+  Rig rig;
+  Clock clock{rig};
+  clock.run(30);
+  rig.begin(Move::block, 1);
+  auto s = clock.run(30);
+  for (const auto& hand : s.hands) {
+    const auto at = hand.aim.position - s.head.position;
+    CHECK(at.z < -0.3f);
+    CHECK(std::abs(at.y) < 0.15f);
+    CHECK(forward(hand.aim.orientation).y > 0.8f);
+  }
+  rig.look(kPi / 2, 0);
+  s = clock.run(30);
+  CHECK(s.hands[0].aim.position.x < -0.3f);  // it goes along with the look
+  rig.end(Move::block, 0, 0);
+  CHECK(clock.run(60).hands[1].aim.position.y < 1.45f);
+
+  rig.reach(0, 0, 0);
+  const auto wall = clock.run(60).hands[0].aim.position;
+  rig.begin(Move::block, 1);
+  s = clock.run(30);
+  CHECK(length(s.hands[0].aim.position - wall) < 1e-3f);
+  CHECK(s.hands[0].squeeze == 1);
+  CHECK(forward(s.hands[1].aim.orientation).y > 0.8f);
+}
+
+TEST_CASE("the bow: the string hand closes at the bow, draws straight back and lets go") {
+  for (const bool fetches : {false, true}) {
+    CAPTURE(fetches);
+    Rig rig;
+    Clock clock{rig};
+    rig.set(Setting::takes_arrow, fetches);
+    clock.run(30);
+    rig.begin(Move::bow, 1);
+    bool closed_behind = false, closed_at_bow = false;
+    RigState s;
+    for (int i = 0; i < 90; ++i) {
+      s = clock.run();
+      const auto apart = length(s.hands[1].aim.position - s.hands[0].aim.position);
+      if (s.hands[1].trigger == 1) {
+        closed_behind |= s.hands[1].aim.position.z > 0;
+        closed_at_bow |= apart < 0.12f;
+        CHECK(s.hands[1].squeeze == 1);
+      }
+    }
+    CHECK(closed_behind == fetches);
+    CHECK(closed_at_bow);
+    CHECK(s.hands[0].squeeze == 0);  // as its own button says
+    const auto line = s.hands[0].aim.position - s.hands[1].aim.position;
+    CHECK(length(line) == doctest::Approx(0.5f).epsilon(0.02));
+    CHECK(dot(normalized(line), forward(s.head.orientation)) > 0.999f);
+    rig.look(0.5f, 0.2f);  // it aims with the look
+    s = clock.run(20);
+    CHECK(dot(normalized(s.hands[0].aim.position - s.hands[1].aim.position), forward(s.head.orientation)) > 0.999f);
+    const auto drawn = s.hands[1].aim.position;
+    rig.end(Move::bow, 0, 0);
+    s = clock.run(2);
+    CHECK(s.hands[1].trigger == 0);
+    CHECK(s.hands[1].squeeze == 0);
+    CHECK(length(s.hands[1].aim.position - drawn) < 0.01f);  // opened where it was
+    s = clock.run(90);
+    CHECK(length(s.hands[0].aim.position - s.hands[1].aim.position) > 0.35f);
+    CHECK(s.hands[1].trigger == 0);
+  }
+  // Let go too soon, it still shoots.
+  Rig rig;
+  Clock clock{rig};
+  clock.run(30);
+  rig.begin(Move::bow, 0);
+  clock.run(1);
+  rig.end(Move::bow, 0, 0);
+  float drawn = 0;
+  bool closed = false;
+  for (int i = 0; i < 60; ++i) {
+    const auto s = clock.run();
+    if (s.hands[0].trigger == 1) {
+      closed = true;
+      drawn = length(s.hands[1].aim.position - s.hands[0].aim.position);
+    }
+  }
+  CHECK(closed);
+  CHECK(drawn > 0.2f);
+  CHECK(clock.run(30).hands[0].trigger == 0);
+}
+
+TEST_CASE("moves end when the game leaves the screen, and a reach goes before them") {
+  Rig rig;
+  Clock clock{rig};
+  clock.run(30);
+  for (int move = 0; move < int(Move::count); ++move) {
+    rig.begin(Move(move), 1);
+    clock.run(3);
+    rig.drop();
+    const auto s = clock.run(60);
+    CHECK(length(s.hands[1].linear) < 0.05f);
+    CHECK(s.hands[1].aim.position.y < 1.45f);
+    CHECK(s.hands[1].trigger == 0);
+  }
+  rig.begin(Move::block, 1);
+  clock.run(10);
+  rig.reach(1, 0, 0);
+  CHECK(clock.run(60).hands[1].squeeze == 1);
+  rig.end(Move::block, 0, 0);
+  CHECK(clock.run(10).hands[1].squeeze == 1);  // it still holds on
+  rig.begin(Move::count, 1);
+  rig.begin(Move::fling, 2);
+}
+
+TEST_CASE("the wrist turns the hand where it is, and back when it is let go") {
+  Rig rig;
+  Clock clock{rig};
+  rig.look(kPi / 2, 0);
+  auto s = clock.run(60);
+  const auto rest = s.hands[1];
+  for (int i = 0; i < 45; ++i) rig.turn(1, 0, 0, -2 * kPi / 180);  // a key to the right, in small steps
+  s = clock.run(30);
+  CHECK(length(s.hands[1].grip.position - rest.grip.position) < 1e-3f);
+  CHECK(dot(forward(s.hands[1].aim.orientation), forward(rest.aim.orientation)) > 0.95f);  // still pointing ahead
+  const auto up = rotate(s.hands[1].aim.orientation, {0, 1, 0});
+  CHECK(up.y < 0.2f);
+  CHECK(up.z < -0.9f);  // looking left, right is -Z
+  CHECK(length(s.hands[0].aim.position - clock.run().hands[0].aim.position) < 1e-3f);
+  rig.straighten(1);
+  s = clock.run(60);
+  CHECK(rotate(s.hands[1].aim.orientation, {0, 1, 0}).y > 0.95f);
+  rig.turn(1, 0.5f, 0, 0);
+  CHECK(forward(clock.run(30).hands[1].aim.orientation).y > forward(rest.aim.orientation).y + 0.35f);
+  rig.turn(1, NAN, 0, 0);
+  rig.turn(7, 1, 0, 0);
+  CHECK(std::isfinite(clock.run().hands[1].aim.orientation.x));
+  // A tap still hits what it was meant for.
+  rig.tap(0, 0);
+  s = clock.run(9);
+  CHECK(distance_to_aim(s.hands[1].aim, s.head.position + forward(s.head.orientation) * 3) < 0.01f);
+}
+
 TEST_CASE("a bare hand opens, pinches, closes and presses") {
   const auto span = [](const Joints& all, int a, int b) { return length(all[a].pose.position - all[b].pose.position); };
   constexpr int thumb = XR_HAND_JOINT_THUMB_TIP_EXT, index = XR_HAND_JOINT_INDEX_TIP_EXT, middle = XR_HAND_JOINT_MIDDLE_TIP_EXT,

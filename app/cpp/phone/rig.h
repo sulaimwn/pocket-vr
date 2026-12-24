@@ -31,6 +31,8 @@ enum class Setting {
   sees_room,      // 1: the game needs a headset's cameras, and is told there are some (extras.cpp)
   headset,        // which one the game is told it is on: 1, 2, 3 for these Quests, 4 for the 3S, 5 for the Pro, 6 for the Oculus Go
   remote,         // 1: instead of two controllers there is the one of Gear VR and Oculus Go (vrapi.cpp)
+  throw_strength, // times the usual speed of a throw
+  takes_arrow,    // 1: the bow's string hand first takes an arrow from the player's back
   count
 };
 
@@ -38,6 +40,18 @@ enum class LeftStick {
   game,  // the game reads it
   walk,  // it walks the player through the room
   arms   // the arms push the player along the floor, for games that move by the hands; a click jumps
+};
+
+// Movements of a whole arm that a finger on a screen cannot make. A button begins one
+// and ends it; where the player looks is where it goes.
+enum class Move {
+  // The Java controls (PhoneControls.java) use the same numbers.
+  fling,   // drawn back while the button is held, then thrown: what the hand holds flies off
+  slash,   // raised while it is held, then swung across the view
+  punch,   // at once
+  block,   // both hands before the face while it is held
+  bow,     // one hand holds the bow out, the other draws the string while it is held, then lets go
+  count
 };
 
 struct HandState {
@@ -75,6 +89,17 @@ class Rig {
   void poke(float x, float y);
   void pull(int hand, float across, float up);
   void let(int hand);
+  // `hand` makes the move, or in one of both hands leads it: throws, strikes, draws the string.
+  void begin(Move move, int hand);
+  // The button is let go. A slash goes the way (x, y) of the screen, y up, and without one
+  // to and fro in turn.
+  void end(Move move, float x, float y);
+  // Every move ends here and now: nothing is thrown.
+  void drop();
+  // Turns the wrist of `hand` by these angles (radians) about the view's axes: right, up and
+  // towards the player. It stays turned until straighten().
+  void turn(int hand, float x, float y, float z);
+  void straighten(int hand);
   // The game made this hand vibrate. True when that ended a reach.
   bool touched(int hand);
   // The right hand points at the screen point and pulls its trigger once.
@@ -110,6 +135,25 @@ class Rig {
     XrQuaternionf view{0, 0, 0, 1};        // of the head when it began
     XrVector3f along{}, drag{};            // in the stage, from the eyes
   };
+  struct Act {
+    enum class Step { none, ready, strike } step = Step::none;
+    Move move{};
+    float time = 0;                    // seconds in this step
+    bool second = false;               // the hand that holds the bow
+    bool ended = false;                // the button is let go
+    bool squeezed = false, pulled = false;  // grip and trigger, as the hand held on when it began
+    bool opened = false;               // and has let go since
+    float power = 0;                   // metres a second of a throw; metres a string is drawn
+    XrVector2f way{};                  // of a slash
+    XrQuaternionf view{0, 0, 0, 1};    // of the head when it struck
+    XrVector3f from{}, along{};        // in that view, from the eyes
+  };
+  // Where a move has the hand, from the eyes and in the view, and what it does to its buttons.
+  struct Pose {
+    XrVector3f position, direction;
+    float follow;                      // 0: exactly there
+    float squeeze, trigger;            // less than 0: as the buttons say
+  };
   struct Tap {
     float x, y;
     std::int64_t start = 0, pressed = 0, released = 0;
@@ -119,6 +163,9 @@ class Rig {
   XrFovf fov_locked() const;
   float pressed(Button button) const;
   void stretch(int hand, float x, float y, bool pokes);
+  void start(Move move, int hand, bool second);
+  Pose perform(Act& act, int hand, float dt);
+  void open(int hand);
 
   mutable std::mutex mutex_;
   float yaw_ = 0, pitch_ = 0, aspect_ = 2;
@@ -131,6 +178,13 @@ class Rig {
   std::array<std::array<XrVector2f, 2>, std::size_t(Source::count)> sticks_{};
   std::array<Hand, 2> hands_;
   std::array<Arm, 2> arms_;
+  std::array<Act, 2> acts_;
+  struct Spent { bool grip = false, trigger = false; };
+  std::array<Spent, 2> spent_;  // held down still after the hand let go in a move: nothing until pressed again
+  struct Wrist { XrQuaternionf wanted{0, 0, 0, 1}, now{0, 0, 0, 1}; };
+  std::array<Wrist, 2> wrists_;
+  float since_slash_ = 60;      // seconds
+  bool slashes_back_ = false;
   std::deque<Tap> taps_;
   float stride_ = 0;    // of the running arms, in steps
   float jump_ = -1;     // seconds into a jump, or none
