@@ -173,7 +173,7 @@ bool Rig::closed(int hand, bool trigger) const {
   return pressed(hand ? Button::right_grip : Button::left_grip) > 0.5f && !spent_[hand].grip;
 }
 bool Rig::start(Move move, int hand, bool second) {
-  if (const auto& now = acts_[hand]; now.step != Act::Step::none && now.move == Move::fling && now.ended && !now.opened) return false;
+  if (const auto& now = acts_[hand]; now.step != Act::Step::none && now.move == Move::fling && now.ended && !now.opened && (now.squeezed || now.pulled)) return false;
   auto& arm = arms_[hand];
   Act act;
   act.step = Act::Step::ready;

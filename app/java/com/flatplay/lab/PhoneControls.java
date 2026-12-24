@@ -321,7 +321,7 @@ final class PhoneControls extends View {
             if (move == PhoneRuntime.BOW && !oneRemote() && holds(0) != holds(1)) hand = 1 - hand;
             // Some games hold with the trigger.
             boolean left = trigger(PhoneRuntime.LEFT_TRIGGER), right = trigger(PhoneRuntime.RIGHT_TRIGGER);
-            if (move == PhoneRuntime.THROW && !oneRemote() && holds(0) == holds(1) && left != right) hand = left ? 0 : 1;
+            if (move == PhoneRuntime.THROW && !oneRemote() && !holds(0) && !holds(1) && left != right) hand = left ? 0 : 1;
             PhoneRuntime.begin(move, hand);
         } else if (c.kind >= 0) {
             c.since = finger.start;

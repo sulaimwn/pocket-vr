@@ -91,7 +91,7 @@ class Rig {
   void let(int hand);
   // `hand` makes the move, or in one of both hands leads it: throws, strikes, draws the string.
   void begin(Move move, int hand);
-  // A throw that is on its way is never cut short: the hand makes no other move until it is open.
+  // A throw of something is never cut short: the hand makes no other move until it is open.
   // The button is let go. A slash goes the way (x, y) of the screen, y up, and without one
   // to and fro in turn. The hands that open by it: 1 the left, 2 the right one.
   int end(Move move, float x, float y);
