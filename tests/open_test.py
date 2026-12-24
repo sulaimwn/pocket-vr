@@ -155,10 +155,7 @@ def demo(source, package, name):
         keep(name)
         return bad.append(f"{name}: it did not run")
     squares(name)
-    said = log()  # a busy phone drops the first lines of the first game: then the very first, that it is opened, is missing as well
-    if "vrapi" not in name and "paths written by hand lead to the game's folders" not in said:
-        if re.search(r"FlatPlay *: opening ", said): bad.append(f"{name}: paths written by hand lead nowhere")
-        else: print(f"{name}: the log does not go back to its start")
+    if "vrapi" not in name: led(name)
     for _ in range(2):  # opens and closes
         sh("input keyevent KEYCODE_BACK"); time.sleep(2)
     if not until(r"FlatPlay *: the menu opens", 5): bad.append(f"{name}: Back does not open the menu")
@@ -175,6 +172,31 @@ def demo(source, package, name):
     pid = sh(f"pidof {APP}:game").strip()
     print(f"{name}: game process {pid}")
     keep(name)
+
+
+def led(name):
+    """Did the demo find its files by the places that games write by hand?"""
+    said = log()
+    if "paths written by hand lead to the game's folders" in said: return True
+    wrong = re.findall(r"FlatDemo *: (failed: .*)", said)
+    if wrong or re.search(r"FlatPlay *: opening ", said): bad.append(f"{name}: paths written by hand lead nowhere: {wrong}")
+    else: print(f"{name}: the log does not go back to its start")
+    return False
+
+
+def starts(times):
+    """Some games ask for their files as soon as they run: are they led there however busy the phone is?"""
+    orders(add="demo", open="com.flatplay.demo.vulkan")
+    if not until(r"FlatDemo *: state 1", 60): return bad.append("starts: the demo did not run")
+    seen = []
+    for i in range(times):
+        sh(f"am force-stop {APP}"); time.sleep(1)
+        load = subprocess.Popen(["adb", "shell", "for i in 1 2 3 4 5 6 7 8; do timeout 12 sh -c 'while :; do :; done' & done; wait"])
+        orders(open="com.flatplay.demo.vulkan")
+        until(r"FlatDemo *: (paths written by hand|failed:|state 1)", 40)
+        seen.append("ok" if led(f"start {i + 1}") else "NO")
+        load.wait()
+    print("busy starts:", *seen, flush=True)
 
 
 def sky(source, package, name):
@@ -422,11 +444,13 @@ sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirm
 print(adb("install", "-r", str(args.app)).strip())
 drawn_by(args.angle)
 android = int(sh("getprop ro.build.version.sdk"))
-if args.games: games(args.games.split())
+if args.games == "starts": starts(40)  # "Play some games" can look at this alone
+elif args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 for apk in args.demo: demo(push(apk), "com.flatplay.demo." + apk.stem.split("-")[-1], apk.stem)
 if args.demo:
+    starts(6)
     sky("demo", "com.flatplay.demo.vulkan", "sky-vulkan")
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
 if args.unity: unity(args.unity)
