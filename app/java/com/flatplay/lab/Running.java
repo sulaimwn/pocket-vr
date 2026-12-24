@@ -49,6 +49,9 @@ final class Running {
         }
     }
 
+    /** When the last game was opened, as System.currentTimeMillis() has it. */
+    static long since(File appData) { return file(appData).lastModified(); }
+
     /** The process with a game to go back to, 0 for none. */
     static int now(File appData) { return over(appData).exists() ? 0 : process(appData); }
 

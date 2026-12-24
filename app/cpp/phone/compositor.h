@@ -2,6 +2,7 @@
 // Draws a frame's layers, as one eye sees them, onto the phone's screen with
 // the game's own graphics API.
 #pragma once
+#include "phone/surface.h"
 #include "phone/xr.h"
 
 #include <atomic>
@@ -33,10 +34,6 @@ class Screen {
 };
 Screen& screen();
 
-struct Vertex {
-  float x, y, z, w;  // clip space, y up
-  float u, v;        // of the image, in its API's own origin
-};
 // The images of one XrSwapchain.
 class Images {
  public:
@@ -48,11 +45,14 @@ class Images {
   // The game finished with an image, on its own rendering thread.
   virtual void released(std::uint32_t /*index*/) {}
 };
+// What a picture, and what lies under it, is multiplied with when it is laid over: the picture's own opacity, or what that leaves.
+enum class Share : std::uint8_t { none, all, opacity, rest };
 struct Draw {
   std::shared_ptr<Images> images;
   std::uint32_t index = 0, layer = 0;
   std::vector<Vertex> triangles;
   bool blend = false, premultiplied = true;
+  Share picture = Share::all, below = Share::rest;  // when it blends
   XrColor4f scale{1, 1, 1, 1}, bias{0, 0, 0, 0};
 };
 
@@ -70,14 +70,18 @@ class BlindSurface {
   AImageReader* reader_ = nullptr;
 };
 
-// What Android draws on a surface, videos too, as plain colours: for games on Vulkan, whose device
-// was not made to read such pictures itself.
-class SurfacePixels {
+// A picture that comes as plain colours.
+class Pixels {
  public:
-  virtual ~SurfacePixels() = default;
-  virtual jobject surface() const = 0;
+  virtual ~Pixels() = default;
   // Writes the picture when there is a new one: four bytes a point, the first row on top.
   virtual bool read(void* rgba) = 0;
+};
+// What Android draws on a surface, videos too: for games on Vulkan, whose device was not made to
+// read such pictures itself.
+class SurfacePixels : public Pixels {
+ public:
+  virtual jobject surface() const = 0;
 };
 std::unique_ptr<SurfacePixels> make_surface_pixels(std::uint32_t width, std::uint32_t height);
 
@@ -91,10 +95,11 @@ class Compositor {
   virtual std::shared_ptr<Images> adopt(std::uint32_t /*texture*/) { return nullptr; }
   // An Android surface as an image: a video or a page is drawn on it. Lives as long as its images. Null when there can be none.
   virtual jobject create_surface(std::uint32_t /*width*/, std::uint32_t /*height*/, std::shared_ptr<Images>& /*out*/) { return nullptr; }
+  // An image of the runtime's own, read before each frame that shows it. Its first row is at v = 0. Null when there can be none.
+  virtual std::shared_ptr<Images> create_picture(std::uint32_t width, std::uint32_t height, std::unique_ptr<Pixels> pixels) = 0;
   // Row zero of an image is its bottom (OpenGL ES) or its top (Vulkan).
   virtual bool bottom_up() const = 0;
   virtual void present(std::span<const Draw> draws) = 0;
-  XrColor4f behind{0, 0, 0, 1};  // where nothing is drawn
 };
 // Each logs why and returns null when the binding cannot be used.
 std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding);

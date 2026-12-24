@@ -16,13 +16,17 @@
 #include <android/native_activity.h>
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <sys/system_properties.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #define XR_USE_PLATFORM_ANDROID
@@ -299,6 +303,33 @@ struct Chain {
 
 std::atomic_bool g_stop = false;
 
+// Some games write the place of their files on a headset by hand. It must lead to the folders Android gives them.
+bool by_hand(ANativeActivity* activity, JavaVM* vm) {
+  JNIEnv* env = nullptr;
+  CHECK(vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK);
+  const auto name = jstring(env->CallObjectMethod(activity->clazz, env->GetMethodID(env->GetObjectClass(activity->clazz), "getPackageName", "()Ljava/lang/String;")));
+  const char* text = env->GetStringUTFChars(name, nullptr);
+  const std::string package = text, outside = activity->externalDataPath, inside = activity->internalDataPath;
+  env->ReleaseStringUTFChars(name, text);
+  const std::pair<std::string, std::string> places[]{
+      {"/sdcard/Android/obb/" + package + "/by-hand", outside.substr(0, outside.rfind('/')) + "/obb/by-hand"},
+      {"/storage/emulated/0//Android/data/" + package + "/files/by-hand", outside + "/by-hand"},
+      {"/data/data/" + package + "/files/by-hand", inside + "/by-hand"}};
+  for (const auto& [written, found] : places) {
+    std::FILE* out = std::fopen(written.c_str(), "w");
+    CHECK(out);
+    std::fputs("kept", out);
+    std::fclose(out);
+    struct stat about{};
+    CHECK(!stat(written.c_str(), &about) && about.st_size == 4);
+    CHECK(!access(found.c_str(), R_OK));
+    CHECK(!unlink(written.c_str()));
+    CHECK(access(found.c_str(), R_OK));
+  }
+  LOG("paths written by hand lead to the game's folders");
+  return true;
+}
+
 bool play(ANativeActivity* activity, JavaVM* vm) {
   void* loader = dlopen("libopenxr_loader.so", RTLD_NOW);
   CHECK(loader);
@@ -330,6 +361,7 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
   XrInstanceProperties runtime{XR_TYPE_INSTANCE_PROPERTIES};
   XR(xrGetInstanceProperties(g_instance, &runtime));
   LOG("runtime: %s", runtime.runtimeName);
+  by_hand(activity, vm);
 
   XrSystemGetInfo wanted{XR_TYPE_SYSTEM_GET_INFO, nullptr, XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
   XrSystemId system = 0;

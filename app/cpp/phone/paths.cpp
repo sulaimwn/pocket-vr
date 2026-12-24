@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#undef _FORTIFY_SOURCE  // whose stand-ins for the functions below have no address
+#include "phone/paths.h"
+
+#include <algorithm>
+#include <cstring>
+#include <string_view>
+
+#if defined(__ANDROID__) && defined(__LP64__) && FLAT_LAB
+#include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <media/NdkMediaExtractor.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <sys/vfs.h>
+#include <unistd.h>
+#include <utime.h>
+
+#include <atomic>
+#include <climits>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+
+#include "phone/imports.h"
+#include "phone/xr.h"
+
+// What the NDK's headers make of some calls, with their checks of sizes.
+extern "C" {
+int __open_2(const char*, int);
+int __openat_2(int, const char*, int);
+ssize_t __readlink_chk(const char*, char*, size_t, size_t);
+}
+#endif
+
+namespace flat::phone {
+bool moved_path(const GameHomes& homes, const char* path, char* out, std::size_t room) {
+  if (!path || *path != '/' || homes.package.empty()) return false;
+  const bool unreal = homes.unreal && (std::strstr(path, "/UE4Game") || std::strstr(path, "/UnrealGame"));
+  if (!unreal && !std::strstr(path, homes.package.c_str())) return false;
+  std::string_view rest(path);
+  const auto step = [&rest] {
+    while (rest.starts_with('/')) rest.remove_prefix(1);
+    const auto one = rest.substr(0, rest.find('/'));
+    rest.remove_prefix(one.size());
+    return one;
+  };
+  const std::string* home = nullptr;
+  std::string_view inside;
+  auto first = step();
+  if (first == "data") {
+    first = step();
+    if (first != "data" && !(first == "user" && step() == "0")) return false;
+    if (step() != homes.package) return false;
+    home = &homes.data;
+    if (rest == "/lib" || rest.starts_with("/lib/")) home = &homes.libraries, rest.remove_prefix(4);
+  } else {
+    if (first == "storage") {
+      const auto volume = step(), user = step();
+      if (volume != "emulated" && !(volume == "self" && user == "primary")) return false;
+    } else if (first == "mnt" ? step() != "sdcard" : first != "sdcard") return false;
+    const auto folder = step();
+    home = &homes.outside;
+    if (unreal && folder == "UE4Game") inside = "/files/UE4Game";
+    else if (unreal && folder == "UnrealGame") inside = "/files/UnrealGame";
+    else if (folder == "Android") {
+      const auto kind = step();
+      if (step() != homes.package) return false;
+      if (kind == "obb") inside = "/obb";
+      else if (kind == "media") inside = "/media";
+      else if (kind != "data") return false;
+    } else return false;
+  }
+  if (home->empty() || home->size() + inside.size() + rest.size() >= room) return false;
+  out = std::ranges::copy(*home, out).out;
+  out = std::ranges::copy(inside, out).out;
+  *std::ranges::copy(rest, out).out = '\0';
+  return true;
+}
+
+#if defined(__ANDROID__) && defined(__LP64__) && FLAT_LAB
+namespace {
+[[clang::no_destroy]] GameHomes g_homes;  // set before the game runs
+
+// Earlier Androids, a headset's among them, had a file for each cut of their letters. Today's have fewer.
+const char* missing_font(const char* path) {
+  if (!path || std::strncmp(path, "/system/fonts/", 14) || !::access(path, F_OK)) return nullptr;
+  for (const char* plain : {"/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/Roboto-Regular.ttf", "/system/fonts/DroidSans.ttf"})
+    if (!::access(plain, F_OK)) return plain;
+  return nullptr;
+}
+
+class Place {
+ public:
+  explicit Place(const char* path) : path_(moved_path(g_homes, path, moved_, sizeof(moved_)) ? moved_ : path) {
+    if (const char* font = path_ == path ? missing_font(path) : nullptr) path_ = font;
+  }
+  operator const char*() const { return path_; }
+
+ private:
+  char moved_[PATH_MAX];
+  const char* path_;
+};
+
+// The same call with its first path, or the first after a folder's number, led there.
+template <auto F> struct Led;
+template <class R, class... A, R (*F)(const char*, A...)> struct Led<F> {
+  static R call(const char* path, A... rest) { return F(Place(path), rest...); }
+};
+template <class R, class... A, R (*F)(int, const char*, A...)> struct Led<F> {
+  static R call(int folder, const char* path, A... rest) { return F(folder, Place(path), rest...); }
+};
+
+// A file that is made comes with its rights, as one more argument.
+template <class Call> int open_file(int flags, va_list rest, Call&& call) {
+  return call((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(rest, int) : 0);
+}
+int led_open(const char* path, int flags, ...) {
+  va_list rest;
+  va_start(rest, flags);
+  const int out = open_file(flags, rest, [&](int rights) { return ::open(Place(path), flags, rights); });
+  va_end(rest);
+  return out;
+}
+int led_openat(int folder, const char* path, int flags, ...) {
+  va_list rest;
+  va_start(rest, flags);
+  const int out = open_file(flags, rest, [&](int rights) { return ::openat(folder, Place(path), flags, rights); });
+  va_end(rest);
+  return out;
+}
+int led_rename(const char* from, const char* to) { return ::rename(Place(from), Place(to)); }
+int led_symlink(const char* to, const char* name) { return ::symlink(Place(to), Place(name)); }
+int led_link(const char* to, const char* name) { return ::link(Place(to), Place(name)); }
+
+// What the game loads itself is made fit as well, before its first use.
+void* led_dlopen(const char* name, int flags) {
+  auto* const library = ::dlopen(Place(name), flags);
+  unsigned long long loaded = 0;
+  dl_iterate_phdr([](dl_phdr_info* info, std::size_t, void* out) { return *static_cast<unsigned long long*>(out) = info->dlpi_adds, 1; }, &loaded);
+  static std::atomic<unsigned long long> seen{};
+  if (library && seen.exchange(loaded) != loaded) adapt_game();
+  return library;
+}
+
+// Unity's newer versions open a video by its place.
+media_status_t led_AMediaExtractor_setDataSource(AMediaExtractor* reader, const char* path) { return ::AMediaExtractor_setDataSource(reader, Place(path)); }
+
+#define LED(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&Led<&::name>::call)}
+#define OWN(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&led_##name)}
+const Call kCalls[]{
+    OWN(AMediaExtractor_setDataSource), LED(__open_2), LED(__openat_2), LED(__readlink_chk), LED(access), LED(chdir), LED(chmod), OWN(dlopen), LED(faccessat),
+    LED(fchmodat), LED(fopen), LED(fopen64), LED(freopen), LED(freopen64), LED(fstatat), LED(fstatat64), OWN(link), LED(lstat),
+    LED(lstat64), LED(mkdir), LED(mkdirat), OWN(open), Call{"open64", reinterpret_cast<void*>(&::open64), reinterpret_cast<void*>(&led_open)},
+    OWN(openat), Call{"openat64", reinterpret_cast<void*>(&::openat64), reinterpret_cast<void*>(&led_openat)}, LED(opendir), LED(readlink),
+    LED(realpath), LED(remove), OWN(rename), LED(rmdir), LED(scandir), LED(scandir64), LED(stat), LED(stat64), LED(statfs), LED(statfs64),
+    LED(statvfs), LED(statvfs64), OWN(symlink), LED(truncate), LED(truncate64), LED(unlink), LED(unlinkat), LED(utime), LED(utimensat),
+    LED(utimes),
+};
+}  // namespace
+
+void set_homes(GameHomes homes) { g_homes = std::move(homes); }
+bool homes_known() { return !g_homes.package.empty(); }
+void adapt_paths(const GameLibrary& library) {
+  if (!homes_known()) return;
+  if (const int count = library.replace(kCalls)) PHONE_LOG("%s: %d calls for files adapted", library.name.data(), count);
+}
+#else
+void set_homes(GameHomes) {}
+bool homes_known() { return false; }
+void adapt_paths(const GameLibrary&) {}
+#endif
+}  // namespace flat::phone

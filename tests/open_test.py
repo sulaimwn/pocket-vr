@@ -155,6 +155,7 @@ def demo(source, package, name):
         keep(name)
         return bad.append(f"{name}: it did not run")
     squares(name)
+    if "vrapi" not in name and "paths written by hand lead to the game's folders" not in log(): bad.append(f"{name}: paths written by hand lead nowhere")
     for _ in range(2):  # opens and closes
         sh("input keyevent KEYCODE_BACK"); time.sleep(2)
     if not until(r"FlatPlay *: the menu opens", 5): bad.append(f"{name}: Back does not open the menu")

@@ -3,7 +3,9 @@
 #include "phone/components.h"
 #include "phone/hands.h"
 #include "phone/math.h"
+#include "phone/paths.h"
 #include "phone/rig.h"
+#include "phone/room.h"
 
 #include <doctest/doctest.h>
 
@@ -373,4 +375,121 @@ TEST_CASE("the hand's mesh hangs on its bones, and every face looks outwards") {
     CHECK(inwards == 0);
     for (const auto& vertex : mesh.vertices) CHECK(length(vertex.position - joints[std::size_t(vertex.joint)].pose.position) < 0.09f);
   }
+}
+
+TEST_CASE("the player walks in the made-up room and not through its walls") {
+  Rig rig;
+  Clock clock{rig};
+  rig.set(Setting::left_stick, float(LeftStick::walk));
+  rig.stick(Source::touch, 0, 0, 1);
+  CHECK(clock.run(600).head.position.z < -5);
+  rig.recenter();
+  rig.set(Setting::sees_room, 1);
+  const auto s = clock.run(600);
+  CHECK(s.head.position.z < -1.8f);
+  CHECK(s.head.position.z > -2.4f);
+  rig.look(kPi / 2, 0);
+  CHECK(clock.run(600).head.position.x > -2.4f);
+}
+
+TEST_CASE("the made-up room stands around the player as a scanned one is described") {
+  const auto parts = room_parts();
+  const auto out_of = [](const Part& p) { return rotate(p.pose.orientation, {0, 0, 1}); };
+  CHECK(out_of(parts[kFloor]).y == doctest::Approx(1));
+  CHECK(out_of(parts[kCeiling]).y == doctest::Approx(-1));
+  CHECK(parts[kCeiling].pose.position.y > 2);
+  const XrVector3f middle{0, 1.3f, 0};
+  float turned = 0;
+  for (std::size_t i = kFirstWall; i < kFirstWall + kWalls; ++i) {
+    CHECK(dot(out_of(parts[i]), middle - parts[i].pose.position) == doctest::Approx(2.5f));  // they face the player
+    CHECK(rotate(parts[i].pose.orientation, {0, 1, 0}).y == doctest::Approx(1));
+    // Clockwise from above: each is to the right of the one before.
+    const auto next = parts[kFirstWall + (i - kFirstWall + 1) % kWalls].pose.position;
+    turned += cross(parts[i].pose.position, next).y;
+    CHECK(cross(parts[i].pose.position, next).y < 0);
+  }
+  CHECK(turned < 0);
+  bool table = false;
+  for (const auto& p : parts.subspan(kFirstWall + kWalls)) {
+    CAPTURE(p.label);
+    for (float x : {-0.5f, 0.5f})
+      for (float y : {-0.5f, 0.5f})
+        for (float z : {0.f, -1.f}) {
+          const auto corner = compose(p.pose, {{0, 0, 0, 1}, {x * p.size.width, y * p.size.height, z * p.depth}}).position;
+          CHECK(std::max(std::abs(corner.x), std::abs(corner.z)) < 2.501f);
+          CHECK(corner.y > -0.001f);
+          CHECK(corner.y < 2.6f);
+        }
+    if (p.depth != 0) CHECK(out_of(p).y == doctest::Approx(1));  // furniture is known by its top
+    if (std::string_view(p.label) == "TABLE") table = p.pose.position.z < -0.8f && std::abs(p.pose.position.x) < 0.1f;
+  }
+  CHECK(table);  // ahead of the player: games put their boards on it
+  const auto& mesh = room_mesh();
+  CHECK(mesh.indices.size() % 3 == 0);
+  for (const auto i : mesh.indices) REQUIRE(i < mesh.vertices.size());
+}
+
+TEST_CASE("the room is drawn wherever the player stands and looks, and looks as a game wants it") {
+  const float up = 75 * kPi / 360, side = std::atan(std::tan(up) * 2);
+  for (float yaw = 0; yaw < 6.2f; yaw += 0.7f)
+    for (float pitch : {-1.5f, -0.4f, 0.f, 1.5f}) {
+      const auto sides = on_screen(room_sides({multiply(about_y(yaw), about_x(pitch)), {0.4f, 1.6f, 0.2f}}), {-side, side, up, -up});
+      CHECK(sides.size() >= 6);
+      CHECK(sides.size() % 3 == 0);
+      for (const auto& v : sides) REQUIRE(v.w > 0);
+    }
+  // Through a window one metre ahead, only what lies behind it.
+  const auto all = room_sides({{0, 0, 0, 1}, {0, 1.6f, 0}});
+  const XrVector3f window[]{{-0.2f, -0.1f, -1}, {0.2f, -0.1f, -1}, {0, 0.2f, -1}}, turned[]{window[0], window[2], window[1]};
+  for (const auto& hole : {std::span<const XrVector3f>(window), std::span<const XrVector3f>(turned)}) {
+    const auto seen = seen_through(all, hole);
+    CHECK(!seen.empty());
+    CHECK(seen.size() < all.size());
+    for (const auto& c : seen) {
+      const float x = c.at.x / -c.at.z, y = c.at.y / -c.at.z;
+      CHECK(c.at.z < -1.5f);  // the wall ahead, nothing nearer
+      CHECK(y > -0.1001f);
+      CHECK(std::abs(x) < 0.2001f * (0.2f - y) / 0.3f + 1e-3f);
+    }
+  }
+  CHECK(seen_through(all, {}).empty());
+  std::vector<std::uint8_t> picture(4 * kRoomPicture * kRoomPicture), other = picture;
+  paint_room({}, picture.data());
+  RoomLook look;
+  look.saturation = 0;
+  CHECK_FALSE(look == RoomLook{});
+  paint_room(look, other.data());
+  CHECK(picture != other);
+  bool grey = true;
+  for (std::size_t i = 0; i < other.size(); i += 4) grey &= std::abs(other[i] - other[i + 1]) <= 1 && std::abs(other[i] - other[i + 2]) <= 1;
+  CHECK(grey);
+}
+
+TEST_CASE("a place on a headset written by hand leads to the game's own folder") {
+  GameHomes homes{"com.maker.game", "/out/games/com.maker.game", "/data/user/0/app/games/com.maker.game/data", "/data/user/0/app/games/com.maker.game/lib"};
+  const auto led = [&](const char* path) {
+    char out[128];
+    return moved_path(homes, path, out, sizeof(out)) ? std::string(out) : std::string();
+  };
+  CHECK(led("/sdcard/Android/obb/com.maker.game/main.7.com.maker.game.obb") == "/out/games/com.maker.game/obb/main.7.com.maker.game.obb");
+  CHECK(led("/sdcard//Android/obb/com.maker.game/") == "/out/games/com.maker.game/obb/");
+  CHECK(led("/storage/emulated/0/Android/data/com.maker.game/files/a/b") == "/out/games/com.maker.game/files/a/b");
+  CHECK(led("/storage/self/primary/Android/data/com.maker.game") == "/out/games/com.maker.game");
+  CHECK(led("/mnt/sdcard/Android/media/com.maker.game/x") == "/out/games/com.maker.game/media/x");
+  CHECK(led("/data/data/com.maker.game/files/save") == "/data/user/0/app/games/com.maker.game/data/files/save");
+  CHECK(led("/data/user/0/com.maker.game/lib/libx.so") == "/data/user/0/app/games/com.maker.game/lib/libx.so");
+  CHECK(led("/data/data/com.maker.game/library/x") == "/data/user/0/app/games/com.maker.game/data/library/x");
+  // Of others, and what only looks like it, nothing is touched.
+  for (const char* other : {"", "relative/com.maker.game", "/sdcard/com.maker.game/x", "/sdcard/Android/obb/com.maker.game2/x", "/sdcard/Android/obb/com.other/com.maker.game",
+                            "/data/user/0/app/games/com.maker.game/data/x", "/out/games/com.maker.game/obb", "/data/local/com.maker.game", "/sdcard/Android/other/com.maker.game"})
+    CHECK(led(other).empty());
+  CHECK(led(nullptr).empty());
+  // The folder of all of Unreal's games, when it is to lead here.
+  CHECK(led("/storage/emulated/0/UE4Game/Climb/Climb/Saved/x.sav").empty());
+  homes.unreal = true;
+  CHECK(led("/storage/emulated/0/UE4Game/Climb/Climb/Saved/x.sav") == "/out/games/com.maker.game/files/UE4Game/Climb/Climb/Saved/x.sav");
+  CHECK(led("/sdcard/UnrealGame") == "/out/games/com.maker.game/files/UnrealGame");
+  CHECK(led("/sdcard/Android/obb/com.maker.game/UE4Game") == "/out/games/com.maker.game/obb/UE4Game");
+  for (const char* other : {"/sdcard/UE4Games/x", "/sdcard/other/UE4Game/x", "/data/local/UE4Game", "/out/games/com.maker.game/files/UE4Game/x"}) CHECK(led(other).empty());
+  CHECK(led(("/sdcard/Android/obb/com.maker.game/" + std::string(120, 'x')).c_str()).empty());  // too long for its new place
 }

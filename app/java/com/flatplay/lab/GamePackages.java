@@ -6,16 +6,26 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
+import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PermissionInfo;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Android's package manager, which does not know the opened game because it is
@@ -52,22 +62,58 @@ final class GamePackages extends PassingPackages {
         return about;
     }
     // Unity's older versions begin with VR only where the app that provides a headset's is
-    // installed. Here that is this one, and they are told so.
+    // installed. Here that is this one, and they are told so. Games made with Oculus' own
+    // framework look for their letters in it, which each brings itself as well: they find those.
     private static final String PROVIDER = "com.oculus.systemactivities";
-    private String known(String name) { return PROVIDER.equals(name) ? ours : name; }
+    private String known(String name) { return PROVIDER.equals(name) && GameContext.game().has("libunity.so") ? ours : name; }
+    private boolean isForLetters(String name) {
+        return PROVIDER.equals(name) && GameContext.current().getResources().getIdentifier("efigs", "raw", about.packageName) != 0;
+    }
+    private ApplicationInfo letters() {
+        ApplicationInfo info = new ApplicationInfo(about.applicationInfo);
+        info.packageName = PROVIDER;
+        return info;
+    }
+
+    // Google's services on a phone turn away a game that they do not know as installed, some with an error that ends it.
+    // A headset has none, and games go on without them: so for the game they are not there.
+    static boolean isGoogles(String name) { return "com.google.android.gms".equals(name) || "com.google.android.gsf".equals(name) || "com.android.vending".equals(name); }
+    private static String there(String name) throws NameNotFoundException {
+        if (isGoogles(name)) throw new NameNotFoundException(name);
+        return name;
+    }
+    private static boolean isGoogles(ResolveInfo found) {
+        ComponentInfo part = found == null ? null : found.serviceInfo != null ? found.serviceInfo : found.providerInfo;
+        return part != null && isGoogles(part.packageName);
+    }
+    private static List<ResolveInfo> without(List<ResolveInfo> found) {
+        List<ResolveInfo> rest = new ArrayList<>(found);
+        rest.removeIf(GamePackages::isGoogles);
+        return rest;
+    }
+    @Override public List<PackageInfo> getInstalledPackages(int flags) {
+        List<PackageInfo> all = new ArrayList<>(super.getInstalledPackages(flags));
+        all.removeIf(one -> isGoogles(one.packageName));
+        return all;
+    }
+    @Override public List<ApplicationInfo> getInstalledApplications(int flags) {
+        List<ApplicationInfo> all = new ArrayList<>(super.getInstalledApplications(flags));
+        all.removeIf(one -> isGoogles(one.packageName));
+        return all;
+    }
 
     @Override public PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
-        return isGame(name) ? about(flags) : super.getPackageInfo(known(name), flags);
+        return isGame(name) ? about(flags) : super.getPackageInfo(known(there(name)), flags);
     }
     @TargetApi(33) @Override public PackageInfo getPackageInfo(String name, PackageInfoFlags flags) throws NameNotFoundException {
-        return isGame(name) ? about(flags.getValue()) : super.getPackageInfo(known(name), flags);
+        return isGame(name) ? about(flags.getValue()) : super.getPackageInfo(known(there(name)), flags);
     }
     @Override public ApplicationInfo getApplicationInfo(String name, int flags) throws NameNotFoundException {
-        return isGame(name) ? about.applicationInfo : super.getApplicationInfo(known(name), flags);
+        return isGame(name) ? about.applicationInfo : isForLetters(name) ? letters() : super.getApplicationInfo(known(there(name)), flags);
     }
     @TargetApi(33) @Override public ApplicationInfo getApplicationInfo(String name, ApplicationInfoFlags flags)
             throws NameNotFoundException {
-        return isGame(name) ? about.applicationInfo : super.getApplicationInfo(known(name), flags);
+        return isGame(name) ? about.applicationInfo : isForLetters(name) ? letters() : super.getApplicationInfo(known(there(name)), flags);
     }
     @Override public Resources getResourcesForApplication(String name) throws NameNotFoundException {
         return isGame(name) ? GameContext.current().getResources() : super.getResourcesForApplication(name);
@@ -82,6 +128,69 @@ final class GamePackages extends PassingPackages {
     @Override public int checkPermission(String permission, String name) {
         return isGame(name) ? GameContext.allowed(permission, super.checkPermission(permission, ours)) : super.checkPermission(permission, name);
     }
+    // Godot's games look a permission up before they ask for it. A headset's own are unknown to a phone.
+    @Override public PermissionInfo getPermissionInfo(String name, int flags) throws NameNotFoundException {
+        if (!GameContext.namesHeadsets(name)) return super.getPermissionInfo(name, flags);
+        PermissionInfo info = new PermissionInfo();
+        info.name = name;
+        info.packageName = ours;
+        info.protectionLevel = PermissionInfo.PROTECTION_DANGEROUS;
+        return info;
+    }
+    // What a headset says it has, as far as this app stands in for it; everything else is the phone's own. Without the
+    // first, Godot's games and those that also have a flat side stay flat.
+    private static final Map<String, Integer> HAS = new HashMap<>();
+    static {
+        for (String name : new String[] {"oculus.hardware.standalone_vr", "oculus.software.handtracking", "oculus.software.guardian",
+                "horizonos.software.horizon_os", "metavr.hardware.controllers", "metavr.hardware.hands"}) HAS.put(name, 0);
+        HAS.put("oculus.software.vr.app.hybrid", 2);
+    }
+    @Override public boolean hasSystemFeature(String name) { return HAS.containsKey(name) || super.hasSystemFeature(name); }
+    @Override public boolean hasSystemFeature(String name, int version) {
+        Integer has = HAS.get(name);
+        return has != null ? version <= has : super.hasSystemFeature(name, version);
+    }
+    @Override public FeatureInfo[] getSystemAvailableFeatures() {
+        List<FeatureInfo> all = new ArrayList<>(Arrays.asList(super.getSystemAvailableFeatures()));
+        HAS.forEach((name, version) -> {
+            FeatureInfo one = new FeatureInfo();
+            one.name = name;
+            one.version = version;
+            all.add(one);
+        });
+        return all.toArray(new FeatureInfo[0]);
+    }
+
+    // By the signature in the game's own file.
+    @Override public boolean hasSigningCertificate(String name, byte[] certificate, int type) {
+        if (!isGame(name)) return super.hasSigningCertificate(name, certificate, type);
+        SigningInfo info = about(GET_SIGNING_CERTIFICATES).signingInfo;
+        if (info == null) return false;
+        for (Signature one : info.hasMultipleSigners() ? info.getApkContentsSigners() : info.getSigningCertificateHistory()) {
+            try {
+                byte[] own = one.toByteArray();
+                if (Arrays.equals(certificate, type == CERT_INPUT_SHA256 ? MessageDigest.getInstance("SHA-256").digest(own) : own)) return true;
+            } catch (NoSuchAlgorithmException never) {
+                return false;
+            }
+        }
+        return false;
+    }
+    @Override public int checkSignatures(String one, String other) {
+        return isGame(one) && isGame(other) ? SIGNATURE_MATCH : isGame(one) || isGame(other) ? SIGNATURE_NO_MATCH : super.checkSignatures(one, other);
+    }
+    @TargetApi(31) @Override public int getTargetSdkVersion(String name) throws NameNotFoundException {
+        return isGame(name) ? about.applicationInfo.targetSdkVersion : super.getTargetSdkVersion(name);
+    }
+    @Override public int getApplicationEnabledSetting(String name) {
+        return isGame(name) ? COMPONENT_ENABLED_STATE_DEFAULT : super.getApplicationEnabledSetting(name);
+    }
+    @Override public Drawable getActivityIcon(ComponentName name) throws NameNotFoundException {
+        return isGame(name) ? super.getApplicationIcon(about.applicationInfo) : super.getActivityIcon(name);
+    }
+    @Override public Drawable getApplicationLogo(String name) throws NameNotFoundException { return isGame(name) ? null : super.getApplicationLogo(name); }
+    @Override public Drawable getApplicationBanner(String name) throws NameNotFoundException { return isGame(name) ? null : super.getApplicationBanner(name); }
+
     // Not installed, so by nobody.
     @Override public String getInstallerPackageName(String name) {
         return isGame(name) ? null : super.getInstallerPackageName(name);
@@ -148,64 +257,102 @@ final class GamePackages extends PassingPackages {
         ProviderInfo part = provider(name);
         return part != null ? part : super.getProviderInfo(name, flags);
     }
+    private static ProviderInfo withoutGoogles(ProviderInfo found) { return found != null && isGoogles(found.packageName) ? null : found; }
     @Override public ProviderInfo resolveContentProvider(String authority, int flags) {
         ProviderInfo part = provider(authority);
-        return part != null ? part : super.resolveContentProvider(authority, flags);
+        return part != null ? part : withoutGoogles(super.resolveContentProvider(authority, flags));
     }
     @TargetApi(33) @Override public ProviderInfo resolveContentProvider(String authority, ComponentInfoFlags flags) {
         ProviderInfo part = provider(authority);
-        return part != null ? part : super.resolveContentProvider(authority, flags);
+        return part != null ? part : withoutGoogles(super.resolveContentProvider(authority, flags));
     }
 
-    // Is there a screen, a service for this? The game's own are there when they are named.
-    private ResolveInfo screenFor(Intent intent) {
-        ActivityInfo part = intent == null ? null : screen(intent.getComponent());
-        if (part == null) return null;
-        ResolveInfo found = new ResolveInfo();
-        found.activityInfo = part;
-        return found;
+    // Is there a screen, a service for this? The game's own are there when they are named, or answer to it (Answers).
+    private Answers answers;
+    private synchronized List<ResolveInfo> own(Intent intent, Answers.Kind kind, long flags) {
+        if (intent == null) return Collections.emptyList();
+        ComponentName name = intent.getComponent();
+        if (name != null) {
+            ResolveInfo found = new ResolveInfo();
+            switch (kind) {
+                case SCREEN: found.activityInfo = screen(name); break;
+                case SERVICE: found.serviceInfo = service(name); break;
+                case RECEIVER: found.activityInfo = receiver(name); break;
+                default: found.providerInfo = provider(name); break;
+            }
+            return found.activityInfo == null && found.serviceInfo == null && found.providerInfo == null ? Collections.emptyList() : Collections.singletonList(found);
+        }
+        if (intent.getPackage() != null && !isGame(intent.getPackage()) && !ours.equals(intent.getPackage())) return Collections.emptyList();
+        if (answers == null) answers = new Answers(about, GameContext.current().getResources());
+        return answers.to(intent, kind, flags, GameContext.current().getContentResolver());
     }
-    private ResolveInfo serviceFor(Intent intent) {
-        ServiceInfo part = intent == null ? null : service(intent.getComponent());
-        if (part == null) return null;
-        ResolveInfo found = new ResolveInfo();
-        found.serviceInfo = part;
-        return found;
+    // One that names no game's part, nor the game, is also for the phone's other apps.
+    private boolean ownOnly(Intent intent) {
+        return intent != null && (isGame(intent.getComponent()) || isGame(intent.getPackage()) || ours.equals(intent.getPackage()));
     }
+    private ResolveInfo first(Intent intent, Answers.Kind kind, long flags, ResolveInfo others) {
+        if (others != null && !isGoogles(others)) return others;
+        List<ResolveInfo> own = own(intent, kind, flags);
+        return own.isEmpty() ? null : own.get(0);
+    }
+    private List<ResolveInfo> every(Intent intent, Answers.Kind kind, long flags, List<ResolveInfo> others) {
+        List<ResolveInfo> own = own(intent, kind, flags);
+        if (own.isEmpty()) return without(others);
+        List<ResolveInfo> all = new ArrayList<>(own);
+        all.addAll(without(others));
+        return all;
+    }
+
+    /** The screen of the game that answers a call within the game; null when none does. */
+    ActivityInfo screenFor(Intent intent) {
+        List<ResolveInfo> own = own(intent, Answers.Kind.SCREEN, 0);
+        return own.isEmpty() ? null : own.get(0).activityInfo;
+    }
+    /** The same for its services. */
+    ServiceInfo serviceFor(Intent intent) {
+        List<ResolveInfo> own = own(intent, Answers.Kind.SERVICE, 0);
+        return own.isEmpty() ? null : own.get(0).serviceInfo;
+    }
+
+    private static final List<ResolveInfo> NONE = Collections.emptyList();
     @Override public ResolveInfo resolveActivity(Intent intent, int flags) {
-        ResolveInfo own = screenFor(intent);
-        return own != null ? own : super.resolveActivity(intent, flags);
+        return first(intent, Answers.Kind.SCREEN, flags, ownOnly(intent) ? null : super.resolveActivity(intent, flags));
     }
     @TargetApi(33) @Override public ResolveInfo resolveActivity(Intent intent, ResolveInfoFlags flags) {
-        ResolveInfo own = screenFor(intent);
-        return own != null ? own : super.resolveActivity(intent, flags);
+        return first(intent, Answers.Kind.SCREEN, flags.getValue(), ownOnly(intent) ? null : super.resolveActivity(intent, flags));
     }
     @Override public List<ResolveInfo> queryIntentActivities(Intent intent, int flags) {
-        ResolveInfo own = screenFor(intent);
-        return own != null ? Collections.singletonList(own) : super.queryIntentActivities(intent, flags);
+        return every(intent, Answers.Kind.SCREEN, flags, ownOnly(intent) ? NONE : super.queryIntentActivities(intent, flags));
     }
     @TargetApi(33) @Override public List<ResolveInfo> queryIntentActivities(Intent intent, ResolveInfoFlags flags) {
-        ResolveInfo own = screenFor(intent);
-        return own != null ? Collections.singletonList(own) : super.queryIntentActivities(intent, flags);
+        return every(intent, Answers.Kind.SCREEN, flags.getValue(), ownOnly(intent) ? NONE : super.queryIntentActivities(intent, flags));
     }
     @Override public ResolveInfo resolveService(Intent intent, int flags) {
-        ResolveInfo own = serviceFor(intent);
-        return own != null ? own : super.resolveService(intent, flags);
+        return first(intent, Answers.Kind.SERVICE, flags, ownOnly(intent) ? null : super.resolveService(intent, flags));
     }
     @TargetApi(33) @Override public ResolveInfo resolveService(Intent intent, ResolveInfoFlags flags) {
-        ResolveInfo own = serviceFor(intent);
-        return own != null ? own : super.resolveService(intent, flags);
+        return first(intent, Answers.Kind.SERVICE, flags.getValue(), ownOnly(intent) ? null : super.resolveService(intent, flags));
     }
     @Override public List<ResolveInfo> queryIntentServices(Intent intent, int flags) {
-        ResolveInfo own = serviceFor(intent);
-        return own != null ? Collections.singletonList(own) : super.queryIntentServices(intent, flags);
+        return every(intent, Answers.Kind.SERVICE, flags, ownOnly(intent) ? NONE : super.queryIntentServices(intent, flags));
     }
     @TargetApi(33) @Override public List<ResolveInfo> queryIntentServices(Intent intent, ResolveInfoFlags flags) {
-        ResolveInfo own = serviceFor(intent);
-        return own != null ? Collections.singletonList(own) : super.queryIntentServices(intent, flags);
+        return every(intent, Answers.Kind.SERVICE, flags.getValue(), ownOnly(intent) ? NONE : super.queryIntentServices(intent, flags));
+    }
+    @Override public List<ResolveInfo> queryBroadcastReceivers(Intent intent, int flags) {
+        return every(intent, Answers.Kind.RECEIVER, flags, ownOnly(intent) ? NONE : super.queryBroadcastReceivers(intent, flags));
+    }
+    @TargetApi(33) @Override public List<ResolveInfo> queryBroadcastReceivers(Intent intent, ResolveInfoFlags flags) {
+        return every(intent, Answers.Kind.RECEIVER, flags.getValue(), ownOnly(intent) ? NONE : super.queryBroadcastReceivers(intent, flags));
+    }
+    @Override public List<ResolveInfo> queryIntentContentProviders(Intent intent, int flags) {
+        return every(intent, Answers.Kind.PROVIDER, flags, ownOnly(intent) ? NONE : super.queryIntentContentProviders(intent, flags));
+    }
+    @TargetApi(33) @Override public List<ResolveInfo> queryIntentContentProviders(Intent intent, ResolveInfoFlags flags) {
+        return every(intent, Answers.Kind.PROVIDER, flags.getValue(), ownOnly(intent) ? NONE : super.queryIntentContentProviders(intent, flags));
     }
     @Override public Intent getLaunchIntentForPackage(String name) {
-        if (!isGame(name)) return super.getLaunchIntentForPackage(name);
+        if (!isGame(name)) return isGoogles(name) ? null : super.getLaunchIntentForPackage(name);
         return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(new ComponentName(about.packageName, GameContext.game().screen)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }

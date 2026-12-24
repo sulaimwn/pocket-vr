@@ -7,6 +7,7 @@ import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -22,6 +23,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.format.DateUtils;
@@ -41,13 +43,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** The library: the player's games, adding one, playing, and what went wrong. */
 public final class MainActivity extends Activity {
-    private static final int PICK = 1, ANSWER = 2;
+    private static final int PICK = 1, ANSWER = 2, DATA = 3, FOLDER = 4;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     // One thing at a time, also when Android makes this screen anew meanwhile.
@@ -59,9 +62,16 @@ public final class MainActivity extends Activity {
     private LibraryView view;
 
     @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("dataFor", dataFor);  // Android may end this app while its own screen for files is open
+    }
+
+    @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         shown = this;
+        if (state != null && dataFor == null) dataFor = state.getString("dataFor");
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         view = new LibraryView(this, content);
@@ -168,12 +178,7 @@ public final class MainActivity extends Activity {
     }
 
     private List<Game> games() {
-        List<Game> games = new ArrayList<>();
-        File[] homes = Game.all(getDataDir()).listFiles();
-        if (homes != null) for (File home : homes) {
-            Game game = home.getName().startsWith(".") ? null : Game.read(home);
-            if (game != null) games.add(game);
-        }
+        List<Game> games = Game.every(getDataDir());
         // The one played or added last comes first.
         games.sort(Comparator.comparingLong((Game g) -> -g.used()).thenComparing(g -> g.label, String.CASE_INSENSITIVE_ORDER));
         return games;
@@ -198,10 +203,20 @@ public final class MainActivity extends Activity {
         if (game.played() != 0) about.append("\nLast played ").append(DateUtils.getRelativeTimeSpanString(game.played()));
         if (game.prepared) about.append("\nA copy made by the older app");
         new AlertDialog.Builder(this).setTitle(game.label).setMessage(about).setPositiveButton("Play", (dialog, which) -> open(game, true))
-                .setNeutralButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
+                .setNeutralButton("Data files", (dialog, which) -> data(game))
+                .setNegativeButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
                         .setMessage("Its copy in FlatPlay and everything it saved here are deleted. Your own file stays.")
-                        .setPositiveButton("Remove", (d, w) -> remove(game)).setNegativeButton("Keep", null).show())
-                .setNegativeButton("Close", null).show();
+                        .setPositiveButton("Remove", (d, w) -> remove(game)).setNegativeButton("Keep", null).show()).show();
+    }
+
+    private static String dataFor;  // the game whose data files are being picked
+    private void data(Game game) {
+        dataFor = game.name;
+        new AlertDialog.Builder(this).setTitle("Data files for " + game.label)
+                .setMessage("Big games keep their data in files beside the APK, often one that ends in .obb. Pick those files, or the folder they are in. FlatPlay makes a copy; yours stay as they are.")
+                .setPositiveButton("Pick files", (dialog, which) -> pick(DATA))
+                .setNeutralButton("Pick a folder", (dialog, which) -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER))
+                .setNegativeButton("Cancel", null).show();
     }
 
     private void about() {
@@ -259,9 +274,10 @@ public final class MainActivity extends Activity {
         show();
     }
 
-    private void pick() {
+    private void pick() { pick(PICK); }
+    private void pick(int request) {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK);
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), request);
     }
 
     // --- Adding ------------------------------------------------------------------------
@@ -272,38 +288,83 @@ public final class MainActivity extends Activity {
         final Source source;
         final String name;
         final long size;
+        final Extra extra;  // null unless it is known as a game's data
+        final Game home;    // the game that it was picked for, or null
 
-        Item(Source source, String name, long size) {
+        Item(Source source, String name, long size) { this(source, name, size, Extra.of(name), null); }
+        Item(Source source, String name, long size, Extra extra, Game home) {
             this.source = source;
             this.name = name;
             this.size = size;
+            this.extra = extra;
+            this.home = home;
+        }
+
+        private boolean ends(String... endings) {
+            for (String one : endings) if (name != null && name.toLowerCase(Locale.ROOT).endsWith(one)) return true;
+            return false;
+        }
+
+        /** The same file as this game's data, whatever its name: some file apps give a whole path for it, or none. */
+        Item of(Game game, boolean alone, Context context) {
+            if (ends(".apk")) return this;  // a game after all
+            Extra known = alone ? Extra.main(context, name, game) : null;
+            if (known == null && name != null) known = Extra.of(name, game);
+            if (known == null && name != null) known = Extra.of(name.substring(name.lastIndexOf('/') + 1), game);
+            return new Item(source, name, size, known != null ? known : Extra.of("data", game), game);
+        }
+
+        /** What is in it may be the game's data, and not it itself. */
+        boolean isArchive() { return home != null && ends(".zip", ".xapk", ".apks", ".apkm"); }
+
+        /** Neither a game nor an archive of games, which begin with these two letters. */
+        boolean isStrange() throws IOException {
+            if (extra != null) return false;
+            if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".obb")) return true;
+            try (InputStream in = source.open()) {
+                return in.read() != 'P' || in.read() != 'K';
+            }
         }
     }
 
     private void add(List<Item> items, boolean thenOpen) {
         if (busy || items.isEmpty()) return;
         // A data file goes to its game, which may be among them.
-        items.sort(Comparator.comparing(item -> Extra.of(item.name) != null));
+        items.sort(Comparator.comparing(item -> item.extra != null));
         work("Adding the game...");
         MainActivity app = this;
         new Thread(() -> {
             StringBuilder troubles = new StringBuilder();
+            List<Item> strange = new ArrayList<>();
             Game added = null;
             for (int i = 0; i < items.size(); i++) {
                 Item item = items.get(i);
-                Extra extra = Extra.of(item.name);
-                String what = (extra != null ? "Adding the game's data" : "Adding the game") + (items.size() > 1 ? " (" + (i + 1) + " of " + items.size() + ")" : "") + "... ";
+                Extra extra = item.extra;
+                try {
+                    if (item.isStrange()) {
+                        extra = item.name == null ? null : Extra.naming(app.getApplicationContext(), item.name);
+                        if (extra == null) {
+                            strange.add(item);
+                            continue;
+                        }
+                    }
+                } catch (IOException | RuntimeException e) {
+                    // It is told when the file is opened again.
+                }
+                final Extra data = extra;
+                String what = (data != null ? "Adding the game's data" : "Adding the game") + (items.size() > 1 ? " (" + (i + 1) + " of " + items.size() + ")" : "") + "... ";
                 Importer.Progress progress = bytes -> MAIN.post(() -> {
                     if (busy && shown != null) shown.view.progress(what + (bytes >> 20) + (item.size > 0 ? " of " + (item.size >> 20) : "") + " MB",
                             (int) (bytes >> 20), (int) (item.size >> 20));
                 });
                 String result, trouble = null;
                 try (InputStream in = item.source.open()) {
-                    Game game = extra != null ? extra.add(app.getApplicationContext(), in, progress)
+                    Game game = item.isArchive() ? Importer.add(app.getApplicationContext(), in, progress, app::stopGame, item.home, data)
+                            : data != null ? data.add(app.getApplicationContext(), in, progress)
                             : Importer.add(app.getApplicationContext(), in, progress, app::stopGame);
                     added = game;
                     result = game.label + " is ready.";
-                    if (extra != null) trouble = extra.mismatch(app.getApplicationContext(), game);
+                    if (data != null) trouble = data.mismatch(app.getApplicationContext(), game);
                 } catch (Importer.Refused e) {
                     trouble = result = e.getMessage();
                 } catch (IOException | RuntimeException e) {
@@ -311,7 +372,7 @@ public final class MainActivity extends Activity {
                     trouble = result = "The game could not be added: " + e.getMessage();
                 }
                 Log.i("FlatPlay", "add: " + result);
-                if (trouble != null) troubles.append(troubles.length() == 0 ? "" : "\n\n").append(trouble);
+                if (trouble != null && troubles.indexOf(trouble) < 0) troubles.append(troubles.length() == 0 ? "" : "\n\n").append(trouble);
             }
             final Game game = added;
             MAIN.post(() -> {
@@ -322,20 +383,100 @@ public final class MainActivity extends Activity {
                     Toast.makeText(app.getApplicationContext(), game.label + " is ready.", Toast.LENGTH_SHORT).show();
                 }
                 tell(troubles.toString());
-                if (game != null && thenOpen && shown != null) shown.open(game, false);
+                if (!strange.isEmpty() && shown != null) shown.whose(strange);
+                else if (game != null && thenOpen && shown != null) shown.open(game, false);
             });
         }, "add").start();
+    }
+
+    /** Some games' data files have names that say nothing about them. */
+    private void whose(List<Item> files) {
+        List<Game> games = games();
+        String other = (files.size() == 1 && files.get(0).name != null ? files.get(0).name + " is" : "These files are") + " not a game that Android can read.";
+        if (games.isEmpty()) {
+            tell(other + " If it is a game's data, add the game's APK first.");
+            return;
+        }
+        String[] names = new String[games.size()];
+        for (int i = 0; i < names.length; i++) names[i] = games.get(i).label;
+        new AlertDialog.Builder(this).setTitle(other + " Is it the data of one of these?").setItems(names, (dialog, which) -> {
+            List<Item> known = new ArrayList<>();
+            for (Item file : files) known.add(file.of(games.get(which), files.size() == 1, this));
+            add(known, false);
+        }).setNegativeButton("No", null).show();
+    }
+
+    /** Everything in a folder of data files, or in the one for this game somewhere inside it. */
+    private void addFolder(Uri tree, String name) {
+        Game game = Game.read(new File(Game.all(getDataDir()), name));
+        if (busy || game == null) return;
+        work("Looking at the folder...");
+        new Thread(() -> {
+            List<Item> files = new ArrayList<>();
+            String wrong = "";
+            try {
+                look(tree, DocumentsContract.getTreeDocumentId(tree), "", game, files);
+                boolean inside = false;
+                for (Item file : files) inside |= Extra.within(file.name, game) != null;
+                List<Item> own = new ArrayList<>();
+                for (Item file : files) {
+                    Extra extra = inside ? Extra.within(file.name, game) : Extra.of(file.name, game);
+                    if (extra != null) own.add(new Item(file.source, file.name, file.size, extra, null));
+                }
+                files = own;
+                if (files.isEmpty()) wrong = "There is nothing in that folder.";
+            } catch (RuntimeException e) {
+                Log.w("FlatPlay", "looking at a folder", e);
+                wrong = "The folder could not be read: " + e.getMessage();
+            }
+            final List<Item> all = files;
+            final String told = wrong;
+            MAIN.post(() -> {
+                busy = false;
+                tell(told);
+                if (told.isEmpty() && shown != null) shown.add(all, false);
+            });
+        }, "folder").start();
+    }
+
+    private void look(Uri tree, String folder, String path, Game game, List<Item> files) {
+        try (Cursor all = getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder), new String[] {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+            while (all != null && all.moveToNext()) {
+                String id = all.getString(0), name = all.getString(1);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(all.getString(2))) look(tree, id, path + name + "/", game, files);
+                else if (!name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                    Uri file = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                    files.add(new Item(() -> stream(file), path + name, all.getLong(3), null, null));
+                }
+            }
+        }
+    }
+
+    private InputStream stream(Uri file) throws IOException {
+        InputStream in = getContentResolver().openInputStream(file);
+        if (in == null) throw new IOException("the file cannot be opened");
+        return in;
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == ANSWER) next();
-        if (request != PICK || result != RESULT_OK || data == null) return;
+        if (request != PICK && request != DATA && request != FOLDER || result != RESULT_OK || data == null) return;
+        if (request == FOLDER) {
+            if (dataFor != null) addFolder(data.getData(), dataFor);
+            return;
+        }
+        Game known = request == DATA && dataFor != null ? Game.read(new File(Game.all(getDataDir()), dataFor)) : null;
         List<Item> items = new ArrayList<>();
         ClipData several = data.getClipData();
         if (several != null) for (int i = 0; i < several.getItemCount(); i++) items.add(item(several.getItemAt(i).getUri()));
         else if (data.getData() != null) items.add(item(data.getData()));
+        if (known != null) {
+            boolean alone = items.size() == 1;
+            items.replaceAll(item -> item.of(known, alone, this));
+        }
         add(items, false);
     }
 
@@ -355,11 +496,7 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException unknown) {
             // Then without a total.
         }
-        return new Item(() -> {
-            InputStream in = getContentResolver().openInputStream(file);
-            if (in == null) throw new IOException("the file cannot be opened");
-            return in;
-        }, name, size);
+        return new Item(() -> stream(file), name, size);
     }
 
     private void remove(Game game) {
@@ -478,23 +615,22 @@ public final class MainActivity extends Activity {
         String question = questions.remove(0);
         if (question.equals(EXTRA)) {
             new AlertDialog.Builder(this).setTitle(waiting.label + " is missing its data file")
-                    .setMessage("This game came as two files: its APK, and a big one whose name ends in .obb. Add that one too, with Add game.")
+                    .setMessage("This game came as two files: its APK, and a big one whose name ends in .obb. Add that one too.")
                     .setPositiveButton("Choose the file", (dialog, which) -> {
+                        dataFor = waiting.name;
                         waiting = null;
-                        pick();
+                        pick(DATA);
                     })
                     .setNegativeButton("Start anyway", (dialog, which) -> next()).setCancelable(false).show();
             return;
         }
         if (!question.equals(FILES)) {  // the microphone, without which the game has no voice chat, or files before Android 11
-            requestPermissions(new String[] {question}, ANSWER);
+            requestPermissions(question.equals(Manifest.permission.BLUETOOTH_CONNECT) ? new String[] {question, Manifest.permission.BLUETOOTH_SCAN} : new String[] {question}, ANSWER);
             return;
         }
         String name = waiting.label;
-        boolean needed = waiting.wantsExtra && waiting.isUnreal();
         new AlertDialog.Builder(this).setTitle("Files on your phone")
-                .setMessage((needed ? name + " looks for its data file in your phone's storage, and cannot start without it.\n\n"
-                        : name + " asks to use files on your phone. Some games keep their levels or saves there and stop without them; others do fine.\n\n")
+                .setMessage(name + " asks to use files on your phone. Some games keep their levels or saves there and stop without them; others do fine.\n\n"
                         + "To allow it, switch on \"All files access\" for FlatPlay on the next screen. It counts for every game you open in FlatPlay.")
                 .setPositiveButton("Next", (dialog, which) -> {
                     try {
@@ -524,12 +660,15 @@ public final class MainActivity extends Activity {
         List<String> asks = Arrays.asList(about.requestedPermissions);
         if (asks.contains(Manifest.permission.RECORD_AUDIO) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             wanted.add(Manifest.permission.RECORD_AUDIO);
-        // Unity's games name the older permission whether or not they use it, and have a folder of their own.
+        // Vests and straps that a game shakes. It would ask as soon as it starts, and stand still for the question.
+        if (Build.VERSION.SDK_INT >= 31 && asks.contains(Manifest.permission.BLUETOOTH_CONNECT) && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+            wanted.add(Manifest.permission.BLUETOOTH_CONNECT);
+        // Unity's games name the older permission whether or not they use it, and have a folder of their own. Unreal's get one.
         boolean files = asks.contains(FILES) || asks.contains(Manifest.permission.WRITE_EXTERNAL_STORAGE) && about.applicationInfo.targetSdkVersion < 30
-                && !game.has("libunity.so");
+                && !game.has("libunity.so") && !game.leadsUnreal();
         if (!canAskForFiles() || Extra.mayUseAllFiles(this)) return wanted;
         // Once the player said no to it, only when the game could not go on without.
-        if (game.wantsExtra && game.isUnreal() || files && (getSharedPreferences("asked", 0).getBoolean(game.name, true) || Trouble.early(this, game)))
+        if (files && (getSharedPreferences("asked", 0).getBoolean(game.name, true) || Trouble.early(this, game)))
             wanted.add(Build.VERSION.SDK_INT >= 30 ? FILES : Manifest.permission.WRITE_EXTERNAL_STORAGE);
         return wanted;
     }

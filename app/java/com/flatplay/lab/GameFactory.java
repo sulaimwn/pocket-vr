@@ -45,6 +45,9 @@ public final class GameFactory extends AppComponentFactory {
         classes.append(game.apk().getPath()).append(File.pathSeparator).append(app.sourceDir);
         if (app.splitSourceDirs != null)
             for (String split : app.splitSourceDirs) classes.append(File.pathSeparator).append(split);
+        // Libraries that Android has only for apps that name them, as this one's manifest does.
+        if (app.sharedLibraryFiles != null)
+            for (String shared : app.sharedLibraryFiles) if (shared.endsWith(".jar") || shared.endsWith(".apk")) classes.append(File.pathSeparator).append(shared);
         String libraries = game.libraries().getPath() + File.pathSeparator + app.nativeLibraryDir;
         // Its parent holds Android's classes alone. With our own loader as the
         // parent, our classes would be found where the game's are not.

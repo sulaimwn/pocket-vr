@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.content.res.AssetManager;
 import android.content.res.XmlResourceParser;
 import android.os.Build;
@@ -20,6 +21,7 @@ import org.xmlpull.v1.XmlPullParserException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -73,12 +75,17 @@ final class Importer {
 
     /** `replacing` is run before a game that is there already gives way to this copy. */
     static Game add(Context context, InputStream source, Progress progress, Runnable replacing) throws IOException, Refused {
+        return add(context, source, progress, replacing, null, null);
+    }
+
+    /** The same for an archive that is said to be `owner`'s data: what is in it, or else it `itself`, as some games read it. */
+    static Game add(Context context, InputStream source, Progress progress, Runnable replacing, Game owner, Extra itself) throws IOException, Refused {
         File games = Game.all(context.getDataDir());
         games.mkdirs();
         BUSY.lock();
         try {
             finish(games);
-            return add(context, games, source, progress, replacing);
+            return add(context, games, source, progress, replacing, owner, itself);
         } finally {
             BUSY.unlock();
         }
@@ -114,7 +121,7 @@ final class Importer {
         }
     }
 
-    private static Game add(Context context, File games, InputStream source, Progress progress, Runnable replacing)
+    private static Game add(Context context, File games, InputStream source, Progress progress, Runnable replacing, Game owner, Extra itself)
             throws IOException, Refused {
         // A new name each time: Android remembers a file's contents by where it is,
         // and would answer with the last game added.
@@ -126,8 +133,13 @@ final class Importer {
                 copy(source, out, progress);
                 Game.sync(out);
             }
-            List<String> inside = inside(apk);
-            if (!inside.isEmpty()) return addAll(context, games, apk, inside, progress, replacing);
+            List<String> inside = inside(apk, owner);
+            if (!inside.isEmpty()) return addAll(context, games, apk, inside, progress, replacing, owner);
+            if (owner != null) {
+                try (FileInputStream in = new FileInputStream(apk)) {
+                    return itself.add(context, in, null);
+                }
+            }
             String name = look(context, incoming, apk);
             apk.setReadOnly();
             File home = new File(games, name);
@@ -154,34 +166,47 @@ final class Importer {
         }
     }
 
+    // Some of Windows' programs write its own sign between folders.
+    private static String place(String name) { return name.replace('\\', '/'); }
+
     /** The games and data files in an archive, games first; empty for a game's own file. */
-    private static List<String> inside(File file) {
-        List<String> games = new ArrayList<>(), extras = new ArrayList<>();
+    private static List<String> inside(File file, Game owner) {
+        List<String> games = new ArrayList<>(), extras = new ArrayList<>(), loose = new ArrayList<>();
         try (ZipFile zip = new ZipFile(file)) {
             if (zip.getEntry("AndroidManifest.xml") != null) return games;
             for (ZipEntry entry : Collections.list(zip.entries())) {
-                String name = entry.getName();
+                String as = entry.getName(), name = place(as);
                 // A Mac writes a small twin of each file, with the same ending.
                 if (entry.isDirectory() || name.startsWith("__MACOSX/") || name.substring(name.lastIndexOf('/') + 1).startsWith(".")) continue;
-                if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) games.add(name);
-                else if (Extra.of(name) != null) extras.add(name);
+                if (name.toLowerCase(Locale.ROOT).endsWith(".apk") && !Extra.isData(name)) games.add(as);
+                else if (Extra.of(name) != null) extras.add(as);
+                else if (Extra.isLoose(name)) loose.add(as);
+                else if (owner != null && Extra.within(name, owner) != null) extras.add(as);
             }
         } catch (IOException e) {
             return games;  // it is said later what this is not
         }
+        if (games.size() == 1 || owner != null) extras.addAll(loose);  // whose they are is clear
         games.addAll(extras);
         return games;
     }
 
-    private static Game addAll(Context context, File games, File archive, List<String> inside, Progress progress, Runnable replacing)
+    private static Game addAll(Context context, File games, File archive, List<String> inside, Progress progress, Runnable replacing, Game owner)
             throws IOException, Refused {
-        Game last = null;
+        Game last = null, game = owner;
         Refused first = null;
         try (ZipFile zip = new ZipFile(archive)) {
-            for (String name : inside) {
-                try (InputStream in = zip.getInputStream(zip.getEntry(name))) {
+            for (String as : inside) {
+                String name = place(as);
+                try (InputStream in = zip.getInputStream(zip.getEntry(as))) {
                     Extra extra = Extra.of(name);
-                    last = extra != null ? extra.add(context, in, progress) : add(context, games, in, progress, replacing);
+                    if (extra == null && owner != null) extra = Extra.within(name, owner);
+                    if (extra == null && Extra.isLoose(name)) {
+                        if (game == null) continue;  // it was refused
+                        extra = Extra.of(name, game);
+                    }
+                    if (extra != null) last = extra.add(context, in, progress);
+                    else last = game = add(context, games, in, progress, replacing, null, null);
                 } catch (Refused e) {  // the rest may be fine
                     if (first == null) first = e;
                 }
@@ -247,7 +272,8 @@ final class Importer {
     private static void describe(Context context, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = context.getPackageManager().getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info), asksBroker(info, wide(context)), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info),
+                libraries(info, wide(context)).contains(Names.OLD) || libraries(info, NARROW).contains(Names.OLD), asksBroker(info, wide(context)), prepared);
     }
 
     /** Khronos' loader inside one of the game's own libraries. The engines most games are made with keep it apart. */
@@ -310,6 +336,9 @@ final class Importer {
         if (all != null) for (ComponentInfo part : all) {
             if (part instanceof ActivityInfo && ((ActivityInfo) part).targetActivity != null) continue;  // another name for one of the others
             if (part.name.equals(without) || own.contains(part.name) || others.contains(part.name)) continue;
+            // Unreal has services that prepare its pictures, each in a process of its own. Without them it does that itself; in the
+            // game's process they would be in its way.
+            if (part instanceof ServiceInfo && part.processName != null && !part.processName.equals(part.applicationInfo.processName)) continue;
             boolean library = false;
             for (String other : LIBRARIES_OF_OTHERS) library |= part.name.startsWith(other);
             (library ? others : own).add(part.name);

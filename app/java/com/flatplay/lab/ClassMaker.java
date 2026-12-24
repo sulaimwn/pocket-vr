@@ -33,7 +33,7 @@ import java.util.zip.Adler32;
  */
 final class ClassMaker {
     static final String CHILD = "$FlatPlay";
-    private static final String SHELL = "Lcom/flatplay/lab/Shell;", CONTEXT = "Landroid/content/Context;", BUNDLE = "Landroid/os/Bundle;",
+    private static final String NUMBERS = "[I", WORDS = "[Ljava/lang/String;", SHELL = "Lcom/flatplay/lab/Shell;", CONTEXT = "Landroid/content/Context;", BUNDLE = "Landroid/os/Bundle;",
             INTENT = "Landroid/content/Intent;", ACTIVITY = "Landroid/app/Activity;", APPLICATION = "Landroid/app/Application;";
 
     private final List<Made> made = new ArrayList<>();
@@ -48,9 +48,9 @@ final class ClassMaker {
     static String parent(String type) { return type.endsWith(CHILD) ? type.substring(0, type.length() - CHILD.length()) : type; }
 
     // --- What the children say. v0 is the object, v1 and on what it was called with. ------
-    /** `locked` holds the names of methods the game does not let a child replace. */
-    void screen(String type, Collection<String> locked) {
-        Made c = begin(type);
+    /** `locked` holds the names of methods the game does not let a child replace; `halved`: .NET has another half of it (Shell.made). */
+    void screen(String type, Collection<String> locked, boolean halved) {
+        Made c = begin(type, halved);
         c.passes("attachBaseContext", CONTEXT, "wrap", locked);
         c.says("onCreate", "V", new String[] {BUNDLE}, locked,
                 0x1071, shell("before", "V", ACTIVITY), 0x0000, 0x206f, c.parents("onCreate", "V", BUNDLE), 0x0010,
@@ -60,10 +60,13 @@ final class ClassMaker {
         c.says("startActivityForResult", "V", new String[] {INTENT, "I", BUNDLE}, locked,
                 0x1071, shell("sent", INTENT, INTENT), 0x0001, 0x010c,
                 0x406f, c.parents("startActivityForResult", "V", INTENT, "I", BUNDLE), 0x3210, 0x000e);
+        c.says("onRequestPermissionsResult", "V", new String[] {"I", WORDS, NUMBERS}, locked,
+                0x2071, shell("allowed", NUMBERS, WORDS, NUMBERS), 0x0032, 0x030c,
+                0x406f, c.parents("onRequestPermissionsResult", "V", "I", WORDS, NUMBERS), 0x3210, 0x000e);
     }
 
-    void service(String type, Collection<String> locked) {
-        Made c = begin(type);
+    void service(String type, Collection<String> locked, boolean halved) {
+        Made c = begin(type, halved);
         c.passes("attachBaseContext", CONTEXT, "wrap", locked);
         // Whatever the game answers: its own process may not come back for a service alone, without its screen
         // (super.onStartCommand(i, a, b); return START_NOT_STICKY;).
@@ -72,7 +75,7 @@ final class ClassMaker {
     }
 
     void application(String type, Collection<String> locked) {
-        Made c = begin(type);
+        Made c = begin(type, false);
         c.passes("attachBaseContext", CONTEXT, "open", locked);
         c.says("onCreate", "V", new String[0], locked,
                 0x1071, shell("before", "V", APPLICATION), 0x0000, 0x106f, c.parents("onCreate", "V"), 0x0000, 0x000e);
@@ -123,10 +126,13 @@ final class ClassMaker {
         final List<Body> bodies = new ArrayList<>();
         int inside;
 
-        Made(String type) {
+        Made(String type, boolean halved) {
             parent = descriptor(type);
             own = descriptor(child(type));
-            maker = new Body(method(own, "<init>", "V"), new Object[] {0x1070, method(parent, "<init>", "V"), 0x0000, 0x000e});
+            Method first = method(parent, "<init>", "V");
+            maker = new Body(method(own, "<init>", "V"), halved
+                    ? new Object[] {0x1070, first, 0x0000, 0x1071, shell("made", "V", "Ljava/lang/Object;"), 0x0000, 0x000e}
+                    : new Object[] {0x1070, first, 0x0000, 0x000e});
         }
         Method parents(String name, String returns, String... takes) { return method(parent, name, returns, takes); }
         void says(String name, String returns, String[] takes, Collection<String> locked, Object... units) {
@@ -139,8 +145,8 @@ final class ClassMaker {
         }
     }
 
-    private Made begin(String type) {
-        Made c = new Made(type);
+    private Made begin(String type, boolean halved) {
+        Made c = new Made(type, halved);
         made.add(c);
         return c;
     }

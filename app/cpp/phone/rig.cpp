@@ -16,7 +16,7 @@ constexpr XrVector3f kGripOffset{0, -0.01f, 0.05f};
 constexpr float kReachFollow = 0.015f, kFollow = 0.035f, kReturn = 0.10f, kVelocity = 0.03f;
 // A tap points, presses, lets go, then rests, each at least this long (nanoseconds).
 constexpr std::int64_t kTapPoint = 100'000'000, kTapPress = 130'000'000, kTapRest = 150'000'000;
-constexpr float kTapReach = 0.35f, kWalkSpeed = 1.4f;
+constexpr float kTapReach = 0.35f, kWalkSpeed = 1.4f, kRoomEnd = 2.2f;
 // The running arms: strides a second, how far a hand is drawn back, how far
 // below the eyes it presses and how high it swings forward (metres).
 constexpr float kSteps = 2, kStride = 0.7f, kArm = 0.85f, kLift = 0.35f, kSwing = 0.012f;
@@ -47,6 +47,7 @@ Rig::Rig() {
   settings_[std::size_t(Setting::left_stick)] = float(LeftStick::game);
   settings_[std::size_t(Setting::refresh_rate)] = 60;
   settings_[std::size_t(Setting::arm_length)] = 1.2f;
+  settings_[std::size_t(Setting::headset)] = 2;
   height_ = settings_[std::size_t(Setting::eye_height)];
   for (int i = 0; i < 2; ++i) {
     hands_[i].position = kRest[i];
@@ -230,6 +231,8 @@ RigState Rig::advance(std::int64_t now) {
   }
   if (left_stick == LeftStick::walk) {
     feet_ = feet_ + rotate(about_y(yaw_), {sticks[0].x, 0, -sticks[0].y}) * (kWalkSpeed * dt);
+    if (settings_[std::size_t(Setting::sees_room)] > 0.5f)  // games made for a room stop outside its walls (room.h)
+      feet_ = {std::clamp(feet_.x, -kRoomEnd, kRoomEnd), 0, std::clamp(feet_.z, -kRoomEnd, kRoomEnd)};
     sticks[0] = {};
   }
   height_ += (settings_[std::size_t(Setting::eye_height)] - height_) * (first ? 1 : blend(dt, 0.1f));

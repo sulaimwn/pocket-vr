@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 
+import java.io.File;
+
 /** The player's choices for one game on a phone's screen, kept with the game's own data. */
 final class PhoneSettings {
     private final SharedPreferences store;
@@ -13,9 +15,11 @@ final class PhoneSettings {
     float lookSpeed, fov, height, reach, pull, opacity, scale;
     boolean gyro, latchGrips, vibration, padLooks, showControls;
     boolean climbs;  // the grips reach out, hold on and pull; a tap pokes
+    boolean room;    // the game is told of a room around the player, for mixed reality
     int rate, lines, leftStick;
-    int hands;               // what the player holds: 0 the controllers, 1 nothing
+    int hands;               // what the player holds: 0 the controllers, 1 nothing, 2 the one remote of Gear VR and Oculus Go
     private final boolean movesByHands, handsOnly, seesRoom;
+    private boolean told;
 
     PhoneSettings(Context context) {
         store = context.getSharedPreferences("flat_phone", Context.MODE_PRIVATE);
@@ -23,7 +27,10 @@ final class PhoneSettings {
         movesByHands = context.getPackageName().toLowerCase(java.util.Locale.ROOT).contains("gorilla");
         // Unity's and Unreal's say this only when they mean it. Godot's often do, and take controllers.
         handsOnly = needs("oculus.software.handtracking") && !GameContext.game().has("libgodot_android.so");
-        seesRoom = needs("com.oculus.feature.PASSTHROUGH");
+        // The last one is a game that ended when it was told of no room (scene.cpp): it gets one from now on.
+        File missed = new File(context.getDataDir(), "marks.missed");
+        if (missed.delete()) store.edit().putBoolean("room", true).apply();
+        seesRoom = needs("com.oculus.feature.PASSTHROUGH") || GameContext.asksForRoom();
         read();
     }
 
@@ -44,10 +51,11 @@ final class PhoneSettings {
         opacity = store.getFloat("opacity", 0.5f);
         scale = store.getFloat("scale", 1);
         gyro = store.getBoolean("gyro", false);
-        hands = store.getInt("hands", handsOnly ? 1 : 0);
+        hands = store.getInt("hands", handsOnly ? 1 : GameContext.takesRemote() ? 2 : 0);
         leftStick = store.getInt("leftStick", movesByHands ? PhoneRuntime.STICK_SWINGS_ARMS : handsOnly ? PhoneRuntime.STICK_WALKS : PhoneRuntime.STICK_GAME);
         latchGrips = store.getBoolean("latchGrips", true);
         climbs = store.getBoolean("climbs", movesByHands || handsOnly);
+        room = store.getBoolean("room", seesRoom);
         vibration = store.getBoolean("vibration", true);
         padLooks = store.getBoolean("padLooks", true);
         showControls = store.getBoolean("showControls", true);
@@ -59,7 +67,7 @@ final class PhoneSettings {
         store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
                 .putFloat("reach", reach).putFloat("pull", pull).putFloat("opacity", opacity).putFloat("scale", scale)
                 .putBoolean("gyro", gyro).putInt("leftStick", leftStick).putBoolean("latchGrips", latchGrips)
-                .putBoolean("climbs", climbs).putInt("hands", hands)
+                .putBoolean("climbs", climbs).putInt("hands", hands).putBoolean("room", room)
                 .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks)
                 .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines).apply();
         apply();
@@ -87,8 +95,13 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.REACH, reach);
         PhoneRuntime.set(PhoneRuntime.LEFT_STICK_USE, leftStick);
         PhoneRuntime.set(PhoneRuntime.REFRESH_RATE, rate);
-        PhoneRuntime.set(PhoneRuntime.BARE_HANDS, hands);
-        PhoneRuntime.set(PhoneRuntime.SEES_ROOM, seesRoom ? 1 : 0);
+        PhoneRuntime.set(PhoneRuntime.BARE_HANDS, hands == 1 ? 1 : 0);
+        PhoneRuntime.set(PhoneRuntime.REMOTE, hands == 2 ? 1 : 0);
+        if (!told) {  // a game may ask once, and count on it from then on
+            PhoneRuntime.set(PhoneRuntime.SEES_ROOM, room ? 1 : 0);
+            PhoneRuntime.set(PhoneRuntime.HEADSET, GameContext.headset());
+        }
+        told = true;
         // A gorilla's arms are long. Elsewhere a hand reaches as far as the player set it.
         PhoneRuntime.set(PhoneRuntime.ARM_LENGTH, movesByHands ? 1.2f : Math.max(reach, 0.6f));
         PhoneRuntime.vibration = vibration;

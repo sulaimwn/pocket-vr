@@ -22,7 +22,7 @@ import java.util.TreeMap;
 final class Game {
     static final String PROCESS = ":game";
     static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
-    private static final String DETAILS = "5";              // a new number when more is kept about a game
+    private static final String DETAILS = "6";              // a new number when more is kept about a game
 
     final File home;             // <app data>/files/games/<package>
     final String name;           // the game's package
@@ -33,6 +33,7 @@ final class Game {
     final List<String> services;
     final Map<String, String> names;  // of libraries: what it looks for, and which of ours that is
     final boolean wantsExtra;    // it keeps its data in a file beside its APK (Extra)
+    final boolean old;           // it uses the system before OpenXR (VrApi)
     final boolean asksBroker;    // its loader is built in and asks Android for the headset's system (Broker)
     final boolean complete;      // false when it was added by a version that kept less about it
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
@@ -48,6 +49,7 @@ final class Game {
         names = new TreeMap<>();
         for (String pair : list(about.getProperty("names", ""))) names.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
         wantsExtra = Boolean.parseBoolean(about.getProperty("wantsExtra"));
+        old = Boolean.parseBoolean(about.getProperty("old"));
         asksBroker = Boolean.parseBoolean(about.getProperty("asksBroker"));
         complete = DETAILS.equals(about.getProperty("details"));
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
@@ -71,6 +73,8 @@ final class Game {
     // A 32-bit game's are not unpacked: their names are kept.
     boolean has(String library) { return names.containsKey(library) || new File(libraries(), library).exists(); }
     boolean isUnreal() { return has("libUE4.so") || has("libUnreal.so"); }
+    /** An Unreal game whose calls for files can be led elsewhere (paths.cpp): a 64-bit one. */
+    boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
     static File all(File appData) { return new File(appData, "files/games"); }
@@ -82,7 +86,7 @@ final class Game {
     }
 
     static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
-            Map<String, String> names, boolean wantsExtra, boolean asksBroker, boolean prepared) throws IOException {
+            Map<String, String> names, boolean wantsExtra, boolean old, boolean asksBroker, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
@@ -94,6 +98,7 @@ final class Game {
         names.forEach((theirs, ours) -> pairs.add(theirs + "=" + ours));
         about.setProperty("names", String.join(",", pairs));
         about.setProperty("wantsExtra", Boolean.toString(wantsExtra));
+        about.setProperty("old", Boolean.toString(old));
         about.setProperty("asksBroker", Boolean.toString(asksBroker));
         about.setProperty("details", DETAILS);
         about.setProperty("prepared", Boolean.toString(prepared));
@@ -127,6 +132,17 @@ final class Game {
         return home == null ? null : read(new File(all(appData), home));
     }
 
+    /** All that are here. */
+    static List<Game> every(File appData) {
+        List<Game> games = new ArrayList<>();
+        File[] homes = all(appData).listFiles((folder, name) -> !name.startsWith("."));
+        if (homes != null) for (File home : homes) {
+            Game game = read(home);
+            if (game != null) games.add(game);
+        }
+        return games;
+    }
+
     /** Android may keep what is written in memory for half a minute. */
     static void sync(FileOutputStream out) throws IOException {
         out.flush();
@@ -144,9 +160,14 @@ final class Game {
     }
 
     private static void store(File file, Properties p) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(file)) {
+        File whole = new File(file.getPath() + ".new");  // the older one stays until all of this is on the disk
+        try (FileOutputStream out = new FileOutputStream(whole)) {
             p.store(out, null);
             sync(out);
+        } catch (IOException e) {
+            whole.delete();
+            throw e;
         }
+        if (!whole.renameTo(file)) throw new IOException("the phone's storage cannot be used");
     }
 }

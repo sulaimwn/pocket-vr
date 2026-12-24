@@ -1,6 +1,7 @@
 package com.flatplay.lab;
 
 import android.annotation.TargetApi;
+import android.app.Application;
 import android.app.job.JobScheduler;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -14,8 +15,10 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
+import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -35,8 +38,11 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -51,9 +57,9 @@ final class GameContext extends ContextWrapper {
     private static Game game;
     private static PackageInfo about;
     private static Resources resources;
-    private static PackageManager packages;
+    private static GamePackages packages;
     private static GameContext current;
-    private static String ours;
+    private static String ours, process;
 
     private GameContext(Context base) { super(base); }
 
@@ -70,21 +76,33 @@ final class GameContext extends ContextWrapper {
         app.nativeLibraryDir = opened.libraries().getPath();
         app.dataDir = opened.data().getPath();
         app.uid = base.getApplicationInfo().uid;
-        app.processName = info.packageName;
+        process = app.processName;
+        app.processName = Application.getProcessName();  // libraries compare the two to know whether this is the game's main one
         app.enabled = true;
         for (ComponentInfo[] all : new ComponentInfo[][] {info.activities, info.services, info.receivers, info.providers})
             if (all != null) for (ComponentInfo c : all) c.applicationInfo = app;
         // Unity's own switch: without the microphone it says there is none, instead
         // of stopping the game to ask again each time one is looked for.
-        if (base.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            if (app.metaData == null) app.metaData = new Bundle();
+        if (app.metaData == null) app.metaData = new Bundle();
+        if (base.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             app.metaData.putBoolean("unityplayer.SkipPermissionsDialog", true);
+        // Unreal's: its Java half looks for the data file where only the game itself may look, and opens a download page
+        // when there is none. Its other half finds the file here by itself (paths.cpp).
+        if (opened.isUnreal() && Extra.has(base, opened)) for (String maker : new String[] {"ue4", "unreal"}) {
+            String note = "com.epicgames." + maker + ".GameActivity.bHasOBBFiles";
+            if (app.metaData.containsKey(note)) app.metaData.putBoolean(note, false);
         }
+        // SDL's: one screen of the game may follow another in the same process.
+        app.metaData.putString("SDL_ENV.SDL_ANDROID_ALLOW_RECREATE_ACTIVITY", "1");
         resources = real.getResourcesForApplication(app);
         about = info;
         ours = base.getPackageName();
         packages = new GamePackages(real, info, ours);
         game = opened;
+        if (opened.old && opened.has("libunity.so") && app.targetSdkVersion > Build.VERSION_CODES.N_MR1) {
+            older = new ApplicationInfo(app);
+            older.targetSdkVersion = Build.VERSION_CODES.N_MR1;
+        }
         return current = new GameContext(base);
     }
 
@@ -94,6 +112,42 @@ final class GameContext extends ContextWrapper {
     static GameContext current() { return current; }
 
     static PackageInfo about() { return about; }
+
+    /** Not one that the game's manifest gives a process of its own. */
+    static boolean inItsProcess(ComponentInfo part) { return part.processName == null || part.processName.equals(process); }
+
+    // The names a manifest may have for each, then what such a headset says it is made as, and the inside name.
+    private static final String[][] QUESTS = {{"quest", "Quest", "monterey"}, {"quest2 delmar hollywood", "Quest 2", "hollywood"},
+            {"quest3 eureka", "Quest 3", "eureka"}, {"quest3s panther", "Quest 3S", "panther"}, {"questpro cambria seacliff", "Quest Pro", "seacliff"},
+            {"", "Pacific", "pacific"}};
+    private static final int[] FAVOURITES = {2, 3, 4, 5, 1};
+
+    /** Which headset the game is told of, as the headset's own system chooses it: one that the game's manifest lists, the
+     *  Quest 2 where it may be. 1 to 3 are the Quests, 4 is the 3S and 5 the Pro; 6 is the Oculus Go of before. */
+    static int headset() {
+        // The player may have chosen two controllers for it all the same (PhoneSettings.hands): then it is a Quest's.
+        if (about != null && takesRemote() && current.getSharedPreferences("flat_phone", MODE_PRIVATE).getInt("hands", 2) == 2) return 6;
+        Bundle notes = about == null ? null : about.applicationInfo.metaData;
+        String list = notes == null ? null : notes.getString("com.oculus.supportedDevices");
+        if (list == null) return 2;
+        List<String> all = Arrays.asList(list.toLowerCase(Locale.ROOT).split("[|, ]+"));
+        for (int one : FAVOURITES) for (String name : QUESTS[one - 1][0].split(" ")) if (all.contains(name)) return one;
+        return 2;
+    }
+    /** Whether the game's manifest asks for a headset's keyboard over its picture. */
+    static boolean takesKeyboard() {
+        if (about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures) if ("oculus.software.overlay_keyboard".equals(f.name)) return true;
+        return false;
+    }
+
+    /** Made for the one simple remote of Gear VR and Oculus Go: of the older system's games, those for a Quest say that they follow the player's steps. */
+    static boolean takesRemote() {
+        if (!game.old || about.applicationInfo.metaData.containsKey("com.oculus.supportedDevices")) return false;
+        if (about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures) if ("android.hardware.vr.headtracking".equals(f.name)) return false;
+        return true;
+    }
+    static String headsetName() { return QUESTS[headset() - 1][1]; }
+    static String headsetInside() { return QUESTS[headset() - 1][2]; }
 
     static Game game() { return game; }
 
@@ -117,9 +171,11 @@ final class GameContext extends ContextWrapper {
         Uri page = intent.getData();
         if (page != null && "package".equals(page.getScheme()) && about.packageName.equals(page.getSchemeSpecificPart()))
             return new Intent(intent).setData(Uri.fromParts("package", ours, null));
-        // "This app, from the start", as games ask when they want to be started again.
-        if (to == null && about.packageName.equals(intent.getPackage()) && Intent.ACTION_MAIN.equals(intent.getAction()))
-            to = new ComponentName(about.packageName, game.screen);
+        // Whichever of its screens answers to it; "this app, from the start", as games ask when they want to be started again.
+        if (to == null && about.packageName.equals(intent.getPackage())) {
+            ActivityInfo own = Intent.ACTION_MAIN.equals(intent.getAction()) ? null : packages.screenFor(intent);
+            if (own != null || Intent.ACTION_MAIN.equals(intent.getAction())) to = new ComponentName(about.packageName, own != null ? own.name : game.screen);
+        }
         if (!isGame(to)) return intent;
         ActivityInfo info = screen(ClassMaker.parent(to.getClassName()));
         if (info == null) return intent;
@@ -136,8 +192,16 @@ final class GameContext extends ContextWrapper {
     }
 
     private static Intent toService(Intent intent) {
-        if (intent == null || !isGame(intent.getComponent())) return intent;
-        String type = ClassMaker.parent(intent.getComponent().getClassName()), place = Parts.placeOfService(game, type), wrong = Children.wrong(game, type);
+        if (intent == null || game == null) return intent;
+        ComponentName to = intent.getComponent();
+        // Not there for a game (GamePackages): Android itself says so, and keeps account of what the game must let go of.
+        if (GamePackages.isGoogles(to != null ? to.getPackageName() : intent.getPackage())) return new Intent(intent).setPackage(null).setComponent(new ComponentName(ours, "none"));
+        if (to == null && about.packageName.equals(intent.getPackage())) {
+            ServiceInfo own = packages.serviceFor(intent);
+            if (own != null) to = new ComponentName(about.packageName, own.name);
+        }
+        if (!isGame(to)) return intent;
+        String type = ClassMaker.parent(to.getClassName()), place = Parts.placeOfService(game, type), wrong = Children.wrong(game, type);
         if (place == null || wrong != null) {
             Report.step("service " + type + " cannot be started" + (wrong != null ? ": " + wrong : ""));
             return intent;
@@ -230,7 +294,15 @@ final class GameContext extends ContextWrapper {
 
     // --- The game itself -------------------------------------------------------------
     @Override public String getPackageName() { return androidAsks() ? super.getPackageName() : about.packageName; }
-    @Override public ApplicationInfo getApplicationInfo() { return about.applicationInfo; }
+    @Override public ApplicationInfo getApplicationInfo() { return older != null && fragmentsAsk() ? older : about.applicationInfo; }
+    // Unity's older versions ask for permissions through a fragment, and wait for the answer. Since Android 8 its kind is refused to games
+    // that say they know that Android; the headsets of that time ran an earlier one. So for this alone they are of its age.
+    private static ApplicationInfo older;
+    private static boolean fragmentsAsk() {
+        StackTraceElement[] all = new Throwable().getStackTrace();
+        for (int i = 0; i < all.length && i < 8; i++) if (all[i].getClassName().equals("android.app.FragmentManagerImpl")) return true;
+        return false;
+    }
     @Override public String getPackageCodePath() { return game.apk().getPath(); }
     @Override public String getPackageResourcePath() { return game.apk().getPath(); }
     @Override public PackageManager getPackageManager() { return androidAsks() ? super.getPackageManager() : packages; }
@@ -281,11 +353,28 @@ final class GameContext extends ContextWrapper {
     }
 
     // --- What it may do ----------------------------------------------------------------
+    /** To know the player's room, which is a made-up one here (scene.cpp). */
+    static boolean asksForRoom() { return asks("com.oculus.permission.USE_SCENE"); }
+    private static boolean asks(String permission) {
+        if (about == null || about.requestedPermissions == null) return false;
+        // A headset's own have two names, an older and a newer one, and a game may name the one and ask for the other.
+        String other = permission.startsWith("com.oculus.") ? "horizonos." + permission.substring(11) : permission.startsWith("horizonos.") ? "com.oculus." + permission.substring(10) : permission;
+        return Arrays.asList(about.requestedPermissions).contains(permission) || Arrays.asList(about.requestedPermissions).contains(other);
+    }
+
     private static boolean isOwn(String permission) { return permission != null && permission.startsWith(about.packageName + "."); }
+    // A headset's own, about things that are this app's to give here: the made-up room, and the player's bare hands.
+    // Android does not know them, and would say no without a word to the player.
+    private static final List<String> HEADSETS = Arrays.asList("USE_SCENE", "USE_ANCHOR_API", "HAND_TRACKING", "RENDER_MODEL");
+    static boolean isHeadsets(String permission) { return namesHeadsets(permission) && HEADSETS.contains(permission.substring(permission.lastIndexOf('.') + 1)); }
+    /** Any that only a headset has and the game's manifest names. */
+    static boolean namesHeadsets(String permission) {
+        return permission != null && (permission.startsWith("com.oculus.permission.") || permission.startsWith("horizonos.permission.")) && asks(permission);
+    }
     /** Android's answer is about this app. It knows nothing of the game's own permissions, and gives files under a newer one than older games ask for. */
     static int allowed(String permission, int answer) {
         boolean files = android.Manifest.permission.READ_EXTERNAL_STORAGE.equals(permission) || android.Manifest.permission.WRITE_EXTERNAL_STORAGE.equals(permission);
-        return isOwn(permission) || files && Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? PackageManager.PERMISSION_GRANTED : answer;
+        return isOwn(permission) || isHeadsets(permission) || files && Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? PackageManager.PERMISSION_GRANTED : answer;
     }
     @Override public int checkSelfPermission(String permission) { return allowed(permission, super.checkSelfPermission(permission)); }
     @Override public int checkCallingOrSelfPermission(String permission) { return allowed(permission, super.checkCallingOrSelfPermission(permission)); }
@@ -300,10 +389,18 @@ final class GameContext extends ContextWrapper {
         return folder;
     }
     private static File inside(String name) { return made(new File(game.data(), name)); }
-    private File outside(String kind, String type) {
+    /** Its folders in the phone's storage; null while that is away. */
+    File outside() {
         File root = getBaseContext().getExternalFilesDir(null);
-        if (root == null) return null;  // no shared storage right now
-        File folder = new File(new File(root, "games/" + game.name), kind);
+        if (root == null) return null;
+        File home = new File(root, "games/" + game.name);
+        for (String kind : new String[] {"files", "cache", "obb"}) made(new File(home, kind));
+        return home;
+    }
+    private File outside(String kind, String type) {
+        File home = outside();
+        if (home == null) return null;
+        File folder = new File(home, kind);
         return made(type == null ? folder : new File(folder, type));
     }
     @Override public File getDataDir() { return made(game.data()); }
@@ -351,7 +448,11 @@ final class GameContext extends ContextWrapper {
 
     // --- Contexts made from this one ---------------------------------------------------
     @Override public Context createPackageContext(String name, int flags) throws PackageManager.NameNotFoundException {
-        return name.equals(game.name) ? this : super.createPackageContext(name, flags);
+        // The Platform SDK in a game looks here for the rest of itself, and gets ours, which says that nobody is
+        // signed in to Meta (EntryPoint). Asked in any other way, that app is not installed.
+        if (GamePackages.isGoogles(name)) throw new PackageManager.NameNotFoundException(name);
+        boolean platform = name.equals("com.oculus.horizon") && (flags & CONTEXT_INCLUDE_CODE) != 0;
+        return name.equals(game.name) || platform ? this : super.createPackageContext(name, flags);
     }
     @Override public Context createConfigurationContext(Configuration c) {
         return new GameContext(super.createConfigurationContext(c));

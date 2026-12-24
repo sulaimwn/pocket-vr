@@ -11,8 +11,8 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 set(made ${CMAKE_CURRENT_BINARY_DIR}/made)
 file(MAKE_DIRECTORY ${made})
-add_custom_command(OUTPUT ${made}/exports.cpp
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/exports.py ${OPENXR_INCLUDE}/openxr/openxr.h ${made}/exports.cpp
+add_custom_command(OUTPUT ${made}/exports.cpp ${made}/owners.inc
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/exports.py ${OPENXR_INCLUDE}/openxr/openxr.h ${made}/exports.cpp ${made}/owners.inc
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/exports.py ${OPENXR_INCLUDE}/openxr/openxr.h)
 file(GLOB glslc ${ANDROID_NDK}/shader-tools/*/glslc ${ANDROID_NDK}/shader-tools/*/glslc.exe)
 foreach(shader layer.vert layer.frag)
@@ -22,16 +22,18 @@ foreach(shader layer.vert layer.frag)
 endforeach()
 
 # The headset a phone stands in for, under the name games look for it by.
-add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/layer.vert.inc ${made}/layer.frag.inc
+add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/owners.inc ${made}/layer.vert.inc ${made}/layer.frag.inc
   phone/runtime.cpp phone/actions.cpp phone/layers.cpp phone/compositor_gles.cpp phone/compositor_vulkan.cpp
   phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/components.cpp phone/vrapi.cpp
-  phone/hands.cpp phone/hand_tracking.cpp phone/extras.cpp)
+  phone/hands.cpp phone/hand_tracking.cpp phone/extras.cpp phone/room.cpp phone/scene.cpp phone/platform.cpp
+  phone/imports.cpp phone/paths.cpp phone/tolerant.cpp)
 target_include_directories(openxr_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${made})
 target_include_directories(openxr_loader SYSTEM PRIVATE ${OPENXR_INCLUDE})
 target_link_libraries(openxr_loader PRIVATE android log EGL GLESv3 vulkan mediandk)
 option(FLAT_LAB "What an app store build leaves out (game_gles.cpp)" OFF)
 target_compile_definitions(openxr_loader PRIVATE FLAT_LAB=$<BOOL:${FLAT_LAB}>)
 target_link_options(openxr_loader PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/phone/exports.map)
+set_target_properties(openxr_loader PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/phone/exports.map)
 
 # The older system's name, and the parts of the C++ library its plugins took from it (old_names.cpp).
 add_library(vrapi SHARED phone/old_names.cpp)

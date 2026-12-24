@@ -23,7 +23,7 @@ constexpr std::int64_t kFormats[]{
     VK_FORMAT_R8G8B8A8_SRGB,     VK_FORMAT_B8G8R8A8_SRGB,        VK_FORMAT_R8G8B8A8_UNORM,
     VK_FORMAT_B8G8R8A8_UNORM,    VK_FORMAT_R16G16B16A16_SFLOAT,  VK_FORMAT_A2B10G10R10_UNORM_PACK32,
     VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM,
-    VK_FORMAT_D32_SFLOAT_S8_UINT};
+    VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_R16G16_SFLOAT};  // the last for space warp, which is taken and not looked at
 constexpr std::uint32_t kMaxDraws = 32;
 constexpr VkDeviceSize kVertexBytes = 512 << 10;
 
@@ -75,9 +75,9 @@ class VulkanImages final : public Images {
     if (drawn_) vkDestroyBuffer(device_->device, drawn_, nullptr);
     if (drawn_memory_) vkFreeMemory(device_->device, drawn_memory_, nullptr);
   }
-  // An Android surface, whose pictures are copied into three images in turn: a frame that the GPU
-  // still draws keeps its own.
-  bool take(std::unique_ptr<SurfacePixels> pixels, std::uint32_t width, std::uint32_t height) {
+  // An Android surface or a picture of our own, copied into three images in turn: a frame that the
+  // GPU still draws keeps its own.
+  bool take(std::unique_ptr<Pixels> pixels, std::uint32_t width, std::uint32_t height) {
     pixels_ = std::move(pixels);
     extent_ = {width, height, 1};
     VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -97,7 +97,7 @@ class VulkanImages final : public Images {
     mapped_ = static_cast<std::byte*>(mapped);
     return true;
   }
-  bool androids() const { return pixels_ != nullptr; }
+  bool copied() const { return pixels_ != nullptr; }
   // Before a frame that shows it is drawn.
   void refresh(VkCommandBuffer commands) {
     const auto next = shown_ ? (*shown_ + 1) % count() : 0;
@@ -256,7 +256,7 @@ class VulkanImages final : public Images {
   std::shared_ptr<Device> device_;
   std::uint32_t layers_;
   bool encode_, depth_, stencil_;
-  std::unique_ptr<SurfacePixels> pixels_;
+  std::unique_ptr<Pixels> pixels_;
   VkExtent3D extent_{};
   VkBuffer drawn_{};
   VkDeviceMemory drawn_memory_{};
@@ -357,6 +357,11 @@ class VulkanCompositor final : public Compositor {
     auto pixels = make_surface_pixels(width, height);
     if (!pixels) return nullptr;
     const auto surface = pixels->surface();
+    out = create_picture(width, height, std::move(pixels));
+    return out ? surface : nullptr;
+  }
+
+  std::shared_ptr<Images> create_picture(std::uint32_t width, std::uint32_t height, std::unique_ptr<Pixels> pixels) override {
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
     info.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -365,8 +370,7 @@ class VulkanCompositor final : public Compositor {
     info.sampleCount = info.faceCount = info.arraySize = info.mipCount = 1;
     auto images = std::make_shared<VulkanImages>(device_, info);
     if (!images->create(info, 3) || !images->take(std::move(pixels), width, height)) return nullptr;
-    out = std::move(images);
-    return surface;
+    return images;
   }
 
   void present(std::span<const Draw> draws) override {
@@ -640,7 +644,7 @@ class VulkanCompositor final : public Compositor {
       ok = vkCreateFramebuffer(d, &framebuffer, nullptr, &targets_[i].framebuffer) == VK_SUCCESS &&
            vkCreateSemaphore(d, &semaphore, nullptr, &targets_[i].drawn) == VK_SUCCESS;
     }
-    for (int blend = 0; ok && blend < 2; ++blend) ok = make_pipeline(pipelines_[blend], blend != 0);
+    ok = ok && pipeline({}) && pipeline({.blend = true});  // the usual ones; others when they are first needed
     if (!ok) {
       PHONE_WARN("could not prepare the screen's Vulkan targets");
       drop_swapchain();
@@ -651,7 +655,12 @@ class VulkanCompositor final : public Compositor {
     return true;
   }
 
-  bool make_pipeline(VkPipeline& out, bool blend) {
+  VkPipeline pipeline(const Draw& draw) {
+    auto& out = pipelines_[draw.blend ? 1 + 4 * std::size_t(draw.picture) + std::size_t(draw.below) : 0];
+    if (!out && !make_pipeline(out, draw)) out = VK_NULL_HANDLE;
+    return out;
+  }
+  bool make_pipeline(VkPipeline& out, const Draw& draw) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     for (int i = 0; i < 2; ++i) {
       stages[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -681,9 +690,10 @@ class VulkanCompositor final : public Compositor {
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineColorBlendAttachmentState color{};
-    color.blendEnable = blend;
-    color.srcColorBlendFactor = color.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    color.dstColorBlendFactor = color.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    constexpr VkBlendFactor shares[]{VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA};
+    color.blendEnable = draw.blend;
+    color.srcColorBlendFactor = color.srcAlphaBlendFactor = shares[std::size_t(draw.picture)];
+    color.dstColorBlendFactor = color.dstAlphaBlendFactor = shares[std::size_t(draw.below)];
     color.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
     VkPipelineColorBlendStateCreateInfo blending{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     blending.attachmentCount = 1;
@@ -716,7 +726,7 @@ class VulkanCompositor final : public Compositor {
       frame.images.push_back(draw.images);
       if (std::ranges::find(seen, image) != seen.end()) continue;
       seen.push_back(image);
-      if (images.androids()) {
+      if (images.copied()) {
         images.refresh(frame.commands);
         continue;
       }
@@ -733,7 +743,7 @@ class VulkanCompositor final : public Compositor {
     if (!barriers.empty())
       vkCmdPipelineBarrier(frame.commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
                            nullptr, 0, nullptr, std::uint32_t(barriers.size()), barriers.data());
-    const VkClearValue clear{{{behind.r, behind.g, behind.b, 1}}};
+    const VkClearValue clear{{{0, 0, 0, 1}}};
     VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     pass.renderPass = pass_;
     pass.framebuffer = targets_[index].framebuffer;
@@ -748,7 +758,8 @@ class VulkanCompositor final : public Compositor {
       const auto& images = static_cast<const VulkanImages&>(*draw.images);
       const auto view = images.view(draw.index, draw.layer);
       const auto count = std::uint32_t(draw.triangles.size());
-      if (!view || drawn == kMaxDraws || (used + count) * sizeof(Vertex) > kVertexBytes) continue;
+      const auto how = pipeline(draw);
+      if (!view || !how || drawn == kMaxDraws || (used + count) * sizeof(Vertex) > kVertexBytes) continue;
       VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
       allocate.descriptorPool = frame.descriptors;
       allocate.descriptorSetCount = 1;
@@ -764,7 +775,7 @@ class VulkanCompositor final : public Compositor {
       vkUpdateDescriptorSets(d, 1, &write, 0, nullptr);
       std::memcpy(frame.mapped + used, draw.triangles.data(), count * sizeof(Vertex));
       const Constants constants{draw.scale, draw.bias, images.encode(), !draw.blend, draw.premultiplied};
-      vkCmdBindPipeline(frame.commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[draw.blend]);
+      vkCmdBindPipeline(frame.commands, VK_PIPELINE_BIND_POINT_GRAPHICS, how);
       vkCmdBindDescriptorSets(frame.commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set, 0, nullptr);
       vkCmdPushConstants(frame.commands, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants), &constants);
       vkCmdDraw(frame.commands, count, 1, used, 0);
@@ -798,7 +809,7 @@ class VulkanCompositor final : public Compositor {
   VkSwapchainKHR swapchain_{};
   VkExtent2D extent_{};
   VkRenderPass pass_{};
-  std::array<VkPipeline, 2> pipelines_{};
+  std::array<VkPipeline, 17> pipelines_{};  // one that covers what is below, and one for each way to mix with it
   std::vector<Target> targets_;
   std::uint64_t generation_ = 0;
   bool usable_ = false, told_ = false;

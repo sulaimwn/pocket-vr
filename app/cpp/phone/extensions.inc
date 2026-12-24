@@ -8,11 +8,16 @@ PHONE_EXTENSION(XR_FB_color_space, XR_FB_color_space_SPEC_VERSION)
 // hand_tracking.cpp, and the profile for bare hands in actions.cpp
 PHONE_EXTENSION(XR_EXT_hand_tracking, XR_EXT_hand_tracking_SPEC_VERSION)
 PHONE_EXTENSION(XR_EXT_hand_interaction, XR_EXT_hand_interaction_SPEC_VERSION)
+PHONE_EXTENSION(XR_MSFT_hand_interaction, XR_MSFT_hand_interaction_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_hand_tracking_mesh, XR_FB_hand_tracking_mesh_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_hand_tracking_aim, XR_FB_hand_tracking_aim_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_hand_tracking_capsules, XR_FB_hand_tracking_capsules_SPEC_VERSION)
+// How things move in a game's picture, from which a headset makes up every second one. A phone shows only
+// the game's own, but some games draw it without asking, and stumble where there is no size for it.
+PHONE_EXTENSION(XR_FB_space_warp, XR_FB_space_warp_SPEC_VERSION)
 // extras.cpp; the last one is a wish for a sharper picture, which is taken and not fulfilled
 PHONE_EXTENSION(XR_FB_passthrough, XR_FB_passthrough_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_triangle_mesh, XR_FB_triangle_mesh_SPEC_VERSION)
 PHONE_EXTENSION(XR_META_performance_metrics, XR_META_performance_metrics_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_composition_layer_settings, XR_FB_composition_layer_settings_SPEC_VERSION)
 // Other names for what is there already: the profiles of later controllers, and xrUpdateSwapchainFB.
@@ -39,7 +44,34 @@ PHONE_EXTENSION(XR_EXT_local_floor, 1)
 // Its maker's own name for that, before it was a common one: games of 2021 do not start without it (xr.h).
 PHONE_EXTENSION(XR_OCULUS_common_reference_spaces, 1)
 PHONE_EXTENSION(XR_FB_composition_layer_image_layout, 1)
+PHONE_EXTENSION(XR_FB_composition_layer_alpha_blend, XR_FB_composition_layer_alpha_blend_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_foveation, XR_FB_foveation_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_foveation_configuration, XR_FB_foveation_configuration_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_swapchain_update_state, XR_FB_swapchain_update_state_SPEC_VERSION)
 PHONE_EXTENSION(XR_FB_display_refresh_rate, 1)
+// scene.cpp: the made-up room as a scanned one, and places marked in it
+PHONE_EXTENSION(XR_FB_spatial_entity, XR_FB_spatial_entity_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_spatial_entity_query, XR_FB_spatial_entity_query_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_spatial_entity_storage, XR_FB_spatial_entity_storage_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_spatial_entity_storage_batch, XR_FB_spatial_entity_storage_batch_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_spatial_entity_container, XR_FB_spatial_entity_container_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_scene, XR_FB_scene_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_scene_capture, XR_FB_scene_capture_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_spatial_entity_mesh, XR_META_spatial_entity_mesh_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_spatial_entity_discovery, XR_META_spatial_entity_discovery_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_spatial_entity_persistence, XR_META_spatial_entity_persistence_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_boundary_visibility, XR_META_boundary_visibility_SPEC_VERSION)
+// Khronos' own: names for what is there already, and what its loader has on every headset (runtime.cpp).
+PHONE_EXTENSION(XR_KHR_maintenance1, XR_KHR_maintenance1_SPEC_VERSION)
+PHONE_EXTENSION(XR_EXT_palm_pose, XR_EXT_palm_pose_SPEC_VERSION)
+PHONE_EXTENSION(XR_EXT_debug_utils, XR_EXT_debug_utils_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_headset_id, XR_META_headset_id_SPEC_VERSION)
+PHONE_EXTENSION(XR_EXT_user_presence, XR_EXT_user_presence_SPEC_VERSION)
+// hand_tracking.cpp: hands that hold the controllers; actions.cpp: finer ways to shake them
+PHONE_EXTENSION(XR_EXT_hand_tracking_data_source, XR_EXT_hand_tracking_data_source_SPEC_VERSION)
+PHONE_EXTENSION(XR_EXT_hand_joints_motion_range, XR_EXT_hand_joints_motion_range_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_haptic_amplitude_envelope, XR_FB_haptic_amplitude_envelope_SPEC_VERSION)
+PHONE_EXTENSION(XR_FB_haptic_pcm, XR_FB_haptic_pcm_SPEC_VERSION)
+// extras.cpp. Only together: Unreal's plug-in counts on the first where it finds the second.
+PHONE_EXTENSION(XR_META_passthrough_color_lut, XR_META_passthrough_color_lut_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_passthrough_layer_resumed_event, XR_META_passthrough_layer_resumed_event_SPEC_VERSION)

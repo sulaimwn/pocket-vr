@@ -81,6 +81,10 @@ struct Swapchain : Object {
   std::unique_ptr<BlindSurface> blind;  // in place of images
 };
 
+// Something with a place of its own: a piece of the made-up room, or what a game marked there (scene.cpp).
+struct Entity;
+const XrPosef& place_of(const Entity& entity);
+bool stays(const Entity& entity);  // it is the room's own: several parts of a game share its one handle
 struct Action;
 struct Space : Object {
   std::weak_ptr<Session> session;
@@ -88,6 +92,7 @@ struct Space : Object {
   XrReferenceSpaceType reference = XR_REFERENCE_SPACE_TYPE_MAX_ENUM;  // unless an action's
   std::shared_ptr<Action> action;
   XrPath subaction = XR_NULL_PATH;
+  std::shared_ptr<Entity> entity;
 };
 struct Located {
   XrPosef pose = {{0, 0, 0, 1}, {0, 0, 0}};
@@ -115,6 +120,7 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   // Frame order and pace.
   bool frame_waited = false, frame_begun = false;
   std::string last_drop;  // why the last frame was not shown, logged when it changes
+  std::vector<std::shared_ptr<struct RoomView>> rooms;  // the pictures the made-up room is cut from (extras.cpp)
   unsigned extra_waits = 0;  // frames waited for while an earlier one had not begun
   Beat beat;
   std::condition_variable_any begun;
@@ -134,6 +140,9 @@ extern std::shared_ptr<Session> g_session;
 void set_visible(bool visible);
 bool visible();
 void vrapi_visible(bool visible);  // the same to a game of the older system (vrapi.cpp)
+// What a remote does that such a game may take for the headset's own touchpad: 1 pressed, 2 its Back key, 4 to 32 a
+// finger sliding left, right, up or down.
+int headset_pad();
 int playing();  // the number of the game's VR session, which begins with 1; 0 while there is none
 void set_playing(bool on);
 // The size of the eye images recommended to the game.
@@ -150,8 +159,14 @@ inline constexpr float kEyeDistance = 0.063f;
 Located locate_action(const Space& space, XrTime time);
 bool bare_hands();  // the player has put the controllers away (hand_tracking.cpp)
 PFN_xrVoidFunction find_hand_function(std::string_view name);
-bool shows_room(XrPassthroughLayerFB layer);  // extras.cpp
+// The made-up room, where the game shows the player's own (extras.cpp).
+void add_room(Session& session, XrPassthroughLayerFB layer, const XrPosef& eye, XrTime time, std::vector<Draw>& out);
 PFN_xrVoidFunction find_extra_function(std::string_view name);
+PFN_xrVoidFunction find_scene_function(std::string_view name);
+void keep_marks_in(const char* file);  // where what a game marks in the room outlasts it
+// A game saw what the headset can do, without the room when `short_one`. Meta's own samples end where something is
+// missing: one that does gets the room the next time (PhoneSettings.java).
+void looks_at_list(bool short_one);
 XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 PFN_xrVoidFunction find_action_function(std::string_view name);
 

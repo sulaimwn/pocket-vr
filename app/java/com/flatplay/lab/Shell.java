@@ -8,10 +8,12 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ProviderInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.Looper;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 
 /**
@@ -31,8 +33,15 @@ public final class Shell {
             // A rule for apps of this one's age, which older games' helpers break in the background: without them the game goes on.
             Throwable cause = error;
             while (cause.getCause() != null) cause = cause.getCause();
-            if (thread != Looper.getMainLooper().getThread() && cause instanceof IllegalArgumentException
-                    && String.valueOf(cause.getMessage()).contains("one of FLAG_IMMUTABLE or FLAG_MUTABLE")) {
+            // Voice chat libraries choose the headset's microphone with calls that Android 10 and 11 do not have, and
+            // games made for a later Android than the phone's bring helpers that count on it.
+            String why = String.valueOf(cause.getMessage());
+            if (thread != Looper.getMainLooper().getThread() && cause instanceof NoSuchMethodError && (why.contains("Landroid/media/AudioManager;")
+                    || why.contains("Landroid/") && GameContext.about() != null && Build.VERSION.SDK_INT < GameContext.about().applicationInfo.minSdkVersion)) {
+                Report.failure("a helper of the game's gave up in " + thread.getName(), error);
+                return;
+            }
+            if (thread != Looper.getMainLooper().getThread() && isOfThePlace(cause)) {
                 Report.failure("a helper of the game's gave up in " + thread.getName(), error);
                 return;
             }
@@ -50,12 +59,46 @@ public final class Shell {
         }
     }
 
-    // The headset this app stands in for: a Quest 2, which the older and the newer games know
-    // (as runtime.cpp and vrapi.cpp say). Unity's Oculus plugin and others ask who made the
+    /** Errors that the game meets only because it is not installed, or because this app is newer than it is. */
+    private static boolean isOfThePlace(Throwable cause) {
+        String why = String.valueOf(cause.getMessage()), game = GameContext.about() == null ? null : GameContext.about().packageName;
+        if (cause instanceof IllegalArgumentException) return why.contains("one of FLAG_IMMUTABLE or FLAG_MUTABLE");
+        return cause instanceof SecurityException && game != null && why.contains(game) && (why.contains("calling package") || why.contains("not belong") || why.contains("does not match"));
+    }
+
+    // One that came while Android made a screen or a service, or started it, leaves only half of it.
+    private static boolean leavesHalf(Throwable error) {
+        for (Throwable one = error; one != null; one = one.getCause()) {
+            if (String.valueOf(one.getMessage()).startsWith("Unable to ")) return true;
+            for (StackTraceElement at : one.getStackTrace()) if (at.getMethodName().equals("handleStartActivity")) return true;
+        }
+        return false;
+    }
+
+    /** The game's main thread goes on after such an error, which would end the game. Any other goes its way. */
+    private static void goOn() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            for (int left = 20; ; left--) {
+                try {
+                    Looper.loop();
+                    return;
+                } catch (RuntimeException e) {
+                    Throwable cause = e;
+                    while (cause.getCause() != null) cause = cause.getCause();
+                    if (left <= 0 || !isOfThePlace(cause) || leavesHalf(e)) throw e;
+                    Report.failure("the game goes on after an error in main", e);
+                }
+            }
+        });
+    }
+
+    // The headset this app stands in for: a Quest 2, which the older and the newer games know, or the
+    // one a game is made for alone (GameContext.headset; runtime.cpp says the same). Unity's Oculus plugin and others ask who made the
     // device and close the game anywhere else, and engines choose their quality by its name.
     // Only this process sees it.
     private static void standIn() {
-        String[][] all = {{"MANUFACTURER", "Oculus"}, {"BRAND", "oculus"}, {"MODEL", "Quest 2"}, {"DEVICE", "hollywood"}, {"PRODUCT", "hollywood"}};
+        String inside = GameContext.headsetInside();
+        String[][] all = {{"MANUFACTURER", "Oculus"}, {"BRAND", "oculus"}, {"MODEL", GameContext.headsetName()}, {"DEVICE", inside}, {"PRODUCT", inside}};
         for (String[] one : all) {
             try {
                 Field field = Build.class.getField(one[0]);
@@ -67,16 +110,30 @@ public final class Shell {
         }
     }
 
+    /** For com.oculus.platform.loader.EntryPoint. */
+    public static long platform() { return PhoneRuntime.platform(); }
+
+    /** The same for 32-bit games, from their translator (NativeLoader.platform). */
+    public static volatile long platform32;
+
+    /** For horizonos.supplement.hzplatformclientcore: a question to Meta's services, which nobody answers. */
+    public static void refused(String request) {
+        if (REFUSED.add(request)) PhoneRuntime.refused(request);
+    }
+    private static final java.util.Set<String> REFUSED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** For the translator of 32-bit games. */
     public static String[] environment() {
         GameContext game = GameContext.current();
+        java.io.File outside = game.outside();
         return new String[] {game.getPackageName(), game.getPackageCodePath(), game.getApplicationInfo().nativeLibraryDir,
-                game.getDataDir().getPath(), game.getCacheDir().getPath()};
+                game.getDataDir().getPath(), game.getCacheDir().getPath(), outside == null ? "" : outside.getPath()};
     }
 
     public static void before(Application application) {
         if (GameContext.game() == null) return;
         if (!GameContext.game().prepared) PhoneScreen.start(application);
+        goOn();
         startProviders(application);
         Report.step("the phone's screen and controls are ready");
     }
@@ -89,7 +146,7 @@ public final class Shell {
         ProviderInfo[] sorted = all.clone();
         Arrays.sort(sorted, (a, b) -> Integer.compare(b.initOrder, a.initOrder));
         for (ProviderInfo info : sorted) {
-            if (!info.enabled) continue;
+            if (!info.enabled || !GameContext.inItsProcess(info)) continue;
             try {
                 ContentProvider provider = (ContentProvider) Class.forName(info.name, true, Shell.class.getClassLoader()).getDeclaredConstructor().newInstance();
                 provider.attachInfo(application, info);
@@ -101,6 +158,30 @@ public final class Shell {
     }
 
     // --- Screens and services -----------------------------------------------------------
+    /** .NET makes its half of a screen or service from the constructor, but only for exactly its own class: here for the child of one. */
+    public static void made(Object part) {
+        Class<?> type = part.getClass().getSuperclass();
+        String name = Children.half(GameContext.game(), type.getName());
+        try {
+            if (name != null && !name.isEmpty()) {
+                Class.forName("mono.android.TypeManager", true, Shell.class.getClassLoader())
+                        .getMethod("Activate", String.class, String.class, Object.class, Object[].class).invoke(null, name, "", part, new Object[0]);
+                return;
+            }
+            // Its newest tools leave that to a native method of the class.
+            for (Class<?> c = type; c != null; c = c.getSuperclass())
+                for (Method m : c.getDeclaredMethods())
+                    if (m.getName().startsWith("nctor_") && m.getParameterCount() == 0) {
+                        m.setAccessible(true);
+                        m.invoke(part);
+                        return;
+                    }
+            Report.step(".NET has no half of " + type.getName());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Report.failure(".NET has no half of " + type.getName() + " by the name " + name, e);
+        }
+    }
+
     public static Context wrap(Context base) { return GameContext.wrap(base); }
 
     public static void before(Activity screen) {
@@ -128,6 +209,12 @@ public final class Shell {
 
     /** The same on its arrival, as the game sent it. */
     public static Intent received(Intent intent) { return GameContext.received(intent); }
+
+    /** The answers to what a game asked the player: Android refuses what it does not know, and some of that is this app's to give. */
+    public static int[] allowed(String[] permissions, int[] answers) {
+        for (int i = 0; i < answers.length; i++) answers[i] = GameContext.allowed(permissions[i], answers[i]);
+        return answers;
+    }
 
     /** Games made for a headset ask for any way up; on a phone they are played on its side. */
     public static int turned(int way) {

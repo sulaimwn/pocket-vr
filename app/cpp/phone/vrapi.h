@@ -103,8 +103,8 @@ struct Capabilities {
   std::uint32_t shake_samples, shake_milliseconds, touches, reserved[2];
 };
 enum : std::uint32_t {
-  kTurns = 1, kMoves = 2, kLeft = 4, kRight = 8, kTriggerValue = 0x40, kGripValue = 0x80, kShakes = 0x200, kShakesInSteps = 0x400,
-  kHasStick = 0x2000, kTouchModel = 0x4000,
+  kTurns = 1, kMoves = 2, kLeft = 4, kRight = 8, kGoModel = 0x10, kTriggerValue = 0x40, kGripValue = 0x80, kShakes = 0x200, kShakesInSteps = 0x400,
+  kHasPad = 0x1000, kHasStick = 0x2000, kTouchModel = 0x4000,
 };
 enum : std::uint32_t {
   kA = 1, kB = 2, kX = 0x100, kY = 0x200, kMenu = 0x100000, kBack = 0x200000, kGrip = 0x4000000, kTrigger = 0x20000000, kStick = 0x80000000,

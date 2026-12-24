@@ -29,6 +29,8 @@ enum class Setting {
   arm_length,     // metres from the eyes to the hand of a straight arm (reach())
   bare_hands,     // 1: the controllers are put away (hands.h)
   sees_room,      // 1: the game needs a headset's cameras, and is told there are some (extras.cpp)
+  headset,        // which one the game is told it is on: 1, 2, 3 for these Quests, 4 for the 3S, 5 for the Pro, 6 for the Oculus Go
+  remote,         // 1: instead of two controllers there is the one of Gear VR and Oculus Go (vrapi.cpp)
   count
 };
 

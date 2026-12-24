@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/layers.h"
 
-#include "phone/surface.h"
-
 namespace flat::phone {
 namespace {
 Rect picture(const XrSwapchainSubImage& sub, const LayerImage& image, bool bottom_up) {
@@ -41,12 +39,13 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
     placed = true;
   }
   if (!placed) context.space(XR_NULL_HANDLE, eye);  // the head
+  if (context.room_behind && context.room) context.room(XR_NULL_HANDLE, eye, out);
 
   for (std::uint32_t i = 0; i < info.layerCount; ++i) {
     const auto* header = info.layers[i];
     if (!header) return XR_ERROR_LAYER_INVALID;
     if (header->type == XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB) {
-      if (context.room) context.room(reinterpret_cast<const XrCompositionLayerPassthroughFB*>(header)->layerHandle);
+      if (context.room) context.room(reinterpret_cast<const XrCompositionLayerPassthroughFB*>(header)->layerHandle, eye, out);
       continue;
     }
     XrPosef space;
@@ -63,6 +62,22 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
         const auto& color = *reinterpret_cast<const XrCompositionLayerColorScaleBiasKHR*>(item);
         draw.scale = color.colorScale;
         draw.bias = color.colorBias;
+      } else if (item->type == XR_TYPE_COMPOSITION_LAYER_ALPHA_BLEND_FB && context.alpha_blend) {
+        const auto& mix = *reinterpret_cast<const XrCompositionLayerAlphaBlendFB*>(item);
+        // What is below covers all of the screen as soon as there is anything.
+        const auto share = [&](XrBlendFactorFB factor) {
+          switch (factor) {
+            case XR_BLEND_FACTOR_ZERO_FB: return Share::none;
+            case XR_BLEND_FACTOR_SRC_ALPHA_FB: return Share::opacity;
+            case XR_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA_FB: return Share::rest;
+            case XR_BLEND_FACTOR_DST_ALPHA_FB: return out.empty() ? Share::none : Share::all;
+            case XR_BLEND_FACTOR_ONE_MINUS_DST_ALPHA_FB: return out.empty() ? Share::all : Share::none;
+            default: return Share::all;
+          }
+        };
+        draw.blend = draw.premultiplied = true;
+        draw.picture = share(mix.srcFactorColor);
+        draw.below = share(mix.dstFactorColor);
       } else if (item->type == XR_TYPE_COMPOSITION_LAYER_IMAGE_LAYOUT_FB && context.image_layout) {
         flip = reinterpret_cast<const XrCompositionLayerImageLayoutFB*>(item)->flags &
                XR_COMPOSITION_LAYER_IMAGE_LAYOUT_VERTICAL_FLIP_BIT_FB;

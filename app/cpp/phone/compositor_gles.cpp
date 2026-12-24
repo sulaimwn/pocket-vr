@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/compositor.h"
 
+#include "phone/game_gles.h"
+
 #include <EGL/eglext.h>
 #include <GLES3/gl32.h>
 #include <GLES2/gl2ext.h>
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <string>
 #include <utility>
 
@@ -20,7 +23,8 @@ constexpr std::int64_t kFormats[]{GL_SRGB8_ALPHA8, GL_RGBA8,  GL_RGBA16F,       
                                   GL_R11F_G11F_B10F, GL_DEPTH24_STENCIL8, GL_DEPTH_COMPONENT24,
                                   GL_DEPTH_COMPONENT16, GL_DEPTH_COMPONENT32F, GL_DEPTH32F_STENCIL8,
                                   // VrApi games may ask for these.
-                                  GL_RGB565, GL_RGB5_A1, GL_RGBA4};
+                                  GL_RGB565, GL_RGB5_A1, GL_RGBA4,
+                                  GL_RG16F};  // for space warp, which is taken and not looked at
 
 constexpr char kVertex[] = R"(#version 300 es
 layout(location = 0) in vec4 position;
@@ -120,6 +124,10 @@ class GlesImages final : public Images {
   }
   GlesImages(std::shared_ptr<Context> context, GLuint theirs)
       : context_(std::move(context)), names_{theirs}, fences_(1), array_(false), cube_(false), encode_(false), theirs_(true) {}
+  // A picture of our own.
+  GlesImages(std::shared_ptr<Context> context, std::uint32_t width, std::uint32_t height, std::unique_ptr<Pixels> pixels)
+      : context_(std::move(context)), names_(1), fences_(1), array_(false), cube_(false), encode_(false), pixels_(std::move(pixels)),
+        width_(GLsizei(width)), height_(GLsizei(height)), points_(std::size_t(width) * height * 4) {}
   // An Android surface.
   GlesImages(std::shared_ptr<Context> context, std::uint32_t width, std::uint32_t height)
       : context_(std::move(context)), names_(1), fences_(1), array_(false), cube_(false), encode_(false) {
@@ -204,6 +212,7 @@ class GlesImages final : public Images {
   }
   void released(std::uint32_t index) override {
     if (eglGetCurrentContext() == EGL_NO_CONTEXT) return;
+    hear_game_gles();
     auto fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
     std::lock_guard lock(fence_mutex_);
@@ -215,6 +224,15 @@ class GlesImages final : public Images {
     if (source_) {
       ASurfaceTexture_updateTexImage(source_);
       ASurfaceTexture_getTransformMatrix(source_, turn_);
+      return;
+    }
+    if (pixels_) {
+      if (!pixels_->read(points_.data())) return;
+      const bool first = !names_[0];
+      if (first) glGenTextures(1, names_.data());
+      glBindTexture(GL_TEXTURE_2D, names_[0]);
+      if (first) glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width_, height_);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, points_.data());
       return;
     }
     std::lock_guard lock(fence_mutex_);
@@ -250,6 +268,9 @@ class GlesImages final : public Images {
   jobject drawn_ = nullptr, surface_ = nullptr;
   float turn_[16]{};
   bool array_, cube_, encode_, theirs_ = false;
+  std::unique_ptr<Pixels> pixels_;
+  GLsizei width_ = 0, height_ = 0;
+  std::vector<std::byte> points_;
 };
 
 class GlesCompositor final : public Compositor {
@@ -311,6 +332,10 @@ class GlesCompositor final : public Compositor {
     return images->surface();
   }
 
+  std::shared_ptr<Images> create_picture(std::uint32_t width, std::uint32_t height, std::unique_ptr<Pixels> pixels) override {
+    return std::make_shared<GlesImages>(context_, width, height, std::move(pixels));
+  }
+
   void present(std::span<const Draw> draws) override {
     std::lock_guard lock(context_->mutex);
     const auto now = screen().current();
@@ -339,14 +364,13 @@ class GlesCompositor final : public Compositor {
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(behind.r, behind.g, behind.b, 1);
+    glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     glBindVertexArray(vertices_);
     glBindBuffer(GL_ARRAY_BUFFER, buffer_);
     glActiveTexture(GL_TEXTURE0);
     glBindSampler(0, sampler_);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     for (const auto& draw : draws) {
       auto& images = static_cast<GlesImages&>(*draw.images);
       images.wait(draw.index);
@@ -363,8 +387,10 @@ class GlesCompositor final : public Compositor {
       glUniform1i(program.encode, images.encode());
       glUniform1i(program.opaque, !draw.blend);
       glUniform1i(program.premultiplied, draw.premultiplied);
+      constexpr GLenum shares[]{GL_ZERO, GL_ONE, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
       if (draw.blend) glEnable(GL_BLEND);
       else glDisable(GL_BLEND);
+      glBlendFunc(shares[int(draw.picture)], shares[int(draw.below)]);
       glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(draw.triangles.size() * sizeof(Vertex)), draw.triangles.data(),
                    GL_STREAM_DRAW);
       glDrawArrays(GL_TRIANGLES, 0, GLsizei(draw.triangles.size()));

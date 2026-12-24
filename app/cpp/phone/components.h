@@ -9,7 +9,7 @@
 namespace flat::phone {
 enum class Component {
   trigger, squeeze, stick, stick_x, stick_y, stick_click, stick_touch, primary, secondary, menu, thumbrest,
-  grip_pose, aim_pose, haptic,
+  grip_pose, aim_pose, palm_pose, haptic,
   pinch, ready, pinch_pose, poke_pose,  // of a bare hand
   absent  // a real input the phone's controllers never press
 };

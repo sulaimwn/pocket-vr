@@ -26,7 +26,7 @@ import dalvik.system.PathClassLoader;
 
 /** Has ClassMaker write the child classes a game needs, and keeps them beside it. */
 final class Children {
-    private static final String VERSION = "2", LIST = "children", CLASSES = "children.dex", OPENED = "opened-";
+    private static final String VERSION = "3", LIST = "children", CLASSES = "children.dex", OPENED = "opened-";
 
     private Children() {}
 
@@ -43,6 +43,7 @@ final class Children {
         ClassLoader loader = new PathClassLoader(game.apk().getPath(), ClassLoader.getSystemClassLoader().getParent());
         ClassMaker maker = new ClassMaker();
         Map<String, Set<String>> locked = new HashMap<>();
+        Map<String, String> halves = new HashMap<>(), names = new HashMap<>();  // which of .NET's classes each part is, and .NET's names of those
         Properties list = new Properties();
         for (String type : game.all()) {
             Set<String> fixed = new HashSet<>();
@@ -52,25 +53,33 @@ final class Children {
                 list.setProperty("not." + type, wrong);
                 continue;
             }
+            String half = type.equals(game.application) ? null : half(loader, type);  // an application gets its half later, by itself
+            if (half != null) {
+                halves.put(type, half);
+                names.put(half, "");
+            }
             if (type.equals(game.application)) maker.application(type, fixed);
-            else if (game.services.contains(type)) maker.service(type, fixed);
-            else maker.screen(type, fixed);
+            else if (game.services.contains(type)) maker.service(type, fixed, half != null);
+            else maker.screen(type, fixed, half != null);
         }
         if (!game.application.equals(Game.PLAIN)) maker.application(Game.PLAIN, Collections.emptySet());  // in case the game's own does not work out
 
         StringBuilder files = new StringBuilder(CLASSES);
         store(new File(game.home, CLASSES), maker.write());
-        if (!locked.isEmpty()) {
+        if (!locked.isEmpty() || !names.isEmpty()) {
             try (ZipFile apk = new ZipFile(game.apk())) {
                 for (ZipEntry entry : Collections.list(apk.entries())) {
                     if (!entry.getName().matches("classes\\d*\\.dex")) continue;
-                    byte[] opened = Unlocker.unlock(read(apk.getInputStream(entry), (int) entry.getSize()), locked);
+                    byte[] content = read(apk.getInputStream(entry), (int) entry.getSize());
+                    if (!names.isEmpty()) Unlocker.readNames(content, names);
+                    byte[] opened = locked.isEmpty() ? null : Unlocker.unlock(content, locked);
                     if (opened == null) continue;
                     store(new File(game.home, OPENED + entry.getName()), opened);
                     files.append(File.pathSeparator).append(OPENED).append(entry.getName());
                 }
             }
         }
+        for (Map.Entry<String, String> half : halves.entrySet()) list.setProperty("half." + half.getKey(), names.get(half.getValue()));
         list.setProperty("files", files.toString());
         list.setProperty("version", version);
         File fresh = new File(game.home, LIST + ".new");
@@ -90,6 +99,20 @@ final class Children {
     /** Why a part of the game cannot be opened; null when it can. */
     static String wrong(Game game, String type) { return load(game).getProperty("not." + type); }
 
+    /** What .NET calls its half of a part of the game; null for a part that has none. */
+    static String half(Game game, String type) { return load(game).getProperty("half." + type); }
+
+    // Programs written for .NET have a class of this kind for each of their own, which makes the other half in its constructor.
+    private static String half(ClassLoader loader, String name) {
+        try {
+            for (Class<?> c = Class.forName(name, false, loader); c != null && c.getClassLoader() == loader; c = c.getSuperclass())
+                for (Class<?> says : c.getInterfaces()) if (says.getName().equals("mono.android.IGCUserPeer")) return c.getName();
+        } catch (ClassNotFoundException | LinkageError unknown) {
+            // Then it is no such program.
+        }
+        return null;
+    }
+
     /** Null when `type` can have a child. `locked` gathers what has to be unlocked first, `fixed` what a child must leave alone. */
     private static String look(ClassLoader loader, String name, Class<?> kind, Map<String, Set<String>> locked, Set<String> fixed) {
         Class<?> type;
@@ -100,6 +123,9 @@ final class Children {
         }
         if (!kind.isAssignableFrom(type)) return "it is no " + kind.getSimpleName();
         if (Modifier.isAbstract(type.getModifiers())) return "it is only half a class";
+        // .NET's newest way looks its half up by the exact name of the class, which a child does not have.
+        for (Class<?> c = type; c != null && c.getClassLoader() == loader; c = c.getSuperclass())
+            for (Class<?> says : c.getInterfaces()) if (says.getName().equals("net.dot.jni.GCUserPeerable")) return "it is made with a kind of .NET that has to be installed";
         try {
             if (Modifier.isPrivate(type.getDeclaredConstructor().getModifiers())) return "it does not let itself be made";
         } catch (NoSuchMethodException e) {
@@ -125,6 +151,7 @@ final class Children {
                     case "onNewIntent":
                     case "setRequestedOrientation":
                     case "startActivityForResult":
+                    case "onRequestPermissionsResult":
                     case "onStartCommand":
                         fixed.add(m.getName());
                         break;

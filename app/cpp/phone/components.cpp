@@ -26,8 +26,10 @@ std::optional<Input> parse_input(std::string_view path) {
   // always rests on: those report touch only with a press too.
   const bool press = part.empty() || part == "click" || part == "value" || part == "touch" || part == "force";
   out.component = Component::absent;
-  if (name == "grip" || name == "grip_surface" || name == "palm_ext") {
+  if (name == "grip") {
     if (pose) out.component = Component::grip_pose;
+  } else if (name == "grip_surface" || name == "palm_ext") {
+    if (pose) out.component = Component::palm_pose;
   } else if (name == "aim") {
     if (pose) out.component = Component::aim_pose;
   } else if (name == "poke_ext") {

@@ -32,6 +32,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 
@@ -80,6 +81,12 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         // The game draws each eye this large; the screen scales it.
         int lines = Math.min(height, instance.settings.lines);
         PhoneRuntime.start(Math.round((float) lines * width / height), lines);
+        PhoneRuntime.keep(new File(context.getDataDir(), "marks").getPath());
+        if (GameContext.game() != null) {
+            File outside = GameContext.current().outside();
+            PhoneRuntime.homes(GameContext.game().name, outside == null ? "" : outside.getPath(), context.getDataDir().getPath(), context.getApplicationInfo().nativeLibraryDir,
+                    GameContext.game().leadsUnreal() && Extra.ledUnreal(context, outside));
+        }
         instance.settings.apply();
         application.registerActivityLifecycleCallbacks(instance);
     }
@@ -274,8 +281,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (Build.VERSION.SDK_INT < 30 || activity == null) return;
         View decor = activity.getWindow().getDecorView();
         android.view.WindowInsets insets = decor.getRootWindowInsets();
-        if (insets == null || !insets.isVisible(android.view.WindowInsets.Type.statusBars())
-                && !insets.isVisible(android.view.WindowInsets.Type.navigationBars())) return;
+        if (insets == null) return;
+        // A headset shows a keyboard only to games that say they want its. Others open the phone's by the way (SDL), over themselves.
+        if (insets.isVisible(android.view.WindowInsets.Type.ime()) && activity.hasWindowFocus() && !GameContext.takesKeyboard() && decor.getWindowInsetsController() != null)
+            decor.getWindowInsetsController().hide(android.view.WindowInsets.Type.ime());
+        if (!insets.isVisible(android.view.WindowInsets.Type.statusBars()) && !insets.isVisible(android.view.WindowInsets.Type.navigationBars())) return;
         activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
         hideBars(decor);
         android.view.WindowInsetsController bars = decor.getWindowInsetsController();
@@ -312,8 +322,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         ActivityInfo info = GameContext.screen(GameContext.game().screen);
         if (alive > 1 && info != null && (info.flags & ActivityInfo.FLAG_NO_HISTORY) != 0 && Parts.START.equals(place(a))) a.finish();
     }
+    private final Touchpad touchpad = new Touchpad();
     private static String place(Activity a) { return a.getComponentName().getClassName(); }
 
+    static final String LEFT = "the player left the game";
     private volatile int alive;
     private void end(boolean asked) {
         // Not from this thread, which the game can hold up.
@@ -323,7 +335,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 android.os.SystemClock.sleep(100);
                 if (alive > 0) return;
             }
-            if (!asked) Report.step(PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
+            Report.step(asked ? LEFT : PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
             Context app = GameContext.current().getBaseContext();
             Running.stopServices(app);
             Running.end(app.getDataDir());  // this app's folder, not the game's
@@ -494,6 +506,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             keepBarsHidden();
             note(time);
         }
+        if (activity != null) touchpad.follow(activity, PhoneRuntime.pad());
         if (padX != 0 || padY != 0)
             PhoneRuntime.look(-padX * Math.abs(padX) * speed, padY * Math.abs(padY) * speed * 0.7f);
     }

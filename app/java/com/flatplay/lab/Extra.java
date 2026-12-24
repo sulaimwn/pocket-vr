@@ -12,37 +12,89 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The file a big game keeps its data in beside its APK (OBB). Its name says whose
- * it is: main.<version>.<package>.obb, or patch. Most games find it in the folder
- * GameContext gives them for these. Unreal's look in places of their own choice,
- * of which this app may use one: obb/<package> in the phone's storage, with access
- * to all files.
+ * The files a big game keeps its data in beside its APK. Most are called
+ * main.<version>.<package>.obb, or patch, which says whose they are; some have
+ * other names, or folders. Most games find them in the folder GameContext gives
+ * them for these, or in the place on a headset that this stands for (paths.cpp).
+ * Unreal's Java half looks in places of its own choice, of which this app may
+ * use one: obb/<package> in the phone's storage, with access to all files.
  */
 final class Extra {
-    // Unreal's may be more than two. A phone's browser writes (1) into the name of a second download.
-    private static final Pattern NAME = Pattern.compile("((?:main|patch|overflow\\d+)\\.(\\d+)\\.([\\w.]+?))(?: ?\\(\\d+\\))?\\.obb");
-    // Other files that belong there, in an archive with the folders as they are on a headset.
-    private static final Pattern PLACE = Pattern.compile("(?:.*/)?obb/([\\w.]+)/([^/]+)");
+    // Unreal's may be more than two. A phone's browser writes (1) into the name of a second download, and some sites a number.
+    private static final Pattern NAME = Pattern.compile("(main|patch|overflow\\d+)\\.(?:(\\d+)\\.)?([\\w.]+?)(?:-\\d{1,3})?(?: ?\\(\\d+\\))?\\.obb", Pattern.CASE_INSENSITIVE);
+    private static final String PART = "(?:\\.part\\d+)";  // of a file in several pieces, after the game's name
+    // Other files that belong there, in an archive with the folders as they are on a headset. No name may lead out of its folder.
+    private static final String FILE = "((?:(?!\\.\\.?/)[^/]+/)*(?!\\.\\.?$)[^/]+)";
+    private static final Pattern PLACE = Pattern.compile("(?:.*/)?obb/([\\w.]+)/" + FILE, Pattern.CASE_INSENSITIVE), INSIDE = Pattern.compile(FILE);
+    private static final Pattern LOOSE = Pattern.compile("(?:.*/)?obb/[^/]+", Pattern.CASE_INSENSITIVE);
 
-    final String name, game;
-    private final long version;  // 0 when its name does not say
+    private final String name, game;     // its place in the folder, and whose that is, both as the file has them
+    private final String kind, version;  // main or another, and the digits after it; null when its name does not say
 
-    private Extra(String name, String game, long version) {
+    private Extra(String name, String game, String kind, String version) {
         this.name = name;
         this.game = game;
+        this.kind = kind;
         this.version = version;
     }
 
-    /** Null for the name of any other file. */
+    /** By its name alone, or its place in an archive; null for any other file. */
     static Extra of(String name) {
         if (name == null) return null;
-        Matcher m = NAME.matcher(name.substring(name.lastIndexOf('/') + 1)), place = PLACE.matcher(name);
-        if (m.matches()) return new Extra(m.group(1) + ".obb", m.group(3), Long.parseLong(m.group(2)));
-        return place.matches() ? new Extra(place.group(2), place.group(1), 0) : null;
+        Matcher m = NAME.matcher(last(name)), place = PLACE.matcher(name);
+        if (m.matches()) return new Extra(plain(name), m.group(3), m.group(1).toLowerCase(Locale.ROOT), m.group(2));
+        return place.matches() ? new Extra(place.group(2), place.group(1), null, null) : null;
+    }
+
+    /** Anything in such a folder. */
+    static boolean isData(String name) { return PLACE.matcher(name).matches() || isLoose(name); }
+
+    /** In a folder for these, without one for the game. */
+    static boolean isLoose(String name) { return LOOSE.matcher(name).matches(); }
+
+    /** One that is known to be for this game. `place` may have folders; null when it is no such name. */
+    static Extra of(String place, Game game) {
+        Extra own = of(place);
+        if (own != null) return own;
+        if (isLoose(place)) place = plain(place);
+        return INSIDE.matcher(place).matches() ? new Extra(place, game.name, null, null) : null;
+    }
+
+    /** One in a folder that is called like the game, wherever that is; null for any other. */
+    static Extra within(String place, Game game) {
+        String home = "/" + game.name.toLowerCase(Locale.ROOT) + "/";
+        int at = ("/" + place).toLowerCase(Locale.ROOT).indexOf(home);
+        return at < 0 ? null : of(place.substring(at + home.length() - 1), game);
+    }
+
+    /** One with a name of another kind that says its game all the same; null when it says none that is here. */
+    static Extra naming(Context context, String name) {
+        for (Game game : Game.every(context.getDataDir()))
+            if (Pattern.compile("(?:^|\\W)" + Pattern.quote(game.name) + PART + "?(?:-\\d{1,3})?(?: ?\\(\\d+\\))?\\.\\w+$", Pattern.CASE_INSENSITIVE).matcher(name).find())
+                return new Extra(plain(name), game.name, null, null);
+        return null;
+    }
+
+    /** The one file that was picked for a game without its main one: that is what it is meant to be, whatever a site called it. */
+    static Extra main(Context context, String name, Game game) {
+        String lower = name == null ? ".obb" : last(name).toLowerCase(Locale.ROOT);
+        if (!lower.endsWith(".obb") || lower.startsWith("patch") || lower.startsWith("overflow") || of(name) != null || !game.wantsExtra || has(context, game)) return null;
+        return new Extra("main", game.name, "main", Long.toString(version(context, game)));
+    }
+
+    private static String last(String name) { return name.substring(name.lastIndexOf('/') + 1); }
+    private static String plain(String name) { return last(name).replaceFirst("(?i)(?:-\\d{1,3})?(?: ?\\(\\d+\\))?(\\.obb)$", "$1"); }
+    private long number() {
+        try {
+            return version == null ? 0 : Long.parseLong(version);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /** Where a game's are; null while the phone's storage is away. */
@@ -59,16 +111,25 @@ final class Extra {
                 : context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Whether an Unreal game's saves go to its own folder, and not to the one such games share in the phone's storage: where this
+     *  app may not use that one, and once they are here. */
+    static boolean ledUnreal(Context context, File outside) {
+        if (!mayUseAllFiles(context)) return true;
+        for (String engine : new String[] {"files/UE4Game", "files/UnrealGame"}) if (new File(outside, engine).exists()) return true;
+        return false;
+    }
+
     private static final String HALF = ".part";  // of a file that is still being copied
     private static File[] files(File folder) {
-        File[] files = folder == null ? null : folder.listFiles((dir, name) -> !name.endsWith(HALF));
+        File[] files = folder == null ? null : folder.listFiles(file -> file.isFile() && !file.getName().endsWith(HALF));
         return files == null ? new File[0] : files;
     }
 
     /** The main one of the version that is here: a game looks for no other. */
     static boolean has(Context context, Game game) {
-        String main = "main." + version(context, game) + "." + game.name + ".obb";
-        return new File(folder(context, game.name), main).exists() || game.isUnreal() && new File(unreals(game.name), main).exists();
+        for (String main : new String[] {"main." + version(context, game) + "." + game.name + ".obb", "main." + game.name + ".obb"})
+            if (new File(folder(context, game.name), main).exists() || game.isUnreal() && new File(unreals(game.name), main).exists()) return true;
+        return false;
     }
 
     private static long version(Context context, Game game) {
@@ -76,12 +137,12 @@ final class Extra {
         return info == null ? 0 : info.getLongVersionCode();
     }
 
-    // What an older version of the game left, and copies that were cut short.
-    private static void tidy(File folder, long version) {
+    // What an older version of the game left of the same kind, and copies that were cut short.
+    private void tidy(File folder) {
         File[] files = folder.listFiles();
-        if (files != null && version != 0) for (File file : files) {
-            Extra extra = of(file.getName());
-            if (file.getName().endsWith(HALF) || extra != null && extra.version != 0 && extra.version != version) file.delete();
+        if (files != null) for (File file : files) {
+            Extra other = of(file.getName());
+            if (file.getName().endsWith(HALF) || other != null && kind.equals(other.kind) && other.number() != 0 && other.number() != number()) file.delete();
         }
     }
 
@@ -89,6 +150,8 @@ final class Extra {
     static void settle(Context context, Game game) throws IOException {
         if (!game.isUnreal() || !mayUseAllFiles(context)) return;
         for (File file : files(folder(context, game.name))) {
+            Extra extra = of(file.getName());
+            if (extra == null || extra.kind == null) continue;  // the game asks for others by the place on a headset (paths.cpp)
             File to = new File(unreals(game.name), file.getName());
             if (!to.getParentFile().isDirectory() && !to.getParentFile().mkdirs()) throw new IOException("the phone's storage cannot be used");
             to.delete();
@@ -106,13 +169,25 @@ final class Extra {
         unreals(game).delete();  // only when nothing is left in it
     }
 
+    // The name may have other letters large or small than the game's, or go on after it (main.<package>.part0.obb).
+    private Game target(Context context) {
+        Game longer = null;
+        for (Game one : Game.every(context.getDataDir())) {
+            if (one.name.equalsIgnoreCase(game)) return one;
+            if (kind != null && game.toLowerCase(Locale.ROOT).matches(Pattern.quote(one.name.toLowerCase(Locale.ROOT)) + PART)) longer = one;
+        }
+        return longer;
+    }
+
     /** Returns the game it was for. */
     Game add(Context context, InputStream source, Importer.Progress progress) throws IOException, Importer.Refused {
-        Game to = Game.read(new File(Game.all(context.getDataDir()), game));
+        Game to = target(context);
         if (to == null) throw new Importer.Refused("This data file belongs to a game that is not here yet (" + game + "). Add the game's APK first, then this file.");
-        File folder = folder(context, game);
-        if (folder == null || !folder.isDirectory() && !folder.mkdirs()) throw new IOException("the phone's storage cannot be used");
-        File part = new File(folder, name + HALF);
+        File folder = folder(context, to.name);
+        // Games look for exactly their own name.
+        File file = new File(folder, kind == null || !to.name.equalsIgnoreCase(game) ? name : kind + "." + (version == null ? "" : version + ".") + to.name + ".obb");
+        if (folder == null || !file.getParentFile().isDirectory() && !file.getParentFile().mkdirs()) throw new IOException("the phone's storage cannot be used");
+        File part = new File(file.getPath() + HALF);
         try (FileOutputStream out = new FileOutputStream(part)) {
             Importer.copy(source, out, progress);
             Game.sync(out);
@@ -120,11 +195,10 @@ final class Extra {
             part.delete();
             throw e;
         }
-        if (!part.renameTo(new File(folder, name))) throw new IOException("the data file cannot be stored");
-        long wanted = version(context, to);
-        if (version == wanted) {
-            tidy(folder, wanted);
-            if (to.isUnreal() && mayUseAllFiles(context)) tidy(unreals(game), wanted);
+        if (!part.renameTo(file)) throw new IOException("the data file cannot be stored");
+        if (kind != null && number() != 0 && number() == version(context, to)) {
+            tidy(folder);
+            if (to.isUnreal() && mayUseAllFiles(context)) tidy(unreals(to.name));
         }
         return to;
     }
@@ -132,7 +206,7 @@ final class Extra {
     /** Games look for the file of their own version. Null when this is it. */
     String mismatch(Context context, Game to) {
         long wanted = version(context, to);
-        return wanted == 0 || version == 0 || wanted == version ? null : "The data file is from version " + version + " of " + to.label
+        return wanted == 0 || number() == 0 || wanted == number() ? null : "The data file is from version " + version + " of " + to.label
                 + ", and your APK is version " + wanted + ". The game may not find it.";
     }
 }

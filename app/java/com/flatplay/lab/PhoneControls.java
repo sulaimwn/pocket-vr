@@ -28,7 +28,7 @@ final class PhoneControls extends View {
         void openMenu();
     }
 
-    private static final int STICK = -1, MODE = -2, OPTIONS = -3;
+    private static final int STICK = -1, MODE = -2, OPTIONS = -3, WALK = -4;
     private static final long TAP_MILLIS = 220, LATCH_MILLIS = 250, AGAIN_MILLIS = 300;
 
     private static final class Control {
@@ -80,6 +80,7 @@ final class PhoneControls extends View {
         new Control("leftClick", "L3", PhoneRuntime.LEFT_STICK, 0, 18, "left", 206, 168),
         new Control("rightClick", "R3", PhoneRuntime.RIGHT_STICK, 1, 18, "right", 214, 140),
         new Control("menu", "\u2261", PhoneRuntime.MENU, 0, 20, "middle", 92, -36),
+        new Control("walk", "Walk", WALK, 0, 24, "middle", -100, -36),  // only in a room (mixed reality)
         new Control("mode", "Look", MODE, 0, 24, "middle", -34, -36),
         new Control("options", "\u2699", OPTIONS, 0, 20, "middle", 34, -36),
     };
@@ -140,7 +141,8 @@ final class PhoneControls extends View {
     }
 
     private boolean shown(Control c) {
-        return editing || settings.showControls || c.kind == OPTIONS || c.kind == MODE;
+        if (c.kind == WALK && !settings.room) return false;
+        return editing || settings.showControls || c.kind == OPTIONS || c.kind == MODE || c.kind == WALK;
     }
 
     @Override
@@ -148,7 +150,7 @@ final class PhoneControls extends View {
         int alpha = Math.round(255 * settings.opacity);
         for (Control c : controls) {
             if (!shown(c)) continue;
-            boolean on = c.pressed || c.latched || (c.kind == MODE && hands);
+            boolean on = c.pressed || c.latched || (c.kind == MODE && hands) || (c.kind == WALK && settings.leftStick == PhoneRuntime.STICK_WALKS);
             fill.setColor(on ? Color.WHITE : Color.BLACK);
             fill.setAlpha(on ? alpha * 6 / 10 : alpha / 3);
             line.setColor(editing ? Color.YELLOW : Color.WHITE);
@@ -268,6 +270,11 @@ final class PhoneControls extends View {
             letGo();
             fingers.put(id, finger);
             hands = !hands;
+        } else if (c.kind == WALK) {
+            letGo();
+            fingers.put(id, finger);
+            settings.leftStick = settings.leftStick == PhoneRuntime.STICK_WALKS ? PhoneRuntime.STICK_GAME : PhoneRuntime.STICK_WALKS;
+            settings.save();
         } else if (c.kind >= 0) {
             c.since = finger.start;
             c.pressed = true;

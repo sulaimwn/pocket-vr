@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // PhoneRuntime.java's side of the phone runtime.
 #include "phone/game_gles.h"
+#include "phone/imports.h"
+#include "phone/paths.h"
+#include "phone/platform.h"
 #include "phone/runtime.h"
 
 #include <android/native_window_jni.h>
@@ -8,13 +11,15 @@
 #include <unistd.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace {
 using namespace flat::phone;
 JavaVM* g_vm = nullptr;
 jclass g_class = nullptr;
-jmethodID g_vibrate_method = nullptr;
+jmethodID g_vibrate_method = nullptr, g_refused_method = nullptr;
 
 // A thread that was made known to Java here is forgotten when it ends.
 struct Known {
@@ -36,6 +41,15 @@ void java_vibrate(int milliseconds, int strength) {
   if (attached) g_vm->DetachCurrentThread();
 }
 
+// On a thread of the game's, as above.
+void java_refused(const char* request) {
+  auto* env = java_env();
+  if (!env || !g_refused_method || env->ExceptionCheck()) return;
+  const auto text = env->NewStringUTF(request);
+  if (text) env->CallStaticVoidMethod(g_class, g_refused_method, text);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  env->DeleteLocalRef(text);
+}
 }  // namespace
 
 namespace flat::phone {
@@ -81,15 +95,34 @@ NATIVE(void, start)(JNIEnv* env, jclass type, jint width, jint height) {
   g_vibrate_method = env->GetStaticMethodID(type, "vibrate", "(II)V");
   if (env->ExceptionCheck()) env->ExceptionClear();
   else set_vibrate(java_vibrate);
+  g_refused_method = env->GetStaticMethodID(type, "refused", "(Ljava/lang/String;)V");
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  else set_refused(java_refused);
   set_view_size(std::uint32_t(width), std::uint32_t(height));
   if (height > 0) rig().set_aspect(float(width) / float(height));
   PHONE_LOG("phone runtime ready, %dx%d for each eye", width, height);
 }
 NATIVE(void, loaded)(JNIEnv* env, jclass, jstring folder) {
   const char* text = env->GetStringUTFChars(folder, nullptr);
-  if (text) adapt_game_gles(text);
+  if (text) adapt_game(text);
   env->ReleaseStringUTFChars(folder, text);
 }
+NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstring data, jstring libraries, jboolean unreal) {
+  const auto text = [env](jstring words) {
+    const char* chars = words ? env->GetStringUTFChars(words, nullptr) : nullptr;
+    std::string out = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(words, chars);
+    return out;
+  };
+  set_save_folder(text(data) + "/files/meta_saves");
+  set_homes({text(package), text(outside), text(data), text(libraries), bool(unreal)});
+}
+NATIVE(void, keep)(JNIEnv* env, jclass, jstring file) {
+  const char* text = env->GetStringUTFChars(file, nullptr);
+  if (text) keep_marks_in(text);
+  env->ReleaseStringUTFChars(file, text);
+}
+NATIVE(jlong, platform)(JNIEnv*, jclass) { return reinterpret_cast<jlong>(&platform_function); }
 NATIVE(void, surface)(JNIEnv* env, jclass, jobject surface, jint width, jint height) {
   if (width > 0 && height > 0) rig().set_aspect(float(width) / float(height));
   screen().set(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
@@ -108,6 +141,7 @@ NATIVE(void, reach)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y) { rig().reac
 NATIVE(void, poke)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().poke(x, y); }
 NATIVE(void, pull)(JNIEnv*, jclass, jint hand, jfloat across, jfloat up) { rig().pull(hand, across, up); }
 NATIVE(void, let)(JNIEnv*, jclass, jint hand) { rig().let(hand); }
+NATIVE(jint, pad)(JNIEnv*, jclass) { return headset_pad(); }
 NATIVE(void, tap)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().tap(x, y); }
 NATIVE(jint, playing)(JNIEnv*, jclass) { return playing(); }
 NATIVE(jint, pictures)(JNIEnv*, jclass) { return jint(screen().pictures.load(std::memory_order_relaxed)); }

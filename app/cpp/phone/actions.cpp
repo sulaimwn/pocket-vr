@@ -57,14 +57,18 @@ constexpr std::string_view kProfiles[]{
     "/interaction_profiles/khr/simple_controller",
 };
 
-// The one for bare hands, which takes an extension.
-constexpr std::string_view kBareHands = "/interaction_profiles/ext/hand_interaction_ext";
+// Those for bare hands, which take an extension each, the better one first. A headset also has bare hands play the
+// simplest of the controllers, where a pinch selects.
+constexpr std::string_view kBareHands[]{"/interaction_profiles/ext/hand_interaction_ext", "/interaction_profiles/microsoft/hand_interaction"};
+constexpr std::string_view kSimple = "/interaction_profiles/khr/simple_controller";
 
 // A Quest refuses the profiles of other makers' extensions, and games made for
 // several headsets go by that: they suggest Pico's first and Quest's only when
 // it is refused.
 bool known_profile(const Instance& instance, std::string_view profile) {
-  if (profile == kBareHands) return instance.extensions.contains("XR_EXT_hand_interaction");
+  if (profile == kBareHands[0]) return instance.extensions.contains("XR_EXT_hand_interaction");
+  if (profile == kBareHands[1]) return instance.extensions.contains("XR_MSFT_hand_interaction");
+  if (profile == "/interaction_profiles/logitech/mx_ink_stylus_logitech") return instance.extensions.contains("XR_LOGITECH_mx_ink_stylus_interaction");
   constexpr std::string_view core[]{
       "/interaction_profiles/google/daydream_controller", "/interaction_profiles/htc/vive_pro",
       "/interaction_profiles/microsoft/xbox_controller",  "/interaction_profiles/oculus/go_controller"};
@@ -176,14 +180,16 @@ void bind(Session& session) {
   for (const auto& weak : g_actions)
     if (const auto action = weak.lock()) action->bindings.clear();
   std::vector<XrPath> order;
-  const auto bare = instance.path(kBareHands);
+  const std::array bare{instance.path(kBareHands[0]), instance.path(kBareHands[1])};
   if (session.bare) {
-    if (instance.suggested.contains(bare)) order.push_back(bare);
+    for (const auto path : bare) if (instance.suggested.contains(path)) order.push_back(path);
+    // Meta's plug-in asks about hands in its own way, and would take this for a controller as well.
+    if (const auto simple = instance.path(kSimple); instance.suggested.contains(simple) && !instance.engine.starts_with("Oculus VR Plugin")) order.push_back(simple);
   } else {
     for (const auto name : kProfiles)
       if (const auto path = instance.path(name); instance.suggested.contains(path)) order.push_back(path);
     for (const auto& [path, bindings] : instance.suggested)
-      if (path != bare && std::ranges::find(order, path) == order.end()) order.push_back(path);
+      if (!std::ranges::contains(bare, path) && std::ranges::find(order, path) == order.end()) order.push_back(path);
   }
   for (int hand = 0; hand < 2; ++hand) {
     session.profile[hand] = XR_NULL_PATH;
@@ -381,6 +387,16 @@ API create_action_space(XrSession handle, const XrActionSpaceCreateInfo* info, X
   return XR_SUCCESS;
 }
 
+// On the skin of the palm: -Z goes along the stretched fingers, and X out of the left palm's back and into the right palm.
+XrPosef palm(const HandState& state, int hand) {
+  const float side = hand ? 1 : -1;
+  if (bare_hands()) {  // whose joints have the back of the hand up
+    const auto [pose, radius] = bare_hand(state, hand)[XR_HAND_JOINT_PALM_EXT];
+    return {multiply(pose.orientation, about({0, 0, 1}, side * kPi / 2)), pose.position + rotate(pose.orientation, {0, -radius, 0})};
+  }
+  return {state.aim.orientation, state.grip.position + rotate(state.aim.orientation, {side * 0.025f, 0, 0})};
+}
+
 std::vector<int> haptic_hands(const Session& session, const XrHapticActionInfo& info, const Action& action) {
   std::vector<int> out;
   const int wanted = hand_index(*session.instance, info.subactionPath);
@@ -399,6 +415,7 @@ void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude
   vibrate(milliseconds, strength);
 }
 namespace {
+constexpr float kSampleRate = 2000;  // Hz: what a Quest's controllers take
 API apply_haptics(XrSession handle, const XrHapticActionInfo* info, const XrHapticBaseHeader* feedback) {
   std::vector<int> felt;
   {
@@ -409,12 +426,45 @@ API apply_haptics(XrSession handle, const XrHapticActionInfo* info, const XrHapt
     const auto action = get<Action>(info->action);
     if (!action) return XR_ERROR_HANDLE_INVALID;
     if (action->type != XR_ACTION_TYPE_VIBRATION_OUTPUT) return XR_ERROR_ACTION_TYPE_MISMATCH;
+    // It takes all of it at once, and says so in any case: games go on from there.
+    if (int(feedback->type) == XR_TYPE_HAPTIC_PCM_VIBRATION_FB)
+      if (const auto* pcm = reinterpret_cast<const XrHapticPcmVibrationFB*>(feedback); pcm->samplesConsumed) *pcm->samplesConsumed = pcm->bufferSize;
     if (session->state != XR_SESSION_STATE_FOCUSED) return XR_SESSION_NOT_FOCUSED;
     felt = haptic_hands(*session, *info, *action);
-    if (felt.empty() || feedback->type != XR_TYPE_HAPTIC_VIBRATION) return XR_SUCCESS;
   }
-  const auto& vibration = *reinterpret_cast<const XrHapticVibration*>(feedback);
-  shake(felt, vibration.duration, vibration.amplitude);
+  if (felt.empty()) return XR_SUCCESS;  // for something without a motor
+  // A phone's motor gets the strongest part of what has a shape, for as long as it takes.
+  const auto strongest = [](const float* values, std::uint32_t count) {
+    float most = 0;
+    for (std::uint32_t i = 0; values && i < count; ++i) most = std::max(most, std::abs(values[i]));
+    return most;
+  };
+  switch (int(feedback->type)) {
+    case XR_TYPE_HAPTIC_VIBRATION: {
+      const auto& vibration = *reinterpret_cast<const XrHapticVibration*>(feedback);
+      shake(felt, vibration.duration, vibration.amplitude);
+      break;
+    }
+    case XR_TYPE_HAPTIC_AMPLITUDE_ENVELOPE_VIBRATION_FB: {
+      const auto& vibration = *reinterpret_cast<const XrHapticAmplitudeEnvelopeVibrationFB*>(feedback);
+      shake(felt, vibration.duration, strongest(vibration.amplitudes, vibration.amplitudeCount));
+      break;
+    }
+    case XR_TYPE_HAPTIC_PCM_VIBRATION_FB: {
+      const auto& vibration = *reinterpret_cast<const XrHapticPcmVibrationFB*>(feedback);
+      const float rate = vibration.sampleRate > 0 ? vibration.sampleRate : kSampleRate;
+      if (vibration.bufferSize) shake(felt, std::int64_t(double(vibration.bufferSize) / rate * 1e9), strongest(vibration.buffer, vibration.bufferSize));
+      break;
+    }
+    default: break;
+  }
+  return XR_SUCCESS;
+}
+API sample_rate(XrSession handle, const XrHapticActionInfo* info, XrDevicePcmSampleRateGetInfoFB* out) {
+  Lock lock(g_lock);
+  if (!get<Session>(handle)) return XR_ERROR_HANDLE_INVALID;
+  if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
+  out->sampleRate = kSampleRate;
   return XR_SUCCESS;
 }
 API stop_haptics(XrSession handle, const XrHapticActionInfo* info) {
@@ -464,6 +514,7 @@ struct Function { std::string_view name; PFN_xrVoidFunction function; };
 template <class T>
 PFN_xrVoidFunction plain(T function) { return reinterpret_cast<PFN_xrVoidFunction>(function); }
 const Function kFunctions[]{
+    {"xrGetDeviceSampleRateFB", plain(sample_rate)},
     {"xrCreateActionSet", plain(create_action_set)},
     {"xrDestroyActionSet", plain(destroy_action_set)},
     {"xrCreateAction", plain(create_action)},
@@ -493,10 +544,11 @@ Located locate_action(const Space& space, XrTime time) {
     const auto [hand, component] = binding.input;
     if (wanted != 2 && wanted != hand) continue;
     if (component != Component::grip_pose && component != Component::aim_pose && component != Component::pinch_pose &&
-        component != Component::poke_pose)
+        component != Component::poke_pose && component != Component::palm_pose)
       continue;
     const auto state = rig_at(time).hands[hand];
     out.pose = component == Component::grip_pose ? state.grip : state.aim;
+    if (component == Component::palm_pose) out.pose = palm(state, hand);
     if (component == Component::pinch_pose || component == Component::poke_pose) {
       const auto joints = bare_hand(state, hand);
       const auto &finger = joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose, &thumb = joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose;

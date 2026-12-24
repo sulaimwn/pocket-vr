@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pictures in front of an eye, as triangles on the screen.
 #pragma once
-#include "phone/compositor.h"
 #include "phone/math.h"
 
 #include <array>
+#include <vector>
 
 namespace flat::phone {
+struct Vertex {
+  float x, y, z, w;  // clip space, y up
+  float u, v;        // of the image, in its API's own origin
+};
 struct Rect { float left, bottom, right, top; };  // texture coordinates; bottom is the picture's
 
 struct Projection {

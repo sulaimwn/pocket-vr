@@ -9,7 +9,7 @@ permissions:
 env:
   # The translator for 32-bit games, from the owner's fork of Venture at this commit (GPL-3.0). The fork's workflow
   # "Phone translator" builds it; tools/take_translator.sh keeps that build as a release here.
-  TRANSLATOR_COMMIT: 601b59d79b7200c1d13de142b7374ba3d1ad48d5
+  TRANSLATOR_COMMIT: f5cb0c36a24d6cfc1c64a3a73ea3c6714f97b763
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -47,7 +47,7 @@ jobs:
       - name: The head and hands, tested on their own
         run: |
           sudo apt-get install -y doctest-dev > /dev/null
-          g++ -std=c++23 -O1 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -I app/cpp -isystem out/openxr/include tests/rig_test.cpp app/cpp/phone/rig.cpp app/cpp/phone/components.cpp app/cpp/phone/hands.cpp -o out/rig_test
+          g++ -std=c++23 -O1 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -I app/cpp -isystem out/openxr/include tests/rig_test.cpp app/cpp/phone/rig.cpp app/cpp/phone/components.cpp app/cpp/phone/hands.cpp app/cpp/phone/room.cpp app/cpp/phone/paths.cpp -o out/rig_test
           out/rig_test
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: out/*.apk, retention-days: 30 }

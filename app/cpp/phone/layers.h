@@ -14,11 +14,13 @@ struct LayerContext {
   XrFovf fov;  // the screen's
   bool bottom_up = false;
   bool image_layout = false;  // the game enabled XR_FB_composition_layer_image_layout
+  bool alpha_blend = false;   // and XR_FB_composition_layer_alpha_blend
   std::function<bool(XrSwapchain, LayerImage&)> image;
   // A space's pose in the stage; false when it has none.
   std::function<bool(XrSpace, XrPosef&)> space;
-  // The player's room, as its cameras would show it, is to be seen behind the layers.
-  std::function<void(XrPassthroughLayerFB)> room;
+  // The player's room, as a headset's cameras would show it to this eye, belongs between the layers before and after.
+  std::function<void(XrPassthroughLayerFB, const XrPosef& eye, std::vector<Draw>& out)> room;
+  bool room_behind = false;  // all of it, below every layer: `room` is called without a handle
 };
 // XR_SUCCESS, or why the frame is refused. Layers the left eye does not see give nothing.
 XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, std::vector<Draw>& out);

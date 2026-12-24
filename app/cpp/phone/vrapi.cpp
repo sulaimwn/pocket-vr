@@ -3,10 +3,11 @@
 // as the OpenXR runtime. Games reach it by the name libvrapi.so (old_names.cpp).
 #include "phone/vrapi.h"
 
+#include "phone/game_gles.h"
+#include "phone/imports.h"
 #include "phone/hands.h"
 #include "phone/math.h"
 #include "phone/runtime.h"
-#include "phone/surface.h"
 
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -41,6 +42,7 @@ using Name = std::uint64_t;
 struct System {
   bool ready = false, vulkan = false;
   bool early = false;  // the game knows only Gear VR's one simple controller and square eyes
+  bool passes_on = true;  // what that controller does comes as the headset's own touchpad and Back key, too
   bool wide = false;   // it asks how far it sees to the sides, too
   SystemVulkan device{};
   Name context = 0;  // the one the compositor shares, or its queue
@@ -68,6 +70,7 @@ struct System {
 
   RigState input;
   bool asked[2]{true, true};
+  std::int64_t read = 0;  // when the game last read them
   std::int64_t shaking[2]{};
   float shaken[2]{};  // how strongly
 };
@@ -380,8 +383,8 @@ class Layers {
     if (reinterpret_cast<std::uintptr_t>(icon.chain) <= 2 || icon.scale <= 0 || !start(icon.layer, icon.chain, icon.index)) return;
     const auto turn = about({0, 0, 1}, float(std::remainder(seconds(now_ns()) * icon.speed, 2 * double(kPi))));
     add_grid(1, 1, project_, {0, 0, 1, 1}, [&](float s, float t) {
-      const float up = vr().vulkan ? 0.5f - t : t - 0.5f;
-      return rotate(turn, {(s - 0.5f) * 2 / icon.scale, up * 2 / icon.scale, 0}) + Vec{0, 0, -1};
+      // A picture as it comes from its file, with the top row first. Oculus' framework also writes its messages with it.
+      return rotate(turn, {(s - 0.5f) * 2 / icon.scale, (0.5f - t) * 2 / icon.scale, 0}) + Vec{0, 0, -1};
     }, draw_.triangles);
     finish();
   }
@@ -456,7 +459,7 @@ std::int32_t submit(Mobile* mobile, Name index, std::span<const Layer* const> la
 const HandState& controller(int hand) {
   auto& s = vr();
   if (s.asked[hand]) {
-    s.input = rig().advance(now_ns());
+    s.input = rig().advance(s.read = now_ns());
     rig().buttons_read();
     s.asked[0] = s.asked[1] = false;
   }
@@ -466,7 +469,13 @@ const HandState& controller(int hand) {
 // This system gives a controller by the way it points. OpenXR's grip leans back from
 // that by 60 degrees, and lies a little behind and below.
 XrPosef pointing(const HandState& hand) { return compose(hand.grip, {about_x(-kPi / 3), {0, -0.0196f, -0.046f}}); }
-std::optional<int> hand_of(std::uint32_t id) { return id == 1 || id == 2 ? std::optional(int(id) - 1) : std::nullopt; }
+// One simple remote is all the game has: because it is as old as that, or was made for it (GameContext.java).
+bool remote() { return vr().early || rig().get(Setting::remote) > 0.5f; }
+// The remote is the first in the list, and also goes by that place: some games never look at the number it has there.
+std::optional<int> hand_of(std::uint32_t id) {
+  if (remote()) return id <= 2 ? std::optional(1) : std::nullopt;
+  return id == 1 || id == 2 ? std::optional(int(id) - 1) : std::nullopt;
+}
 
 // Gear VR's: a trigger, a touchpad to press and to slide on, and Back.
 void read_early(Controller& out) {
@@ -559,6 +568,23 @@ void vrapi_visible(bool shown) {
   if (shown) ++s.recentered;
   for (const int event : shown ? std::array{int(kVisible), int(kFocused)} : std::array{int(kUnfocused), int(kHidden)}) s.events.push_back(event);
 }
+int headset_pad() {
+  Lock lock(g_lock);
+  auto& s = vr();
+  if (!s.mobile || !remote() || !s.passes_on) return 0;
+  // A press lasts until it was read. Some games never read the remote: for them this is all there is.
+  const auto now = now_ns();
+  const bool alone = now - s.read > 500'000'000;
+  const auto hands = alone ? rig().advance(now).hands : rig_at(now).hands;
+  if (alone) rig().buttons_read();
+  int out = 0;
+  for (const auto& h : hands) {
+    if (h.trigger > 0.5f || h.primary || h.stick_click) out |= 1;
+    if (h.secondary || h.menu) out |= 2;
+    if (std::hypot(h.stick.x, h.stick.y) > 0.6f) out |= std::abs(h.stick.x) > std::abs(h.stick.y) ? (h.stick.x < 0 ? 4 : 8) : (h.stick.y > 0 ? 16 : 32);
+  }
+  return out;
+}
 }  // namespace flat::phone
 
 using namespace flat::phone;
@@ -570,6 +596,7 @@ VRAPI(const char*) vrapi_GetVersionString() { return "FlatPlay's VrApi, 1.1"; }
 VRAPI(double) vrapi_GetTimeInSeconds() { return seconds(now_ns()); }
 VRAPI(int) vrapi_Initialize(const Init* init) {
   if (!init) return -1;
+  adapt_game();
   Lock lock(g_lock);
   auto& s = vr();
   s.ready = true;
@@ -822,6 +849,9 @@ VRAPI(float) vrapi_GetSystemPropertyFloat(const Java*, int property) {
     case 7: return vr().wide = true, vr().early ? std::max(x, y) : x;
     // A headset sees as far up as to the sides: a game that asks for this one alone means both.
     case 8: return vr().early || !vr().wide ? std::max(x, y) : y;
+    // How long Back may be held to count as pressed, and how soon a second time makes two (seconds).
+    case 13:
+    case 14: return 0.25f;
     default: return once("an unknown number of the system", property), 0.f;
   }
 }
@@ -830,7 +860,8 @@ VRAPI(int) vrapi_GetSystemPropertyInt(const Java*, int property) {
   const int side = int(std::max(width, height));
   const bool square = vr().early;
   switch (property) {
-    case 0: return 320;  // a Quest 2: the last headset that all versions of this system knew
+    // The headset the game was made for, or a Quest 2: the last one that this system knew.
+    case 0: return int(rig().get(Setting::headset)) == 1 ? 259 : int(rig().get(Setting::headset)) == 6 ? 64 : 320;
     // Samples for smooth edges: for both eyes at once, or not at all, as games draw them so.
     case 1: return vr().vulkan || gl_can("GL_OVR_multiview_multisampled_render_to_texture") ? 4 : 1;
     case 2: return 2 * int(width);
@@ -930,9 +961,9 @@ VRAPI(int) vrapi_RequestBoundaryVisible(Mobile*, bool) { return kSuccess; }
 VRAPI(int) vrapi_EnumerateInputDevices(Mobile* mobile, std::uint32_t index, Device* out) {
   Lock lock(g_lock);
   if (!valid(mobile) || !out) return kInvalid;
-  if (index >= (vr().early ? 1u : 2u)) return kNoDevice;
-  if (bare_hands() && !vr().early) *out = {kHand, index + 3};
-  else *out = {kController, vr().early ? 2 : index + 1};
+  if (index >= (remote() ? 1u : 2u)) return kNoDevice;
+  if (bare_hands() && !remote()) *out = {kHand, index + 3};
+  else *out = {kController, remote() ? 0 : index + 1};
   return kSuccess;
 }
 VRAPI(int) vrapi_GetInputDeviceCapabilities(Mobile* mobile, Device* device) {
@@ -945,13 +976,13 @@ VRAPI(int) vrapi_GetInputDeviceCapabilities(Mobile* mobile, Device* device) {
   const auto hand = hand_of(device->id);
   if (device->type != kController || !hand) return kNoDevice;
   const auto side = *hand ? kRight : kLeft;
-  if (vr().early) {
+  if (remote()) {
     Capabilities all{*device};
-    all.can = kTurns | kMoves | side;
+    all.can = kTurns | kMoves | side | (vr().early ? 0 : kGoModel | kHasPad);
     all.buttons = kA | kMenu | kBack;
     all.pad_x = all.pad_y = 300;
     all.pad_width = all.pad_height = 0.04f;
-    std::memcpy(static_cast<void*>(device), &all, offsetof(Capabilities, shake_samples));  // it ended there then
+    std::memcpy(static_cast<void*>(device), &all, vr().early ? offsetof(Capabilities, shake_samples) : sizeof(all));  // it ended there at first
     return kSuccess;
   }
   auto& out = *reinterpret_cast<Capabilities*>(device);
@@ -977,11 +1008,11 @@ VRAPI(int) vrapi_GetCurrentInputState(Mobile* mobile, std::uint32_t id, State* s
     return kSuccess;
   }
   const auto hand = hand_of(id);
-  if (state->type != kController || !hand || (bare_hands() && !vr().early)) return kNoDevice;
+  if (state->type != kController || !hand || (bare_hands() && !remote())) return kNoDevice;
   Controller out{{kController, vrapi_GetTimeInSeconds()}};
   out.battery = 100;
   out.recentered = std::uint8_t(vr().recentered);
-  if (vr().early) read_early(out);
+  if (remote()) read_early(out);
   else read_touch(*hand, out);
   std::memcpy(static_cast<void*>(state), &out, vr().early ? offsetof(Controller, trigger) : sizeof(out));
   return kSuccess;
@@ -997,7 +1028,11 @@ VRAPI(int) vrapi_GetInputTrackingState(Mobile* mobile, std::uint32_t id, double 
   return kSuccess;
 }
 VRAPI(void) vrapi_RecenterInputPose(Mobile*, std::uint32_t) {}
-VRAPI(int) vrapi_SetRemoteEmulation(Mobile*, bool) { return kSuccess; }
+VRAPI(int) vrapi_SetRemoteEmulation(Mobile*, bool on) {
+  Lock lock(g_lock);
+  vr().passes_on = on;
+  return kSuccess;
+}
 VRAPI(int) vrapi_SetHapticVibrationSimple(Mobile* mobile, std::uint32_t id, float strength) {
   const auto hand = hand_of(id);
   if (!valid(mobile) || !hand) return kInvalid;

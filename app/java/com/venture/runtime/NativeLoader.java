@@ -27,6 +27,11 @@ public final class NativeLoader {
     return Shell.environment();
   }
 
+  /** Where 32-bit code finds what stands in for Meta's store app (cpp/phone/platform.h). */
+  static void platform(long address) {
+    Shell.platform32 = address;
+  }
+
   private static void append(StringBuilder out, Class<?> type) {
     while (type.isArray()) {
       out.append('[');

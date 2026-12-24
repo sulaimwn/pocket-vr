@@ -14,7 +14,7 @@ final class PhoneRuntime {
     static final int LEFT_TRIGGER = 0, RIGHT_TRIGGER = 1, LEFT_GRIP = 2, RIGHT_GRIP = 3, X = 4, Y = 5, A = 6, B = 7,
             LEFT_STICK = 8, RIGHT_STICK = 9, MENU = 10, BUTTONS = 11;
     static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4,
-            ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7;
+            ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7, HEADSET = 8, REMOTE = 9;
     static final int STICK_GAME = 0, STICK_WALKS = 1, STICK_SWINGS_ARMS = 2;
 
     static volatile boolean vibration = true;
@@ -48,9 +48,23 @@ final class PhoneRuntime {
         }
     }
 
+    /** A game asked Meta's services for something, and is told that nobody is signed in. Once for each kind of question. */
+    static void refused(String request) {
+        Report.step("Meta's services: " + request + " is refused, nobody is signed in");
+        String name = request.toLowerCase(java.util.Locale.ROOT);
+        if (name.startsWith("entitlement")) Report.step(ASKED_IF_BOUGHT);
+    }
+    static final String ASKED_IF_BOUGHT = "the game asked Meta whether it was bought";
+
     static native void start(int width, int height);
     /** The game's own libraries are loaded; its activity has not started them. */
     static native void loaded(String folder);
+    /** The game's name, and where its folders are that it may look for as on a headset (paths.h). */
+    static native void homes(String game, String outside, String data, String libraries, boolean unreal);
+    /** Where the places a game marks in the room are kept with its saves. */
+    static native void keep(String file);
+    /** The function that finds those of Meta's Platform SDK (platform.h). */
+    static native long platform();
     static native void surface(Surface surface, int width, int height);
     static native void visible(boolean visible);
     static native void look(float yaw, float pitch);
@@ -65,6 +79,8 @@ final class PhoneRuntime {
     static native void pull(int hand, float across, float up);
     static native void let(int hand);
     static native void tap(float x, float y);
+    /** What the remote does that a game may take for the headset's own touchpad (Touchpad); 0 for most games. */
+    static native int pad();
     static native void recenter();
     /** The number of the game's VR session, which begins with 1; 0 while there is none. */
     static native int playing();

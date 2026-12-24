@@ -5,6 +5,8 @@
 // a game opens (exports.cpp).
 #include "phone/runtime.h"
 
+#include "phone/game_gles.h"
+#include "phone/imports.h"
 #include "phone/layers.h"
 #include "phone/math.h"
 
@@ -161,6 +163,10 @@ Located locate(const Space& space, XrTime time) {
   }
   Located out;
   out.valid = true;
+  if (space.entity) {
+    out.pose = place_of(*space.entity);
+    return out;
+  }
   const auto state = rig_at(time);
   switch (space.reference) {
     case XR_REFERENCE_SPACE_TYPE_VIEW:
@@ -183,14 +189,18 @@ namespace {
 API enumerate_extensions(const char* layer, std::uint32_t capacity, std::uint32_t* count, XrExtensionProperties* out) {
   if (layer && *layer) return XR_ERROR_API_LAYER_NOT_PRESENT;
   if (!count) return XR_ERROR_VALIDATION_FAILURE;
-  // A game that can do without the headset's cameras is not told of them, but may name them (PPSSPP does).
+  // A game that can do without the player's room is not told of it, but may name it (PPSSPP does).
   std::vector<Extension> all(std::begin(kExtensions), std::end(kExtensions));
   if (rig().get(Setting::sees_room) < 0.5f)
-    std::erase_if(all, [](const Extension& e) { return std::string_view(e.name) == "XR_FB_passthrough"; });
+    std::erase_if(all, [](const Extension& e) {
+      const std::string_view name = e.name;
+      return name == "XR_FB_passthrough" || name == "XR_FB_triangle_mesh" || name == "XR_META_boundary_visibility" || name.starts_with("XR_META_passthrough") || name.starts_with("XR_FB_scene") || name.starts_with("XR_FB_spatial_entity") || name.starts_with("XR_META_spatial_entity");
+    });
   *count = std::uint32_t(all.size());
   if (!capacity) return XR_SUCCESS;
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
   if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
+  if (!g_instance) looks_at_list(all.size() < std::size(kExtensions));
   for (std::size_t i = 0; i < all.size(); ++i) {
     if (out[i].type != XR_TYPE_EXTENSION_PROPERTIES) return XR_ERROR_VALIDATION_FAILURE;
     std::snprintf(out[i].extensionName, sizeof(out[i].extensionName), "%s", all[i].name);
@@ -207,6 +217,7 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
   if (!info || !out || info->type != XR_TYPE_INSTANCE_CREATE_INFO) return XR_ERROR_VALIDATION_FAILURE;
   const auto api = info->applicationInfo.apiVersion;
   if (XR_VERSION_MAJOR(api) != 1 || XR_VERSION_MINOR(api) > XR_VERSION_MINOR(kApi)) return XR_ERROR_API_VERSION_UNSUPPORTED;
+  adapt_game();
   Lock lock(g_lock);
   if (g_instance) return XR_ERROR_LIMIT_REACHED;
   auto instance = std::make_shared<Instance>();
@@ -218,11 +229,12 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
       PHONE_WARN("the game needs %s, which a phone does not have", info->enabledExtensionNames[i]);
       // Many native games name what a Quest has without asking first, and give up when one is refused.
       // Few of them then use all of it.
-      if (!name.starts_with("XR_FB_") && !name.starts_with("XR_META") && !name.starts_with("XR_OCULUS_") && !name.starts_with("XR_EXT_"))
-        return XR_ERROR_EXTENSION_NOT_PRESENT;
+      constexpr std::string_view quests[]{"XR_FB_", "XR_FBX", "XR_META", "XR_OCULUS_", "XR_EXT_", "XR_EXTX", "XR_LOGITECH_", "XR_MSFT_hand_interaction", "XR_KHR_visibility_mask"};
+      if (std::ranges::none_of(quests, [&](std::string_view start) { return name.starts_with(start); })) return XR_ERROR_EXTENSION_NOT_PRESENT;
     }
     instance->extensions.emplace(name);
   }
+  looks_at_list(false);  // and found what it needs
   instance->handle = add_object(instance);
   g_instance = instance;
   g_samples.clear();
@@ -317,23 +329,64 @@ API get_system(XrInstance handle, const XrSystemGetInfo* info, XrSystemId* out) 
   auto instance = get<Instance>(handle);                      \
   if (!instance) return XR_ERROR_HANDLE_INVALID;              \
   if ((system) != kSystem) return XR_ERROR_SYSTEM_INVALID
+struct Headset { const char* name; std::uint8_t id[XR_UUID_SIZE]; };
+const Headset& the_headset() {
+  // In the order of Setting::headset's numbers. The second part is Meta's own number for each kind (XR_META_headset_id).
+  static constexpr Headset all[]{
+      {"Oculus Quest", {0x4c, 0xa2, 0xf7, 0x94, 0xaf, 0x6a, 0x46, 0x9d, 0xbb, 0xe5, 0x1f, 0x7f, 0xce, 0xef, 0x7b, 0xad}},
+      {"Oculus Quest2", {0x30, 0x64, 0xf2, 0x39, 0x15, 0xed, 0x47, 0x22, 0xa6, 0x59, 0x5e, 0xa1, 0xec, 0xd8, 0x99, 0xc2}},
+      {"Meta Quest 3", {0x08, 0x27, 0x46, 0xba, 0xa0, 0x71, 0x4c, 0xf7, 0x8f, 0x87, 0xba, 0xde, 0x5c, 0xce, 0x43, 0xce}},
+      {"Meta Quest 3S", {0x95, 0x10, 0x49, 0x2b, 0x0d, 0x42, 0x48, 0x72, 0xbc, 0xf4, 0xfb, 0x1a, 0x8d, 0xef, 0x6f, 0x0e}},
+      {"Meta Quest Pro", {0xb5, 0x84, 0x43, 0xc9, 0xdf, 0x86, 0x40, 0xcd, 0x89, 0x18, 0x2a, 0x27, 0x8e, 0x18, 0xab, 0x71}}};
+  return all[std::clamp(int(rig().get(Setting::headset)), 1, int(std::size(all))) - 1];
+}
+// Whether it is one that a game hands over with XrSystemProperties, by its name.
+bool is_about_the_system(XrStructureType type) {
+  constexpr auto by_name = [](std::string_view name) { return name.starts_with("XR_TYPE_SYSTEM_") && name.find("_PROPERTIES") != name.npos && name != "XR_TYPE_SYSTEM_PROPERTIES"; };
+  switch (type) {
+#define CASE(name, number) case name: return by_name(#name);
+    XR_LIST_ENUM_XrStructureType(CASE)
+#undef CASE
+    default: return false;
+  }
+}
 API system_properties(XrInstance handle, XrSystemId system, XrSystemProperties* out) {
   CHECK_SYSTEM(handle, system);
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  // What is not filled in below says no, whatever the game left in it: these structures begin with their yes or no.
+  for (auto* item = static_cast<XrBaseOutStructure*>(out->next); item; item = item->next)
+    if (is_about_the_system(item->type)) std::memset(static_cast<void*>(item + 1), 0, sizeof(void*));
   out->systemId = kSystem;
-  out->vendorId = 0;
-  // Games and engines choose their quality by it. All that know any Quest know this one.
-  std::snprintf(out->systemName, sizeof(out->systemName), "Oculus Quest2");
+  out->vendorId = 0x2833;  // of a Quest: some games choose the controllers they draw by it
+  // Games and engines choose their quality by it. It is the one the game was made for (GameContext.java), as a real one says.
+  const auto& headset = the_headset();
+  std::snprintf(out->systemName, sizeof(out->systemName), "%s", headset.name);
+  if (auto* id = chained_out<XrSystemHeadsetIdPropertiesMETA>(out->next, XR_TYPE_SYSTEM_HEADSET_ID_PROPERTIES_META); id && instance->extensions.contains("XR_META_headset_id")) std::memcpy(id->id.data, headset.id, sizeof(headset.id));
+  if (auto* colors = chained_out<XrSystemColorSpacePropertiesFB>(out->next, XR_TYPE_SYSTEM_COLOR_SPACE_PROPERTIES_FB)) colors->colorSpace = XR_COLOR_SPACE_REC709_FB;
   out->graphicsProperties = {kMaxImage, kMaxImage, kMaxLayers};
   out->trackingProperties = {XR_TRUE, XR_TRUE};
   if (auto* hands = chained_out<XrSystemHandTrackingPropertiesEXT>(out->next, XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT))
     hands->supportsHandTracking = XR_TRUE;
+  if (auto* player = chained_out<XrSystemUserPresencePropertiesEXT>(out->next, XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT))
+    player->supportsUserPresence = XR_TRUE;
+  if (auto* warp = chained_out<XrSystemSpaceWarpPropertiesFB>(out->next, XR_TYPE_SYSTEM_SPACE_WARP_PROPERTIES_FB))
+    warp->recommendedMotionVectorImageRectWidth = warp->recommendedMotionVectorImageRectHeight = 64;  // nobody looks at it
   // Many games play either way, and play better without: only one that must have it is told there are cameras.
   const bool room = rig().get(Setting::sees_room) > 0.5f;
   if (auto* cameras = chained_out<XrSystemPassthroughPropertiesFB>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES_FB))
     cameras->supportsPassthrough = room;
   if (auto* cameras = chained_out<XrSystemPassthroughProperties2FB>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES2_FB))
     cameras->capabilities = room ? XR_PASSTHROUGH_CAPABILITY_BIT_FB | XR_PASSTHROUGH_CAPABILITY_COLOR_BIT_FB : 0;
+  if (auto* things = chained_out<XrSystemSpatialEntityPropertiesFB>(out->next, XR_TYPE_SYSTEM_SPATIAL_ENTITY_PROPERTIES_FB))
+    things->supportsSpatialEntity = room;
+  if (auto* things = chained_out<XrSystemSpaceDiscoveryPropertiesMETA>(out->next, XR_TYPE_SYSTEM_SPACE_DISCOVERY_PROPERTIES_META))
+    things->supportsSpaceDiscovery = room;
+  if (auto* tables = chained_out<XrSystemPassthroughColorLutPropertiesMETA>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_COLOR_LUT_PROPERTIES_META))
+    tables->maxColorLutResolution = room ? 64 : 0;
+  if (auto* boundary = chained_out<XrSystemBoundaryVisibilityPropertiesMETA>(out->next, XR_TYPE_SYSTEM_BOUNDARY_VISIBILITY_PROPERTIES_META))
+    boundary->supportsBoundaryVisibility = room;
+  if (auto* things = chained_out<XrSystemSpacePersistencePropertiesMETA>(out->next, XR_TYPE_SYSTEM_SPACE_PERSISTENCE_PROPERTIES_META))
+    things->supportsSpacePersistence = room;
   return XR_SUCCESS;
 }
 #define CHECK_VIEWS(type) \
@@ -370,11 +423,18 @@ API view_configuration_views(XrInstance handle, XrSystemId system, XrViewConfigu
   }
   return XR_SUCCESS;
 }
+// A game may leave it to the headset to show the player's room where its own picture is not opaque.
+// One that mixes its layers itself may not (XR_FB_composition_layer_alpha_blend).
+bool lets_the_room_in(const Instance& instance) {
+  return rig().get(Setting::sees_room) > 0.5f && !instance.extensions.contains("XR_FB_composition_layer_alpha_blend");
+}
 API blend_modes(XrInstance handle, XrSystemId system, XrViewConfigurationType type, std::uint32_t capacity,
                 std::uint32_t* count, XrEnvironmentBlendMode* out) {
   CHECK_SYSTEM(handle, system);
   CHECK_VIEWS(type);
-  return copy_list(std::array{XR_ENVIRONMENT_BLEND_MODE_OPAQUE}, capacity, count, out);
+  std::vector<XrEnvironmentBlendMode> modes{XR_ENVIRONMENT_BLEND_MODE_OPAQUE};
+  if (lets_the_room_in(*instance)) modes.push_back(XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND);
+  return copy_list(modes, capacity, count, out);
 }
 
 // --- Graphics --------------------------------------------------------------------
@@ -516,7 +576,7 @@ API destroy_session(XrSession handle) {
   std::erase_if(session->instance->events, [&](const XrEventDataBuffer& event) {
     if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
       return reinterpret_cast<const XrEventDataSessionStateChanged&>(event).session == handle;
-    return event.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED;
+    return event.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED || event.type == XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT;
   });
   g_session.reset();
   set_playing(false);
@@ -524,6 +584,7 @@ API destroy_session(XrSession handle) {
   // The last frame may still be drawing on another thread.
   lock.unlock();
   std::lock_guard drawing(session->present);
+  session->rooms.clear();
   session->compositor.reset();
   return XR_SUCCESS;
 }
@@ -537,6 +598,17 @@ API begin_session(XrSession handle, const XrSessionBeginInfo* info) {
   session->frame_waited = session->frame_begun = false;
   session->extra_waits = 0;
   session->beat = {};
+  if (session->instance->extensions.contains("XR_META_boundary_visibility")) {  // how it is to begin with
+    XrEventDataBoundaryVisibilityChangedMETA event{XR_TYPE_EVENT_DATA_BOUNDARY_VISIBILITY_CHANGED_META};
+    event.boundaryVisibility = XR_BOUNDARY_VISIBILITY_NOT_SUPPRESSED_META;
+    session->instance->event(event);
+  }
+  if (session->instance->extensions.contains("XR_EXT_user_presence")) {  // somebody wears the headset
+    XrEventDataUserPresenceChangedEXT event{XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT};
+    event.session = handle;
+    event.isUserPresent = XR_TRUE;
+    session->instance->event(event);
+  }
   return XR_SUCCESS;
 }
 API end_session(XrSession handle) {
@@ -613,12 +685,16 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   if (!session->running) return XR_ERROR_SESSION_NOT_RUNNING;
   if (!session->frame_begun) return XR_ERROR_CALL_ORDER_INVALID;
   if (info->displayTime <= 0) return XR_ERROR_TIME_INVALID;
-  if (info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_OPAQUE) return XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED;
+  const bool room_behind = info->environmentBlendMode == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND && lets_the_room_in(*session->instance);
+  // Some send the second kind without asking, as every Quest takes it.
+  if (info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_OPAQUE && info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND)
+    return XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED;
   if (info->layerCount > kMaxLayers) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
   LayerContext context;
   context.fov = rig().fov();
   context.bottom_up = !session->compositor || session->compositor->bottom_up();
   context.image_layout = session->instance->extensions.contains("XR_FB_composition_layer_image_layout");
+  context.alpha_blend = session->instance->extensions.contains("XR_FB_composition_layer_alpha_blend");
   context.image = [](XrSwapchain chain, LayerImage& out) {
     const auto swapchain = get<Swapchain>(chain);
     if (!swapchain || !swapchain->any_released) return false;
@@ -637,8 +713,8 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
     out = at.pose;
     return at.valid;
   };
-  bool room = false;
-  context.room = [&](XrPassthroughLayerFB layer) { room |= shows_room(layer); };
+  context.room_behind = room_behind;
+  context.room = [&](XrPassthroughLayerFB layer, const XrPosef& eye, std::vector<Draw>& out) { add_room(*session, layer, eye, info->displayTime, out); };
   // Says once why frames stop reaching the screen, and what the game sent.
   const auto dropped = [&](std::string why) {
     if (why == session->last_drop) return;
@@ -659,10 +735,7 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   if (draws.empty()) return XR_SUCCESS;
   lock.unlock();
   std::lock_guard drawing(session->present);
-  if (session->compositor) {
-    session->compositor->behind = room ? XrColor4f{0.17f, 0.18f, 0.20f, 1} : XrColor4f{0, 0, 0, 1};
-    session->compositor->present(draws);
-  }
+  if (session->compositor) session->compositor->present(draws);
   return XR_SUCCESS;
 }
 API locate_views(XrSession handle, const XrViewLocateInfo* info, XrViewState* state, std::uint32_t capacity,
@@ -783,7 +856,9 @@ API locate_spaces(XrSession handle, const XrSpacesLocateInfo* info, XrSpaceLocat
 }
 API destroy_space(XrSpace handle) {
   Lock lock(g_lock);
-  if (!get<Space>(handle)) return XR_ERROR_HANDLE_INVALID;
+  const auto space = get<Space>(handle);
+  if (!space) return XR_ERROR_HANDLE_INVALID;
+  if (space->entity && stays(*space->entity)) return XR_SUCCESS;
   remove_object((std::uint64_t)(handle));
   return XR_SUCCESS;
 }
@@ -940,6 +1015,52 @@ API request_refresh_rate(XrSession handle, float rate) {
   return XR_SUCCESS;
 }
 
+// --- XR_EXT_debug_utils --------------------------------------------------------------
+// Khronos' loader has it whatever the headset, and this library stands in for that loader. The runtime has nothing to
+// tell this way; what the game says itself goes to its own listeners.
+struct Listener : Object { XrDebugUtilsMessengerCreateInfoEXT info; };
+API create_listener(XrInstance handle, const XrDebugUtilsMessengerCreateInfoEXT* info, XrDebugUtilsMessengerEXT* out) {
+  Lock lock(g_lock);
+  if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+  if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
+  auto listener = std::make_shared<Listener>();
+  listener->info = *info;
+  *out = to_handle<XrDebugUtilsMessengerEXT>(add_object(listener));
+  return XR_SUCCESS;
+}
+API destroy_listener(XrDebugUtilsMessengerEXT handle) {
+  Lock lock(g_lock);
+  if (!get<Listener>(handle)) return XR_ERROR_HANDLE_INVALID;
+  remove_object((std::uint64_t)(handle));
+  return XR_SUCCESS;
+}
+API name_object(XrInstance handle, const XrDebugUtilsObjectNameInfoEXT* info) {
+  Lock lock(g_lock);
+  if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+  return info ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE;
+}
+API submit_message(XrInstance handle, XrDebugUtilsMessageSeverityFlagsEXT severity, XrDebugUtilsMessageTypeFlagsEXT kinds, const XrDebugUtilsMessengerCallbackDataEXT* data) {
+  std::vector<XrDebugUtilsMessengerCreateInfoEXT> all;
+  {
+    Lock lock(g_lock);
+    if (!get<Instance>(handle)) return XR_ERROR_HANDLE_INVALID;
+    if (!data) return XR_ERROR_VALIDATION_FAILURE;
+    for (const auto& entry : g_objects)
+      if (const auto one = std::dynamic_pointer_cast<Listener>(entry.second)) all.push_back(one->info);
+  }
+  for (const auto& one : all)
+    if ((one.messageSeverities & severity) && (one.messageTypes & kinds) && one.userCallback) one.userCallback(severity, kinds, data, one.userData);
+  return XR_SUCCESS;
+}
+API begin_label(XrSession handle, const XrDebugUtilsLabelEXT* label) {
+  CHECK_SESSION(handle);
+  return label ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE;
+}
+API end_label(XrSession handle) {
+  CHECK_SESSION(handle);
+  return XR_SUCCESS;
+}
+
 // --- What games ask of a headset that a phone settles itself -----------------------
 API initialize_loader(const XrLoaderInitInfoBaseHeaderKHR* info) { return info ? XR_SUCCESS : XR_ERROR_VALIDATION_FAILURE; }
 // Hints: Android runs the phone's processor and picks its threads' cores.
@@ -1032,30 +1153,34 @@ const Function kFunctions[]{
     {"xrEnumerateDisplayRefreshRatesFB", plain(refresh_rates)},
     {"xrGetDisplayRefreshRateFB", plain(get_refresh_rate)},
     {"xrRequestDisplayRefreshRateFB", plain(request_refresh_rate)},
+    {"xrCreateDebugUtilsMessengerEXT", plain(create_listener)},
+    {"xrDestroyDebugUtilsMessengerEXT", plain(destroy_listener)},
+    {"xrSetDebugUtilsObjectNameEXT", plain(name_object)},
+    {"xrSubmitDebugUtilsMessageEXT", plain(submit_message)},
+    {"xrSessionBeginDebugUtilsLabelRegionEXT", plain(begin_label)},
+    {"xrSessionEndDebugUtilsLabelRegionEXT", plain(end_label)},
+    {"xrSessionInsertDebugUtilsLabelEXT", plain(begin_label)},
 };
 
 // A headset has an extension's functions only for games that asked for it, and some games go by
-// what they find. The makers' marks at the ends tell most of them; these say which extension.
-struct Owner { std::string_view part, extension; };
+// what they find. Which extension each function is from: tools/exports.py, from Khronos' headers.
+struct Owner { std::string_view function, extension; };
 constexpr Owner kOwners[]{
-    {"PerformanceLevelEXT", "XR_EXT_performance_settings"}, {"ApplicationThreadKHR", "XR_KHR_android_thread_settings"},
-    {"ColorSpace", "XR_FB_color_space"}, {"OpenGLES", "XR_KHR_opengl_es_enable"},
-    {"xrGetVulkanGraphicsRequirementsKHR", "XR_KHR_vulkan_enable"}, {"ExtensionsKHR", "XR_KHR_vulkan_enable"},
-    {"GraphicsDeviceKHR", "XR_KHR_vulkan_enable"}, {"2KHR", "XR_KHR_vulkan_enable2"}, {"xrCreateVulkan", "XR_KHR_vulkan_enable2"},
-    {"xrLocateSpacesKHR", "XR_KHR_locate_spaces"}, {"AndroidSurface", "XR_KHR_android_surface_swapchain"},
-    {"FoveationProfileFB", "XR_FB_foveation"}, {"xrUpdateSwapchainFB", "XR_FB_swapchain_update_state"},
-    {"SwapchainStateFB", "XR_FB_swapchain_update_state"}, {"Timespec", "XR_KHR_convert_timespec_time"},
-    {"RefreshRate", "XR_FB_display_refresh_rate"}, {"HandMeshFB", "XR_FB_hand_tracking_mesh"}, {"Hand", "XR_EXT_hand_tracking"},
-    {"Passthrough", "XR_FB_passthrough"}, {"GeometryInstance", "XR_FB_passthrough"}, {"PerformanceMetrics", "XR_META_performance_metrics"},
+#include "owners.inc"
 };
-bool asked_for(std::string_view name) {
-  if (!g_instance) return true;
-  if (name == "xrLocateSpaces") return g_instance->api >= XR_MAKE_VERSION(1, 1, 0);
-  if (name.empty() || name.back() < 'A' || name.back() > 'Z' || name == "xrInitializeLoaderKHR") return true;
-  for (const auto& owner : kOwners)
-    if (name.find(owner.part) != name.npos) return g_instance->extensions.contains(owner.extension);
-  return true;
+static_assert(std::ranges::is_sorted(kOwners, {}, &Owner::function));
+std::string_view extension_of(std::string_view function) {
+  const auto found = std::ranges::lower_bound(kOwners, function, {}, &Owner::function);
+  return found != std::end(kOwners) && found->function == function ? found->extension : std::string_view();
 }
+bool asked_for(std::string_view name) {
+  if (!g_instance || name == "xrInitializeLoaderKHR") return true;
+  if (name == "xrLocateSpaces") return g_instance->api >= XR_MAKE_VERSION(1, 1, 0);
+  const auto extension = extension_of(name);
+  return extension.empty() || g_instance->extensions.contains(extension);
+}
+// Games may name any extension a Quest has (create_instance), and call its functions without a look at what they got.
+XRAPI_ATTR XrResult XRAPI_CALL absent() { return XR_ERROR_FEATURE_UNSUPPORTED; }
 }  // namespace
 
 XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance, const char* name, PFN_xrVoidFunction* function) {
@@ -1070,7 +1195,13 @@ XRAPI_ATTR XrResult XRAPI_CALL get_proc(XrInstance, const char* name, PFN_xrVoid
   if (!*function) *function = find_action_function(name);
   if (!*function) *function = find_hand_function(name);
   if (!*function) *function = find_extra_function(name);
-  if (!*function) PHONE_LOG("the game looked for %s", name);
+  if (!*function) *function = find_scene_function(name);
+  if (!*function) {
+    const auto extension = extension_of(name);
+    const bool named = !extension.empty() && g_instance && g_instance->extensions.contains(extension);
+    if (named) *function = plain(absent);
+    PHONE_LOG("the game looked for %s%s", name, named ? ", which does nothing here" : "");
+  }
   return *function ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
 }
 }  // namespace flat::phone
