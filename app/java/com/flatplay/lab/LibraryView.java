@@ -44,12 +44,23 @@ final class LibraryView {
     }
 
     // --- Parts, from the top down ------------------------------------------------------
-    void header(Runnable add) {
+    void header(Runnable add, Runnable settings) {
         LinearLayout row = row();
         TextView title = words("Pocket VR", 28, TEXT, true);
         title.setAccessibilityHeading(true);
         row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (add != null) row.addView(button("Add game", true, add));
+        if (add != null) {
+            Button gear = button("\u2699", false, settings);
+            gear.setTextSize(20);
+            gear.setContentDescription("Settings");
+            gear.setMinWidth(px(52));
+            gear.setMinimumWidth(px(52));
+            gear.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(px(52), ViewGroup.LayoutParams.WRAP_CONTENT);
+            place.setMarginEnd(px(10));
+            row.addView(gear, place);
+            row.addView(button("Add game", true, add));
+        }
         content.addView(row, below(0));
     }
 

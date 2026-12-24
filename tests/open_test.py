@@ -303,7 +303,7 @@ def quake(apk):
         keep("quake")
         return bad.append("quake: it did not start")
     time.sleep(12); picture("quake-1-start")
-    press(f"{w / 2 + 92 * d:.0f} {36 * d:.0f}"); time.sleep(3); picture("quake-2-menu")
+    press(f"{w / 2 + 56 * d:.0f} {36 * d:.0f}"); time.sleep(3); picture("quake-2-menu")
     press(right(106, 62)); time.sleep(3); press(right(106, 62)); time.sleep(16); picture("quake-3-new-game")
     sh(f"input swipe {left(96, 92)} {left(96, 137)} 2500"); time.sleep(1); picture("quake-4-walked")
     press(right(60, 222), 900); picture("quake-5-fired")
@@ -337,7 +337,7 @@ def again(times):
 def game(apk, data, flat=False):
     """Any game: does it reach the screen, does it live on, and what do its first minutes look like?
     A flat one starts with a menu of its own on the phone's screen, and plays in VR only later."""
-    stick, a, trigger, menu = "168 559", "1374 612", "1455 331", "941 63"
+    stick, a, trigger, menu = "168 559", "1374 612", "1455 331", "878 63"
     asked, wait = time.monotonic(), 240
     press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
     sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")

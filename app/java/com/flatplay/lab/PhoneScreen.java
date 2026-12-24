@@ -7,10 +7,6 @@ import android.app.NativeActivity;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.graphics.PixelFormat;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -35,36 +31,38 @@ import android.widget.TextView;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Shows the opened game. Its own Android screens (a set-up, a question) are seen
  * and touched as they are. Once it plays in VR, a window over the screen that does
  * holds the picture the phone runtime draws and the touch controls, and the phone's
- * gyroscope and a gamepad's input go to the game. The game's own window stays behind
+ * sensors and a gamepad's input go to the game. The game's own window stays behind
  * it, focused, as the game expects.
  */
-final class PhoneScreen implements Application.ActivityLifecycleCallbacks, SurfaceHolder.Callback, SensorEventListener,
-        Choreographer.FrameCallback, PhoneControls.Host {
+final class PhoneScreen implements Application.ActivityLifecycleCallbacks, SurfaceHolder.Callback, Choreographer.FrameCallback, PhoneControls.Host {
     private static PhoneScreen instance;
 
     private final Context context;
     private final PhoneSettings settings;
-    private final SensorManager sensors;
+    private final Feel feel;
     private Activity front;          // the game's screen the player sees
     private Activity activity;       // the one our window is over
     private FrameLayout root;        // our window
     private View words;              // shown until the game's first picture, before VR in a window of their own
     private Activity wordsOver;
     private PhoneControls controls;
+    private PadEditor editor;
     private View menu;
     private Surface picture;
-    private long gyroTime, padTime;
+    private long padTime;
     private float padX, padY;        // the gamepad's right stick, when it looks
 
     private PhoneScreen(Context context) {
         this.context = context;
         settings = new PhoneSettings(context);
-        sensors = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+        feel = new Feel(context, settings);
     }
 
     /** Before any of the game's code runs. Does nothing in a game adapted for a headset. */
@@ -112,14 +110,14 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);  // some load it on a thread of their own
         PhoneRuntime.visible(true);
         wrapInput(a);
-        gyroTime = 0;
         if (firstAt != 0) {  // the time away does not count
             firstAt = System.nanoTime();
             firstCount = PhoneRuntime.pictures();
         }
-        if (sensors != null) {
-            Sensor gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-            if (gyro != null) sensors.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME);
+        if (controls != null) feel.on(a, controls);
+        if (controls != null && editor == null && settings.stale()) {  // it was changed in the library meanwhile
+            settings.reload();
+            controls.load(settings.profile());
         }
         padTime = 0;
         Choreographer.getInstance().removeFrameCallback(this);
@@ -183,6 +181,19 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         return words;
     }
 
+    // Which controls a game got, for a few seconds.
+    private static View news(Activity a, String what) {
+        Ui ui = new Ui(a);
+        TextView words = ui.words(what, 15, Ui.TEXT, true);
+        words.setPadding(ui.px(18), ui.px(10), ui.px(18), ui.px(10));
+        words.setBackground(ui.round(0xd01c232a, 22));
+        words.setTranslationY(-ui.px(26));
+        words.setAlpha(0);
+        words.animate().alpha(1).setStartDelay(1500).setDuration(300).withEndAction(() -> words.animate().alpha(0).setStartDelay(7000).setDuration(600)
+                .withEndAction(() -> words.setVisibility(View.GONE)));
+        return words;
+    }
+
     private void dropWords() {
         if (wordsOver != null) remove(wordsOver, words);
         wordsOver = null;
@@ -229,6 +240,9 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         controls = new PhoneControls(a, settings, this);
         root.addView(view);
         root.addView(controls);
+        String news = settings.news();
+        if (news != null) root.addView(news(a, news), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
         dropWords();
         if (PhoneRuntime.pictures() == 0) {
             words = words(a);
@@ -239,6 +253,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         hideBars(a.getWindow().getDecorView());
         a.getWindowManager().addView(root, params(token));
         activity = a;
+        feel.on(a, controls);
         Report.step("the game plays in VR");
     }
 
@@ -246,6 +261,12 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (root == null) return;
         closeMenu();
         remove(activity, root);
+        if (editor != null) {
+            PhoneRuntime.tries(false);
+            settings.reload();
+        }
+        feel.on(null, null);
+        editor = null;
         root = null;
         controls = null;
         activity = null;
@@ -300,11 +321,12 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onActivityPaused(Activity a) {
         if (front != a) return;  // another of the game's screens took over
         front = null;
-        if (controls != null) controls.letGo();
+        if (controls != null) controls.letGo(true);
+        hats.clear();
         for (int i = 0; i < PhoneRuntime.BUTTONS; i++) PhoneRuntime.button(PhoneRuntime.GAMEPAD, i, 0);
         padX = padY = 0;
         PhoneRuntime.visible(false);
-        if (sensors != null) sensors.unregisterListener(this);
+        feel.stop();
         Choreographer.getInstance().removeFrameCallback(this);
     }
 
@@ -375,26 +397,6 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         PhoneRuntime.surface(null, 0, 0);
     }
 
-    // --- The gyroscope --------------------------------------------------------------
-
-    @Override
-    public void onSensorChanged(SensorEvent event) {
-        long last = gyroTime;
-        gyroTime = event.timestamp;
-        int wrist = controls == null ? -1 : controls.wrist();
-        if (!settings.gyro && wrist < 0 || last == 0 || menu != null || activity == null) return;
-        float dt = Math.min((event.timestamp - last) * 1e-9f, 0.05f);
-        // The sensor's axes are the phone's, held upright; the game is held on its side.
-        int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
-        float x = event.values[0], y = event.values[1];
-        float yaw = rotation == Surface.ROTATION_90 ? x : rotation == Surface.ROTATION_270 ? -x : y;
-        float pitch = rotation == Surface.ROTATION_90 ? -y : rotation == Surface.ROTATION_270 ? y : x;
-        if (wrist >= 0) PhoneRuntime.turn(wrist, pitch * dt * settings.wristSpeed, yaw * dt * settings.wristSpeed, event.values[2] * dt * settings.wristSpeed);
-        else PhoneRuntime.look(yaw * dt, pitch * dt);
-    }
-
-    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
-
     // --- A gamepad -------------------------------------------------------------------
 
     // Its events go to the game's focused window; look at them on their way in.
@@ -445,15 +447,42 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             if (!measured) PhoneRuntime.button(PhoneRuntime.GAMEPAD, button, down ? 1 : 0);
             return true;
         }
+        String key = key(event.getKeyCode());
+        if (key != null && controls != null && menu == null) {
+            if (down && event.getRepeatCount() > 0) return controls.hasKey(key);
+            if (controls.key(key, down)) return true;
+        }
         // A pad's B is KEYCODE_BUTTON_B; Back is the phone's.
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_SELECT) {
             if (!down && !event.isCanceled()) {
-                if (menu == null) openMenu();
+                if (editor != null) editor.back();
+                else if (menu == null) openMenu();
                 else closeMenu();
             }
             return true;
         }
         return false;
+    }
+
+    // Those that games on a headset know nothing of: the player's own buttons can go by them (Profile.KEYS).
+    static String key(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_VOLUME_UP: return "volume_up";
+            case KeyEvent.KEYCODE_VOLUME_DOWN: return "volume_down";
+            case KeyEvent.KEYCODE_DPAD_UP: return "dpad_up";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "dpad_down";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "dpad_left";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "dpad_right";
+            default: return null;
+        }
+    }
+    // Most gamepads say it by an axis.
+    private final Set<String> hats = new HashSet<>();
+    private void hat(String key, boolean down) {
+        if (down == hats.contains(key)) return;
+        if (down) hats.add(key);
+        else hats.remove(key);
+        if (controls != null && menu == null) controls.key(key, down);
     }
 
     private static float axis(MotionEvent event, int axis) {
@@ -478,6 +507,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) return false;
         PhoneRuntime.stick(PhoneRuntime.GAMEPAD, 0, axis(event, MotionEvent.AXIS_X), -axis(event, MotionEvent.AXIS_Y));
         float x = axis(event, MotionEvent.AXIS_Z), y = -axis(event, MotionEvent.AXIS_RZ);
+        float across = event.getAxisValue(MotionEvent.AXIS_HAT_X), upright = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        hat("dpad_left", across < -0.5f);
+        hat("dpad_right", across > 0.5f);
+        hat("dpad_up", upright < -0.5f);
+        hat("dpad_down", upright > 0.5f);
         padX = settings.padLooks ? x : 0;
         padY = settings.padLooks ? y : 0;
         PhoneRuntime.stick(PhoneRuntime.GAMEPAD, 1, settings.padLooks ? 0 : x, settings.padLooks ? 0 : y);
@@ -499,6 +533,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             watched = time;
             watch();
             show();
+            if (activity != null && activity == front) feel.check();
             // Someone at work in the game's own screen does not need them, nor does a game that stays flat.
             if (wordsOver != null) {
                 long now = System.nanoTime();
@@ -520,8 +555,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void openMenu() {
         android.util.Log.i("FlatPlay", "the menu opens");
-        if (menu != null || root == null) return;
-        controls.letGo();
+        if (menu != null || root == null || editor != null) return;
+        controls.letGo(false);
         controls.setVisibility(View.GONE);
         // The game's theme may have no colours for the menu's switches.
         Context themed = new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material_NoActionBar);
@@ -533,9 +568,13 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
             @Override
             public void editLayout() {
-                PhoneControls c = controls;
                 closeMenu();
-                if (c != null) c.setEditing(true);
+                edit();
+            }
+
+            @Override
+            public void profileChanged() {
+                controls.load(settings.profile());
             }
 
             @Override
@@ -553,11 +592,47 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             }
         });
         root.addView(menu);
+        feel.rest(true);
+    }
+
+    // The buttons, changed over the running game.
+    private void edit() {
+        if (root == null || editor != null) return;
+        Context themed = new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material_NoActionBar);
+        Profile now = settings.whole(controls.getWidth(), controls.getHeight(), controls.unit());
+        editor = new PadEditor(themed, controls, now, null, changed -> {
+            root.removeView(editor);
+            editor = null;
+            if (changed == null || !keep(changed)) settings.reload();
+            controls.load(settings.profile());
+        });
+        root.addView(editor, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    // A built-in profile stays as it is: the game gets one of its own.
+    private boolean keep(Profile changed) {
+        File all = settings.appData();
+        String was = changed.id;
+        try {
+            if (Profiles.builtIn(was) != null) {
+                String name = Profiles.unusedName(all, Profiles.builtIn(was).name + " for " + settings.game().label);
+                changed = changed.copy(Profiles.unused(all, name), name);
+                Profiles.save(all, changed);
+                Profiles.choose(all, settings.game().name, changed.id);
+            } else Profiles.save(all, changed);
+            settings.play(changed);
+            return true;
+        } catch (java.io.IOException e) {
+            Log.w("FlatPlay", "keeping the buttons", e);
+            android.widget.Toast.makeText(context, "The buttons could not be saved: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            return false;
+        }
     }
 
     private void closeMenu() {
         if (menu == null) return;
         root.removeView(menu);
+        feel.rest(false);
         menu = null;
         controls.setVisibility(View.VISIBLE);
         controls.layoutControls();

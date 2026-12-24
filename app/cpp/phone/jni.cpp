@@ -86,6 +86,16 @@ BlindSurface::~BlindSurface() {
 }
 }  // namespace flat::phone
 
+namespace {
+// The app's own screens show a figure that does what the buttons say (Figure.java). It has a rig of its own:
+// a game that runs meanwhile sees nothing of it.
+bool g_tries = false;  // on the main thread, as all that follows
+Rig& played() {
+  [[clang::no_destroy]] static Rig tried;
+  return g_tries ? tried : rig();
+}
+}  // namespace
+
 #define NATIVE(type, name) \
   extern "C" __attribute__((visibility("default"))) JNIEXPORT type JNICALL Java_com_flatplay_lab_PhoneRuntime_##name
 
@@ -128,29 +138,69 @@ NATIVE(void, surface)(JNIEnv* env, jclass, jobject surface, jint width, jint hei
   screen().set(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
 }
 NATIVE(void, visible)(JNIEnv*, jclass, jboolean visible) { set_visible(visible); }
-NATIVE(void, look)(JNIEnv*, jclass, jfloat yaw, jfloat pitch) { rig().look(yaw, pitch); }
+NATIVE(void, look)(JNIEnv*, jclass, jfloat yaw, jfloat pitch) { played().look(yaw, pitch); }
 NATIVE(void, button)(JNIEnv*, jclass, jint source, jint button, jfloat value) {
-  rig().button(Source(source), Button(button), value);
+  played().button(Source(source), Button(button), value);
 }
 NATIVE(void, stick)(JNIEnv*, jclass, jint source, jint hand, jfloat x, jfloat y) {
-  rig().stick(Source(source), hand, x, y);
+  played().stick(Source(source), hand, x, y);
 }
-NATIVE(void, hold)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y) { rig().hold(hand, x, y); }
-NATIVE(void, release)(JNIEnv*, jclass, jint hand) { rig().release(hand); }
-NATIVE(void, reach)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y) { rig().reach(hand, x, y); }
-NATIVE(void, poke)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().poke(x, y); }
-NATIVE(void, pull)(JNIEnv*, jclass, jint hand, jfloat across, jfloat up) { rig().pull(hand, across, up); }
-NATIVE(void, let)(JNIEnv*, jclass, jint hand) { rig().let(hand); }
-NATIVE(void, begin)(JNIEnv*, jclass, jint move, jint hand) { rig().begin(Move(move), hand); }
-NATIVE(jint, end)(JNIEnv*, jclass, jint move, jfloat x, jfloat y) { return rig().end(Move(move), x, y); }
-NATIVE(void, drop)(JNIEnv*, jclass) { rig().drop(); }
-NATIVE(void, turn)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y, jfloat z) { rig().turn(hand, x, y, z); }
-NATIVE(void, straighten)(JNIEnv*, jclass, jint hand) { rig().straighten(hand); }
+NATIVE(void, hold)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y) { played().hold(hand, x, y); }
+NATIVE(void, release)(JNIEnv*, jclass, jint hand) { played().release(hand); }
+NATIVE(void, reach)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y) { played().reach(hand, x, y); }
+NATIVE(void, poke)(JNIEnv*, jclass, jfloat x, jfloat y) { played().poke(x, y); }
+NATIVE(void, pull)(JNIEnv*, jclass, jint hand, jfloat across, jfloat up) { played().pull(hand, across, up); }
+NATIVE(void, let)(JNIEnv*, jclass, jint hand) { played().let(hand); }
+NATIVE(void, tries)(JNIEnv*, jclass, jboolean on) {
+  g_tries = on;
+  if (!on) return;
+  played().release_all();
+  played().recenter();
+}
+NATIVE(jint, move)(JNIEnv* env, jclass, jstring name) {
+  const char* text = env->GetStringUTFChars(name, nullptr);
+  const auto move = text ? move_named(text) : Move::count;
+  if (text) env->ReleaseStringUTFChars(name, text);
+  return move == Move::count ? -1 : jint(move);
+}
+NATIVE(jfloat, lasts)(JNIEnv*, jclass, jint move) {
+  const float seconds = move < 0 ? 0 : ends(movement(Move(move)));
+  return seconds > 0 ? seconds : 0.3f;
+}
+NATIVE(jint, begin)(JNIEnv*, jclass, jint move, jint hand) { return played().begin(Move(move), hand); }
+NATIVE(jint, end)(JNIEnv*, jclass, jint move, jfloat x, jfloat y) { return played().end(Move(move), x, y); }
+NATIVE(void, cancel)(JNIEnv*, jclass, jint move) { played().cancel(Move(move)); }
+NATIVE(void, drop)(JNIEnv*, jclass) { played().drop(); }
+NATIVE(void, guide)(JNIEnv*, jclass, jfloat x, jfloat y) { played().guide(x, y); }
+NATIVE(void, stroke)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y, jfloat wayX, jfloat wayY) { played().stroke(hand, x, y, wayX, wayY); }
+NATIVE(void, restBlade)(JNIEnv*, jclass, jint hand) { played().rest_blade(hand); }
+NATIVE(void, lean)(JNIEnv*, jclass, jfloat side) { played().lean(side); }
+NATIVE(void, letAll)(JNIEnv*, jclass) { played().release_all(); }
+// Where the head and both hands are now, for the figure that shows a move without a game (Figure.java).
+NATIVE(void, pose)(JNIEnv* env, jclass, jfloatArray out) {
+  const auto state = played().advance(now_ns());
+  played().buttons_read();
+  float all[27], *to = all;
+  const auto put = [&](const XrPosef& pose) {
+    for (const float f : {pose.position.x, pose.position.y, pose.position.z, pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w}) *to++ = f;
+  };
+  put(state.head);
+  for (const auto& hand : state.hands) {
+    put(hand.aim);
+    *to++ = hand.squeeze;
+    *to++ = hand.trigger;
+  }
+  *to++ = state.feet.x;
+  *to++ = state.feet.z;
+  if (env->GetArrayLength(out) >= jsize(std::size(all))) env->SetFloatArrayRegion(out, 0, jsize(std::size(all)), all);
+}
+NATIVE(void, turn)(JNIEnv*, jclass, jint hand, jfloat x, jfloat y, jfloat z) { played().turn(hand, x, y, z); }
+NATIVE(void, straighten)(JNIEnv*, jclass, jint hand) { played().straighten(hand); }
 NATIVE(jint, pad)(JNIEnv*, jclass) { return headset_pad(); }
-NATIVE(void, tap)(JNIEnv*, jclass, jfloat x, jfloat y) { rig().tap(x, y); }
+NATIVE(void, tap)(JNIEnv*, jclass, jfloat x, jfloat y) { played().tap(x, y); }
 NATIVE(jint, playing)(JNIEnv*, jclass) { return playing(); }
 NATIVE(jint, pictures)(JNIEnv*, jclass) { return jint(screen().pictures.load(std::memory_order_relaxed)); }
-NATIVE(void, recenter)(JNIEnv*, jclass) { rig().recenter(); }
+NATIVE(void, recenter)(JNIEnv*, jclass) { played().recenter(); }
 NATIVE(void, set)(JNIEnv*, jclass, jint setting, jfloat value) {
-  rig().set(Setting(setting), value);
+  played().set(Setting(setting), value);
 }

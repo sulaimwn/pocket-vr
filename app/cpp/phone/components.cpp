@@ -78,7 +78,7 @@ Value read(const HandState& hand, Component component) {
     case Component::pinch: return {hand.pointing ? 0 : std::max(hand.trigger, hand.squeeze), 0};
     case Component::ready: return on(true);
     // The thumb rests there while it presses nothing: a closed fist grips.
-    case Component::thumbrest: return on(hand.squeeze > 0.5f && !hand.primary && !hand.secondary);
+    case Component::thumbrest: return on(hand.squeeze > 0.5f && !hand.primary && !hand.secondary && !hand.thumb_up);
     default: return {};
   }
 }

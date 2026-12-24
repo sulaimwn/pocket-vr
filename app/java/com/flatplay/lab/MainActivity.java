@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
     private void show() {
         view.clear();
         Runnable add = this::pick, demo = () -> add(new ArrayList<>(Arrays.asList(new Item(() -> getAssets().open("demo.apk"), "demo.apk", 0))), false);
-        view.header(busy ? null : add);
+        view.header(busy ? null : add, () -> startActivity(new Intent(this, SettingsActivity.class)));
         if (busy) {
             view.working(doing);
             return;
@@ -202,7 +202,17 @@ public final class MainActivity extends Activity {
         StringBuilder about = new StringBuilder(game.name).append("\n").append(game.size() >> 20).append(" MB on this phone");
         if (game.played() != 0) about.append("\nLast played ").append(DateUtils.getRelativeTimeSpanString(game.played()));
         if (game.prepared) about.append("\nA copy made by the older app");
-        new AlertDialog.Builder(this).setTitle(game.label).setMessage(about).setPositiveButton("Play", (dialog, which) -> open(game, true))
+        Ui ui = new Ui(this);
+        LinearLayout page = ui.column();
+        page.setPadding(dp(24), dp(12), dp(24), 0);
+        page.addView(ui.words(about.toString(), 14, Ui.QUIET, false));
+        Profile controls = Profiles.of(getDataDir(), game.name, game.label);
+        AlertDialog[] asked = new AlertDialog[1];
+        page.addView(ui.line("Controls", controls.face + "  " + controls.name, () -> {
+            asked[0].dismiss();
+            SettingsActivity.choose(this, game, () -> more(game));
+        }), ui.below(14));
+        asked[0] = new AlertDialog.Builder(this).setTitle(game.label).setView(page).setPositiveButton("Play", (dialog, which) -> open(game, true))
                 .setNeutralButton("Data files", (dialog, which) -> data(game))
                 .setNegativeButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
                         .setMessage("Its copy in Pocket VR and everything it saved here are deleted. Your own file stays.")
@@ -508,6 +518,11 @@ public final class MainActivity extends Activity {
             Importer.delete(game.home);
             Extra.remove(game.name);
             getSharedPreferences("asked", 0).edit().remove(game.name).apply();
+            try {
+                Profiles.choose(getDataDir(), game.name, null);
+            } catch (IOException e) {
+                Log.w("FlatPlay", "forgetting a game's controls", e);
+            }
             File outside = getExternalFilesDir(null);
             if (outside != null) Importer.delete(new File(outside, "games/" + game.name));
             String[] kept = new File(getDataDir(), "shared_prefs").list();

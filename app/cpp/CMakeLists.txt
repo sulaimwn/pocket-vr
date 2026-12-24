@@ -24,7 +24,7 @@ endforeach()
 # The headset a phone stands in for, under the name games look for it by.
 add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/owners.inc ${made}/layer.vert.inc ${made}/layer.frag.inc
   phone/runtime.cpp phone/actions.cpp phone/layers.cpp phone/compositor_gles.cpp phone/compositor_vulkan.cpp
-  phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/components.cpp phone/vrapi.cpp
+  phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/moves.cpp phone/components.cpp phone/vrapi.cpp
   phone/hands.cpp phone/hand_tracking.cpp phone/extras.cpp phone/room.cpp phone/scene.cpp phone/platform.cpp
   phone/imports.cpp phone/paths.cpp phone/tolerant.cpp)
 target_include_directories(openxr_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${made})

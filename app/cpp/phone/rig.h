@@ -6,6 +6,8 @@
 // Poses are in the stage: the floor is y = 0 and the player starts at its
 // centre, looking along -Z.
 #pragma once
+#include "phone/moves.h"
+
 #include <openxr/openxr.h>
 
 #include <array>
@@ -33,6 +35,17 @@ enum class Setting {
   remote,         // 1: instead of two controllers there is the one of Gear VR and Oculus Go (vrapi.cpp)
   throw_strength, // times the usual speed of a throw
   takes_arrow,    // 1: the bow's string hand first takes an arrow from the player's back
+  crouch_to,      // how high the eyes of someone who crouches are, of their full height
+  lean_by,        // metres to the side
+  focus,          // metres ahead, where the lines of both resting hands meet: a gun in one of them hits what is there
+  stance,         // how the hands rest: a Stance
+  finger_holds,   // what a finger that holds a hand moves: a FingerHolds
+  hand_tilt,      // degrees that both hands point higher than they would: games fix their guns differently to them
+  sights,         // metres from the hand up to the sights of what it aims with
+  main_hand,      // the player's better one: 0 left, 1 right
+  blade_up,       // degrees that a blade stands above the line the hand points along
+  beam_up,        // and the beam that a game's menus are clicked with
+  small_by,       // what the game takes magazines, pins and the like with: 0 the trigger, 1 the grip
   count
 };
 
@@ -42,16 +55,18 @@ enum class LeftStick {
   arms   // the arms push the player along the floor, for games that move by the hands; a click jumps
 };
 
-// Movements of a whole arm that a finger on a screen cannot make. A button begins one
-// and ends it; where the player looks is where it goes.
-enum class Move {
-  // The Java controls (PhoneControls.java) use the same numbers.
-  fling,   // drawn back while the button is held, then thrown: what the hand holds flies off
-  slash,   // raised while it is held, then swung across the view
-  punch,   // at once
-  block,   // both hands before the face while it is held
-  bow,     // one hand holds the bow out, the other draws the string while it is held, then lets go
-  count
+enum class Stance {
+  relaxed,  // before the chest, pointing ahead
+  guard,    // fists before the chin
+  blades,   // low, with what they hold pointing up and ahead
+  gun       // the main hand closer to the middle of the view, the other one out of the way
+};
+enum class FingerHolds {
+  hand,   // the hand: it is on the line of sight through the finger, and points along it
+  blade,  // the tip of what the hand holds, from below: a blade is seen, and swings as the finger does
+  swing,  // nothing: each stroke of it is one whole swing of a blade (stroke())
+  spin,   // the same, but the blade goes round until it hits something
+  gun     // the hand, which is there at once: a touch is a shot
 };
 
 struct HandState {
@@ -61,11 +76,13 @@ struct HandState {
   XrVector2f stick{};
   bool primary = false, secondary = false, stick_click = false, menu = false;  // primary: X or A
   bool pointing = false;  // it is pressing something: a bare hand stretches a finger for that
+  bool thumb_up = false;  // the thumb rests on nothing though the hand is closed
 };
 struct RigState {
   XrPosef head;
   XrVector3f linear{}, angular{};
   std::array<HandState, 2> hands;  // left, right
+  XrVector3f feet{};               // where the player stands, whatever the head leans to
 };
 
 class Rig {
@@ -89,14 +106,30 @@ class Rig {
   void poke(float x, float y);
   void pull(int hand, float across, float up);
   void let(int hand);
-  // `hand` makes the move, or in one of both hands leads it: throws, strikes, draws the string.
-  void begin(Move move, int hand);
+  // Movements a finger on a screen cannot make (moves.h). A button begins one and ends it; where
+  // the player looks is where it goes. `hand` makes the move, or in one of both hands leads it:
+  // throws, strikes, draws the string. For the head it is the side to go to.
+  // Both return which hands are open after it and closed after it that were not: 1 and 2 for
+  // the left and the right one that opens, 4 and 8 for those that close.
+  int begin(Move move, int hand);
   // A throw of something is never cut short: the hand makes no other move until it is open.
   // The button is let go. A slash goes the way (x, y) of the screen, y up, and without one
-  // to and fro in turn. The hands that open by it: 1 the left, 2 the right one.
+  // to and fro in turn.
   int end(Move move, float x, float y);
-  // Every move ends here and now: nothing is thrown.
+  // As if it had not begun: nothing is thrown, and the hands keep what they hold.
+  void cancel(Move move);
+  // Every move ends here and now: nothing is thrown. Who crouches stays down.
   void drop();
+  // Turns the steering wheel both hands hold: from -1, all the way left, to 1. Or tilts the stick
+  // that one holds, with y forward.
+  void guide(float x, float y);
+  // A finger drew a stroke for the blade in this hand, (way_x, way_y) with y up: it swings that way
+  // through the point x metres to the right of where the player stands and y above the floor. It
+  // goes on for as long as the finger stays there, until rest().
+  void stroke(int hand, float x, float y, float way_x, float way_y);
+  void rest_blade(int hand);
+  // Leans to a side as far as the phone is tilted, from -1 to 1.
+  void lean(float side);
   // Turns the wrist of `hand` by these angles (radians) about the view's axes: right, up and
   // towards the player. It stays turned until straighten().
   void turn(int hand, float x, float y, float z);
@@ -125,7 +158,8 @@ class Rig {
   struct Hand {
     bool held = false;
     float x = 0, y = 0;
-    XrVector3f position, direction;  // from the eyes, after smoothing
+    XrVector3f position;              // from the eyes, after smoothing
+    XrQuaternionf turned{0, 0, 0, 1};  // as of a Spot, in the view
     HandState state;
   };
   struct Arm {
@@ -139,22 +173,39 @@ class Rig {
   struct Act {
     enum class Step { none, ready, strike } step = Step::none;
     Move move{};
-    float time = 0;                    // seconds in this step
-    bool second = false;               // the hand that holds the bow
+    float time = 0;                    // seconds in this step; in a table's move, since it began
+    float held = 0, waited = 0;        // of a table's move: until the button was let go, and at the point where it waits
+    float pace = 1;
+    bool second = false;               // the hand that holds the bow, or is the other one of a table
     bool ended = false;                // the button is let go
     bool squeezed = false, pulled = false;  // grip and trigger, as the hand held on when it began
     bool opened = false;               // and has let go since
     float power = 0;                   // metres a second of a throw; metres a string is drawn
-    XrVector2f way{}, by{};            // of a slash, and where the blade passes to be raised on another side
-    bool swiped = false;
+    XrVector2f way{};                  // of a slash
+    float far = 0;                     // metres to the point of the floor the player looked at
     XrQuaternionf view{0, 0, 0, 1};    // of the head when it struck
     XrVector3f from{}, along{};        // in that view, from the eyes
+    XrQuaternionf turned{0, 0, 0, 1};  // the hand when it began
+  };
+  struct HeadAct {
+    bool active = false;
+    Move move{};
+    float time = 0, waited = 0, side = 1;
+    bool ended = false;
   };
   // Where a move has the hand, from the eyes and in the view, and what it does to its buttons.
   struct Pose {
-    XrVector3f position, direction;
+    XrVector3f position;
+    XrQuaternionf turned;
     float follow;                      // 0: exactly there
     float squeeze, trigger;            // less than 0: as the buttons say
+    Fingers fingers = Fingers::usual;
+  };
+  // A blade that a stroke swings: it turns round the hand, which goes along.
+  struct Swing {
+    bool on = false, held = false, hit = false;
+    XrVector2f at{}, way{};
+    float angle = 0, shown = 0, time = 0;  // degrees from straight ahead: next, and as the game saw it last; seconds
   };
   struct Tap {
     float x, y;
@@ -162,17 +213,29 @@ class Rig {
     bool press_read = false, release_read = false;  // by the game
   };
   XrVector3f ray(float x, float y) const;  // from the eyes, unit length
+  Spot rest(int hand) const;
+  Spot in_view(XrVector3f from_eyes, XrVector3f points, XrVector3f up) const;  // of the stage's axes
   XrFovf fov_locked() const;
   float pressed(Button button) const;
   void stretch(int hand, float x, float y, bool pokes);
   bool start(Move move, int hand, bool second);
   Pose perform(Act& act, int hand, float dt);
+  Pose follow(Act& act, int hand, float dt);              // through its table
+  Spot spot(const Key& key, const Act& act, int hand) const;  // from the eyes, along the stage's axes
+  int after(const Act& act, int hand);                    // what the hand is at the end of its table, as begin() tells it
+  HeadKey sway(float dt);
   bool closed(int hand, bool trigger) const;  // as the buttons say
 
   mutable std::mutex mutex_;
   float yaw_ = 0, pitch_ = 0, aspect_ = 2;
   XrVector3f feet_{};
-  float height_;  // follows eye_height
+  float height_;  // follows eye_height, or what is left of it
+  bool crouches_ = false, lies_ = false, looks_back_ = false;
+  float turning_ = 0;     // radians of a turn that is still to come
+  float tilt_ = 0;
+  XrVector2f guide_{};
+  HeadAct head_act_;
+  HeadKey sway_{};        // where the head is out of its place
   std::array<float, std::size_t(Setting::count)> settings_{};
   std::array<std::array<float, std::size_t(Button::count)>, std::size_t(Source::count)> buttons_{};
   struct Press { bool unread = false, let_go = false; };
@@ -180,13 +243,15 @@ class Rig {
   std::array<std::array<XrVector2f, 2>, std::size_t(Source::count)> sticks_{};
   std::array<Hand, 2> hands_;
   std::array<Arm, 2> arms_;
-  std::array<Act, 2> acts_;
+  std::array<Swing, 2> swings_;
+  std::array<Act, 2> acts_, under_;  // under_: what a hand was holding still for when another move came, and goes back to
   struct Spent { bool grip = false, trigger = false; };
   std::array<Spent, 2> spent_;  // held down still after the hand let go in a move: nothing until pressed again
   struct Wrist { XrQuaternionf wanted{0, 0, 0, 1}, now{0, 0, 0, 1}; };
   std::array<Wrist, 2> wrists_;
   float since_slash_ = 60;      // seconds
   bool slashes_back_ = false;
+  std::array<std::array<Key, 6>, 2> slashes_{};  // the way of each hand's own
   std::deque<Tap> taps_;
   float stride_ = 0;    // of the running arms, in steps
   float jump_ = -1;     // seconds into a jump, or none

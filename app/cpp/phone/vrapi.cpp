@@ -504,7 +504,7 @@ void read_touch(int hand, Controller& out) {
   // As in components.cpp: a finger rests on a button by pressing it.
   out.touches = on(h.trigger > 0, kTouchTrigger) | on(pushed || h.stick_click, kTouchStick) | on(h.primary, right ? kTouchA : kTouchX) |
                 on(h.secondary, right ? kTouchB : kTouchY) |
-                on(h.squeeze > 0.5f && !h.primary && !h.secondary, kTouchRest | (right ? kTouchRightRest : kTouchLeftRest));
+                on(h.squeeze > 0.5f && !h.primary && !h.secondary && !h.thumb_up, kTouchRest | (right ? kTouchRightRest : kTouchLeftRest));
   // What touches nothing is stretched: the hands of many games point, and put their thumbs up.
   if (!(out.touches & kTouchTrigger)) out.touches |= kPoints;
   if (!(out.touches & ~(kTouchTrigger | kPoints))) out.touches |= kThumbUp;

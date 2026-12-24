@@ -22,6 +22,7 @@ final class PhoneMenu {
     interface Host {
         void close();
         void editLayout();
+        void profileChanged();
         void quit();
         void rateChanged();
     }
@@ -73,16 +74,54 @@ final class PhoneMenu {
         return Math.round(value * dp);
     }
 
+    // Which profile the game is played with: the player's own first.
+    private void profiles(Host host) {
+        list.removeAllViews();
+        row(button("\u2039 Back", v -> again(host)));
+        heading("Play this game with");
+        note("Each has its own buttons. Edit buttons changes them for this game; in Pocket VR's own settings you make profiles for any game.");
+        String choice = Profiles.choice(settings.appData(), settings.game().name), guess = Profiles.guess(settings.game().name, settings.game().label);
+        java.util.List<Profile> all = Profiles.own(settings.appData());
+        all.addAll(Profiles.builtIn());
+        for (Profile one : all) {
+            boolean now = one.id.equals(settings.profile().id);
+            Button view = button((now ? "\u2713  " : "") + one.face + "  " + one.name + (choice == null && one.id.equals(guess) ? "  (chosen for you)" : ""), v -> choose(host, one.id));
+            if (now) view.setTextColor(PhoneControls.ACCENT);
+            row(view);
+            if (!one.about.isEmpty()) note(one.about);
+        }
+        if (choice != null) row(button("Let Pocket VR choose", v -> choose(host, null)));
+    }
+    private void choose(Host host, String id) {
+        try {
+            settings.choose(id);
+        } catch (java.io.IOException e) {
+            note("That could not be saved: " + e.getMessage());
+            return;
+        }
+        host.profileChanged();
+        again(host);
+    }
+    private void again(Host host) {
+        list.removeAllViews();
+        fill(host);
+        ((ScrollView) list.getParent()).scrollTo(0, 0);
+    }
+
     private void fill(Host host) {
         row(button("Resume", v -> host.close()), button("Center view", v -> {
             PhoneRuntime.recenter();
             host.close();
         }));
+        heading("Buttons");
+        row(button(settings.profile().face + "  " + settings.profile().name + "  \u25BE", v -> profiles(host)), button("Edit buttons", v -> host.editLayout()));
+        toggle("Show the buttons of " + settings.profile().name, () -> settings.pads, v -> settings.pads = v);
         heading("View");
         slider("Look speed", 0.2f, 3, "%.1f×", () -> settings.lookSpeed, v -> settings.lookSpeed = v);
-        toggle("Turn by moving the phone", () -> settings.gyro, v -> settings.gyro = v);
+        named("Turn by moving the phone", new String[] {"never", "while aiming", "always"}, () -> settings.gyro, v -> settings.gyro = v);
         slider("Field of view", 50, 100, "%.0f°", () -> settings.fov, v -> settings.fov = v);
         slider("Height", 0.5f, 2.2f, "%.2f m", () -> settings.height, v -> settings.height = v);
+        slider("Height when you crouch", 0.3f, 0.9f, "%.0f%%", 100, () -> settings.crouch, v -> settings.crouch = v);
         toggle("Room for mixed reality (next start)", () -> settings.room, v -> settings.room = v);
         heading("Hands");
         // Only the older system had the last one.
@@ -94,13 +133,11 @@ final class PhoneMenu {
         toggle("Tap a grip to keep it closed", () -> settings.latchGrips, v -> settings.latchGrips = v);
         named("Left stick", new String[] {"for the game", "walks around the room", "runs on the arms, L3 jumps"},
                 () -> settings.leftStick, v -> settings.leftStick = v);
-        toggle("Vibration", () -> settings.vibration, v -> settings.vibration = v);
-        heading("Arm moves");
-        toggle("Show buttons for arm moves", () -> settings.moves, v -> settings.moves = v);
-        note("Throw: hold longer for more, let go to throw where you look. Slash: tap, or swipe the button the way to cut. "
-                + "Block and Bow: hold. Wrist: hold and tilt the phone, or drag. Drag on Throw, Block or Bow to aim.");
-        chips(PhoneControls.MOVES);
-        named("Main hand", new String[] {"right", "left"}, () -> settings.leftHanded ? 1 : 0, v -> settings.leftHanded = v == 1);
+        slider("Hands point higher", -45, 45, "%.0f°", () -> settings.handTilt, v -> settings.handTilt = v);
+        note("If guns or blades point too high or too low in this game.");
+        slider("Gun sights above the hand", 0, 0.16f, "%.0f cm", 100, () -> settings.sights, v -> settings.sights = v);
+        heading("Moves");
+        named("Better hand", new String[] {"right", "left"}, () -> settings.leftHanded ? 1 : 0, v -> settings.leftHanded = v == 1);
         slider("Throw strength", 0.4f, 2, "%.1f\u00d7", () -> settings.throwStrength, v -> settings.throwStrength = v);
         slider("Wrist speed", 0.5f, 3, "%.1f\u00d7", () -> settings.wristSpeed, v -> settings.wristSpeed = v);
         toggle("Bow: first take an arrow from the back", () -> settings.takesArrow, v -> settings.takesArrow = v);
@@ -108,10 +145,14 @@ final class PhoneMenu {
         toggle("Show touch controls", () -> settings.showControls, v -> settings.showControls = v);
         slider("Opacity", 0.1f, 1, "%.1f", () -> settings.opacity, v -> settings.opacity = v);
         slider("Size", 0.6f, 1.5f, "%.1f×", () -> settings.scale, v -> settings.scale = v);
+        toggle("Vibration of the game", () -> settings.vibration, v -> settings.vibration = v);
+        toggle("Buttons click under the finger", () -> settings.clicks, v -> settings.clicks = v);
         toggle("Gamepad's right stick looks around", () -> settings.padLooks, v -> settings.padLooks = v);
-        row(button("Move controls", v -> host.editLayout()), button("Reset all", v -> {
+        note("Reset puts all of this game's settings back. Your profiles stay.");
+        row(button("Reset", v -> {
             settings.reset();
             host.rateChanged();
+            host.profileChanged();
             host.close();
         }));
         heading("Picture");
@@ -168,32 +209,11 @@ final class PhoneMenu {
         list.addView(view);
     }
 
-    // One small button for each: lit while it is there.
-    private void chips(String[] names) {
-        for (int from = 0; from < names.length; from += 3) {
-            View[] three = new View[Math.min(3, names.length - from)];
-            for (int i = 0; i < three.length; i++) {
-                int bit = 1 << from + i;
-                Button view = button(names[from + i], null);
-                view.setAlpha((settings.hiddenMoves & bit) == 0 ? 1 : 0.35f);
-                view.setContentDescription(names[from + i] + ((settings.hiddenMoves & bit) == 0 ? ", shown" : ", hidden"));
-                view.setOnClickListener(v -> {
-                    settings.hiddenMoves ^= bit;
-                    settings.save();
-                    boolean shown = (settings.hiddenMoves & bit) == 0;
-                    view.setAlpha(shown ? 1 : 0.35f);
-                    view.setContentDescription(view.getText() + (shown ? ", shown" : ", hidden"));
-                });
-                three[i] = view;
-            }
-            row(three);
-        }
-    }
-
-    private void slider(String name, float low, float high, String format, Get<Float> get, Set<Float> set) {
+    private void slider(String name, float low, float high, String format, Get<Float> get, Set<Float> set) { slider(name, low, high, format, 1, get, set); }
+    private void slider(String name, float low, float high, String format, float times, Get<Float> get, Set<Float> set) {
         LinearLayout head = new LinearLayout(context);
         head.addView(label(name, 15, Color.WHITE), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView value = label(String.format(Locale.US, format, get.get()), 15, 0xFFB0B4BC);
+        TextView value = label(String.format(Locale.US, format, get.get() * times), 15, 0xFFB0B4BC);
         head.addView(value);
         head.setPadding(0, px(8), 0, 0);
         list.addView(head);
@@ -205,7 +225,7 @@ final class PhoneMenu {
             public void onProgressChanged(SeekBar view, int progress, boolean byPlayer) {
                 if (!byPlayer) return;
                 set.set(low + (high - low) * progress / 100);
-                value.setText(String.format(Locale.US, format, get.get()));
+                value.setText(String.format(Locale.US, format, get.get() * times));
                 settings.save();
             }
 

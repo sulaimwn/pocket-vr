@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.flatplay.lab;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Everything a button of the player's can do. Profiles name these (Profile), the
+ * editor lists them (PadEditor) and PhoneControls does them. Uses only java.*, so
+ * that it can be tested without a phone.
+ */
+final class Doing {
+    enum Kind {
+        MOVE,     // a movement of moves.cpp
+        PRESS,    // a button of the controllers
+        RAPID,    // the same, again and again
+        REACH,    // the arm stretches until the hand touches something, holds on there and is pulled by the finger
+        POKE,     // a finger presses what is in the middle of the view
+        WRIST,    // the hand turns with the phone or the finger
+        CENTER,   // the view looks ahead again
+        TURN,     // the view turns by a step
+        WAIT      // nothing, for a while: only between others
+    }
+    enum How {
+        ONCE,     // done at the press
+        HELD,     // lasts as long as the button is held
+        AGAIN     // goes on and on while it is held
+    }
+
+    static final String BODY = "Body", GUNS = "Guns", POCKETS = "Pockets", FISTS = "Fists", BLADES = "Blades", THROWS = "Throw & bow", SPORT = "Sport",
+            ARMS = "Move by the arms", THINGS = "Use things", OTHERS = "Gestures", BUTTONS = "Controller buttons";
+    static final String[] GROUPS = {BODY, GUNS, POCKETS, FISTS, BLADES, THROWS, SPORT, ARMS, THINGS, OTHERS, BUTTONS};
+
+    final String id, name, face, group, about;
+    final Kind kind;
+    final How how;
+    final String move;    // its name in moves.cpp
+    final int side;       // 0 left, 1 right; -1: the hand that the player chose for it
+    final int button;     // PhoneRuntime's number
+    boolean stays;        // a tap keeps it on until the next, unless the player wants it otherwise
+    boolean own;          // it is for that hand whether or not the hand holds something
+    boolean turns;        // left and right take turns, unless the player wants it otherwise
+
+    private Doing(String id, String name, String face, String group, Kind kind, How how, String move, int side, int button, String about) {
+        this.id = id;
+        this.name = name;
+        this.face = face;
+        this.group = group;
+        this.kind = kind;
+        this.how = how;
+        this.move = move;
+        this.side = side;
+        this.button = button;
+        this.about = about;
+    }
+
+    /** Whether it matters which hand does it. */
+    boolean handed() { return side < 0 && (kind == Kind.MOVE && !group.equals(BODY) && !BOTH.contains(" " + id + " ") || kind == Kind.REACH || kind == Kind.WRIST); }
+    // Both hands do the same in these.
+    private static final String BOTH = " block wheel leap launch pull_up brake clap shrug cheer dance t_pose ";
+
+    private static final Map<String, Doing> ALL = new LinkedHashMap<>();
+    static Iterable<Doing> all() { return ALL.values(); }
+    /** Null for one this version does not know. */
+    static Doing of(String id) { return ALL.get(id); }
+
+    private static Doing add(Doing one) {
+        ALL.put(one.id, one);
+        return one;
+    }
+    private static Doing once(String group, String id, String name, String face, String about) { return add(new Doing(id, name, face, group, Kind.MOVE, How.ONCE, id, -1, -1, about)); }
+    private static Doing held(String group, String id, String name, String face, String about) { return add(new Doing(id, name, face, group, Kind.MOVE, How.HELD, id, -1, -1, about)); }
+    private static Doing again(String group, String id, String name, String face, String about) { return add(new Doing(id, name, face, group, Kind.MOVE, How.AGAIN, id, -1, -1, about)); }
+    private static void press(String id, String name, String face, int button, String about) { add(new Doing(id, name, face, BUTTONS, Kind.PRESS, How.HELD, null, -1, button, about)); }
+
+    static {
+        held(BODY, "crouch", "Crouch", "\uD83E\uDDCE", "You go down on your knees. Tap to stay down, or hold.").stays = true;
+        held(BODY, "lie", "Lie down", "\u23EC", "Flat on the floor. Tap to stay down, or hold.").stays = true;
+        add(new Doing("lean_left", "Lean", "\uD83D\uDC48", BODY, Kind.MOVE, How.HELD, "lean", 0, -1, "Your head goes to the left: look round a corner, dodge a wall or a punch."));
+        add(new Doing("lean_right", "Lean", "\uD83D\uDC49", BODY, Kind.MOVE, How.HELD, "lean", 1, -1, "Your head goes to the right: look round a corner, dodge a wall or a punch."));
+        held(BODY, "duck", "Duck", "\uD83E\uDD86", "Quickly down and up again. Hold it to stay under something.");
+        once(BODY, "jump", "Jump", "\uD83E\uDD98", "A real hop, for games that watch your head. Many others jump with a button instead.");
+        once(BODY, "about_face", "Turn round", "\uD83D\uDD04", "Half a turn, at once.");
+        held(BODY, "look_back", "Look back", "\uD83D\uDD19", "Look behind you while you hold it.");
+        add(new Doing("turn_left", "Turn", "\u2B05\uFE0F", BODY, Kind.TURN, How.ONCE, null, 0, -1, "A quick step to the left."));
+        add(new Doing("turn_right", "Turn", "\u27A1\uFE0F", BODY, Kind.TURN, How.ONCE, null, 1, -1, "A quick step to the right."));
+        once(BODY, "nod", "Nod", "\uD83D\uDE42", "Yes.");
+        once(BODY, "shake_head", "No", "\uD83D\uDE45", "Shake your head.");
+        add(new Doing("center", "Center", "\uD83E\uDDED", BODY, Kind.CENTER, How.ONCE, null, -1, -1, "Look straight ahead again."));
+
+        held(GUNS, "aim", "Aim", "\uD83C\uDFAF", "Brings the gun up to your eye. Drag to aim slowly, tap the screen to shoot.");
+        held(GUNS, "two_hands", "Two hands", "\uD83E\uDD32", "The other hand takes the front of the gun. Tap to keep it there.").stays = true;
+        once(GUNS, "reload", "Reload", "\uD83D\uDD0B", "The other hand takes a magazine from your belt, pushes it in and pulls the slide.");
+        once(GUNS, "rack", "Rack", "\uD83D\uDD27", "The other hand pulls the slide or bolt back once.");
+        once(GUNS, "pump", "Pump", "\u2195\uFE0F", "The other hand pumps a shotgun.");
+        add(new Doing("rapid_rt", "Rapid", "\uD83D\uDCA5", GUNS, Kind.RAPID, How.AGAIN, null, 1, PhoneRuntime.RIGHT_TRIGGER, "Pulls the right trigger again and again while you hold it."));
+        add(new Doing("rapid_lt", "Rapid", "\uD83D\uDCA5", GUNS, Kind.RAPID, How.AGAIN, null, 0, PhoneRuntime.LEFT_TRIGGER, "Pulls the left trigger again and again while you hold it."));
+
+        pocket("hip", "Hip", "\uD83D\uDC56", "Takes what hangs at the hand's own hip, or puts back what it holds.");
+        pocket("other_hip", "Other hip", "\uD83D\uDC56", "Reaches across to the other hip.");
+        pocket("belt", "Belt", "\uD83E\uDD4B", "The front of your belt: magazines, tools.");
+        pocket("chest", "Chest", "\uD83E\uDDBA", "Your chest: grenades, a knife, a radio.");
+        pocket("shoulder", "Shoulder", "\uD83C\uDF92", "Over the hand's own shoulder: a rifle, a backpack.");
+        pocket("other_shoulder", "Far shoulder", "\uD83C\uDF92", "Over the other shoulder.");
+        pocket("back", "Lower back", "\uD83E\uDDF3", "Behind you, at the belt.");
+        pocket("floor", "Floor", "\uD83D\uDC47", "Bends down and picks up what you look at, or puts it there.");
+
+        once(FISTS, "punch", "Punch", "\uD83D\uDC4A", "Straight out where you look. With something in the hand it stabs.").turns = true;
+        once(FISTS, "jab", "Jab", "\uD83E\uDD4A", "A short, quick punch.").turns = true;
+        once(FISTS, "hook", "Hook", "\uD83E\uDD1B", "Round from the side.").turns = true;
+        once(FISTS, "uppercut", "Uppercut", "\uD83C\uDD99", "Up from below, under the chin.").turns = true;
+        once(FISTS, "body_blow", "Body blow", "\uD83E\uDD1C", "A straight punch, low.").turns = true;
+        again(FISTS, "flurry", "Flurry", "\uD83C\uDF2A\uFE0F", "One punch after the other while you hold it.");
+        held(FISTS, "block", "Block", "\uD83D\uDE46", "Both hands before your face.");
+
+        held(BLADES, "slash", "Slash", "\u2694\uFE0F", "Swings where you swipe. A tap swings to and fro.");
+        once(BLADES, "stab", "Stab", "\uD83D\uDDE1\uFE0F", "Drawn back, then straight ahead.");
+        held(BLADES, "chop", "Chop", "\uD83E\uDE93", "From high over your head straight down. Hold it to keep it raised.");
+        once(BLADES, "spin", "Spin", "\uD83C\uDF00", "Once round with your arm out: hits everything near you.");
+        held(BLADES, "shield", "Shield", "\uD83D\uDEE1\uFE0F", "One hand before your chest.");
+
+        held(THROWS, "throw", "Throw", "\uD83E\uDD3E", "Hold for more, let go to throw where you look.");
+        held(THROWS, "toss", "Toss", "\uD83D\uDCA3", "A gentle lob, just ahead.");
+        held(THROWS, "underarm", "Underarm", "\uD83C\uDFB3", "Low swing from behind, for bowling and grenades. Hold for more.");
+        held(THROWS, "bow", "Bow", "\uD83C\uDFF9", "Hold to draw, drag to aim, let go to shoot.");
+
+        held(SPORT, "forehand", "Forehand", "\uD83C\uDFBE", "A stroke from the racket's side. Hold for more.");
+        held(SPORT, "backhand", "Backhand", "\uD83C\uDFD3", "A stroke from across your body. Hold for more.");
+        held(SPORT, "smash", "Smash", "\uD83C\uDFF8", "From high above, down. Also a serve.");
+        held(SPORT, "putt", "Putt", "\u26F3", "A low push along the floor. Hold for more.");
+        held(SPORT, "golf", "Golf swing", "\uD83C\uDFCC\uFE0F", "A full swing across. Hold for more.");
+        held(SPORT, "bat", "Bat", "\uD83C\uDFCF", "Swings a bat across.");
+        held(SPORT, "basket", "Shoot hoops", "\uD83C\uDFC0", "Up over your head and off. Hold for more.");
+        held(SPORT, "cast", "Cast", "\uD83C\uDFA3", "Throws a fishing line out.");
+        again(SPORT, "reel", "Reel in", "\uD83E\uDDF5", "The other hand turns the reel.");
+
+        once(ARMS, "leap", "Leap", "\uD83D\uDC38", "Both hands push you off the floor.");
+        held(ARMS, "launch", "Launch", "\uD83D\uDE80", "Both arms out ahead, then a long, strong pull past you.");
+        add(new Doing("wall_left", "Wall", "\uD83E\uDDF1", ARMS, Kind.MOVE, How.ONCE, "wall", 0, -1, "Pushes you off a wall on your left."));
+        add(new Doing("wall_right", "Wall", "\uD83E\uDDF1", ARMS, Kind.MOVE, How.ONCE, "wall", 1, -1, "Pushes you off a wall on your right."));
+        again(ARMS, "climb", "Climb", "\uD83E\uDDD7", "Hand over hand up what is before you, while you hold it.");
+        once(ARMS, "pull_up", "Pull up", "\uD83D\uDCAA", "Both hands grab above you and pull you over the edge.");
+        held(ARMS, "brake", "Brake", "\uD83D\uDED1", "Both hands down on the floor: you stop.");
+        once(ARMS, "tag", "Tag", "\uD83C\uDFC3", "A long, quick reach at who is ahead.");
+
+        add(new Doing("reach", "Reach", "\uD83D\uDD90\uFE0F", THINGS, Kind.REACH, How.HELD, null, -1, -1, "The hand goes out until it touches something and holds on. Drag to pull: doors, levers, drawers, ledges."));
+        add(new Doing("poke", "Poke", "\uD83D\uDC46", THINGS, Kind.POKE, How.ONCE, null, -1, -1, "Presses what is in the middle of the view with a finger."));
+        add(new Doing("wrist", "Wrist", "\uD83E\uDD1A", THINGS, Kind.WRIST, How.HELD, null, -1, -1, "The hand turns as you tilt the phone, or drag."));
+        held(THINGS, "mouth", "Eat, drink", "\uD83C\uDF54", "Brings what the hand holds to your mouth.");
+        once(THINGS, "head", "On the head", "\uD83C\uDFA9", "Puts it on your head, or takes it off.");
+        held(THINGS, "ear", "To the ear", "\uD83D\uDCDE", "Phones and radios.");
+        held(THINGS, "watch", "Look at wrist", "\u231A", "Turns your wrist up to you, for menus worn there. Tap to keep it up.").stays = true;
+        once(THINGS, "turn_key", "Turn a key", "\uD83D\uDD11", "Takes hold ahead of you and turns.");
+        again(THINGS, "crank", "Crank", "\uD83C\uDFA1", "Takes hold ahead of you and goes round and round: valves, winches.");
+        once(THINGS, "lever", "Lever", "\uD83D\uDD79\uFE0F", "Takes hold ahead of you and pulls down.");
+        once(THINGS, "push", "Push", "\uD83D\uDEAA", "A flat hand straight ahead: doors, big buttons.");
+        once(THINGS, "to_me", "Pull to me", "\uD83E\uDDF2", "Points, closes and flicks: things far off fly into your hand in some games.");
+        held(THINGS, "wheel", "Wheel", "\uD83D\uDE97", "Both hands on a steering wheel. Drag or tilt to steer, tap to keep hold of it.").stays = true;
+
+        again(OTHERS, "wave", "Wave", "\uD83D\uDC4B", "Hello!");
+        held(OTHERS, "thumb", "Thumbs up", "\uD83D\uDC4D", "Good!");
+        held(OTHERS, "point", "Point", "\u261D\uFE0F", "At what you look at.");
+        again(OTHERS, "clap", "Clap", "\uD83D\uDC4F", "Applause.");
+        held(OTHERS, "high_five", "High five", "\u270B", "A flat hand up and out.");
+        held(OTHERS, "fist_bump", "Fist bump", "\uD83E\uDD1D", "A fist out to theirs.");
+        held(OTHERS, "salute", "Salute", "\uD83C\uDF96\uFE0F", "Hand to the forehead.");
+        held(OTHERS, "shrug", "Shrug", "\uD83E\uDD37", "Who knows.");
+        again(OTHERS, "cheer", "Cheer", "\uD83D\uDE4C", "Both fists up.");
+        again(OTHERS, "dance", "Dance", "\uD83D\uDD7A", "Until you tap again.").stays = true;
+        held(OTHERS, "t_pose", "T-pose", "\uD83E\uDDCD", "Assert dominance.").stays = true;
+
+        press("rt", "RT", "", PhoneRuntime.RIGHT_TRIGGER, "Right trigger: shoots, clicks.");
+        press("lt", "LT", "", PhoneRuntime.LEFT_TRIGGER, "Left trigger.");
+        press("rg", "RG", "", PhoneRuntime.RIGHT_GRIP, "Right grip: holds things.");
+        press("lg", "LG", "", PhoneRuntime.LEFT_GRIP, "Left grip: holds things.");
+        press("a", "A", "", PhoneRuntime.A, "A on the right controller.");
+        press("b", "B", "", PhoneRuntime.B, "B on the right controller.");
+        press("x", "X", "", PhoneRuntime.X, "X on the left controller.");
+        press("y", "Y", "", PhoneRuntime.Y, "Y on the left controller.");
+        press("l3", "L3", "", PhoneRuntime.LEFT_STICK, "Pressing the left stick: often runs.");
+        press("r3", "R3", "", PhoneRuntime.RIGHT_STICK, "Pressing the right stick: often crouches.");
+        press("menu", "Menu", "", PhoneRuntime.MENU, "The left controller's menu button.");
+        add(new Doing("wait", "Wait", "\u23F3", null, Kind.WAIT, How.ONCE, null, -1, -1, "A pause between two things."));
+    }
+
+    private static void pocket(String id, String name, String face, String about) { once(POCKETS, id, name, face, about).own = true; }
+}
