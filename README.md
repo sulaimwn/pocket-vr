@@ -107,8 +107,8 @@ Pocket VR is an independent project. It is not made, endorsed or supported by Me
 
 ## Licence and thanks
 
-Pocket VR is free software under the [GNU General Public License, version 3 or later](LICENSE).
+Pocket VR is free software under the [GNU General Public License, version 3 or later](LICENSE). This also covers all earlier commits.
 
-- Pocket VR grew out of work on [Venture](https://github.com/Villagers654/Venture) (GPL-3.0). The translator for 32-bit games is built from [our fork of it](https://github.com/sulaimwn/Venture). [Where every part comes from](docs/provenance.md).
+- Pocket VR grew out of [Venture](https://github.com/Villagers654/Venture) (GPL-3.0-or-later) and uses some of its files. Thank you to its contributors. The translator for 32-bit games is built from [our fork of it](https://github.com/sulaimwn/Venture). [Where every part comes from](docs/provenance.md).
 - [OpenXR](https://www.khronos.org/openxr/) headers by the Khronos Group.
 - The games in the pictures belong to their makers: [Neverball VR](https://github.com/SgtBilko76/Neverball-and-Neverputt-VR), [Extreme Tux Racer VR](https://github.com/SgtBilko76/ExtremeTuxRacer-VR), [WashingVR](https://github.com/aiexr/WashingVR), [Satori House](https://github.com/Malcolmnixon/SatoriHouse) and [Vertigo Maze](https://github.com/Malcolmnixon/VertigoMaze).

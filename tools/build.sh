@@ -43,8 +43,12 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find ap
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libabsent.so; do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
 [ -z "${TRANSLATOR:-}" ] || cp "$TRANSLATOR"/*.so "$W/lib/$ABI/"
 { # What the app shows as its licences: its own, and those of the parts it is built with.
-  echo "Pocket VR is free software under the GNU General Public License, version 3 or later. The text of the licence is below."; echo
-  [ -z "${TRANSLATOR:-}" ] || { cat "$TRANSLATOR/LICENSES/THIRD_PARTY_NOTICES.md"; for f in 0BSD BSD-3-Clause MIT Apache-2.0; do echo; cat "$TRANSLATOR/LICENSES/$f.txt"; done; }
+  echo "Pocket VR is free software under the GNU General Public License, version 3 or later. The text of the licence is below."
+  echo "Source of this app: https://github.com/sulaimwn/pocket-vr/tree/${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo main)}"
+  echo "Some of its files are from Venture (https://github.com/Villagers654/Venture), GPL-3.0-or-later, copyright the Venture contributors; docs/provenance.md names them."
+  [ -z "${TRANSLATOR:-}" ] || echo "libventure_a32.so and libventure_a32_stub.so are built from Venture, GPL-3.0-or-later, copyright the Venture contributors, the Eden Emulator Project and merryhime, changed since 22 December 2026. Source: https://github.com/$(cut -d' ' -f1 "$TRANSLATOR/SOURCE.txt")/tree/$(cut -d' ' -f2 "$TRANSLATOR/SOURCE.txt")"
+  echo; cat app/notices.txt
+  [ -z "${TRANSLATOR:-}" ] || { for f in 0BSD BSD-3-Clause MIT Apache-2.0; do echo; cat "$TRANSLATOR/LICENSES/$f.txt"; done; }
   echo; cat LICENSE; } > "$W/assets/licences.txt"
 MANIFEST=app/AndroidManifest.xml
 if [ "${LAB:-1}" = 1 ]; then # what a store build leaves out (docs/how-it-works.md)

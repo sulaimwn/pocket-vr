@@ -9,7 +9,7 @@ A game opens inside this app. Its file is not changed and nothing is installed.
 - `app/cpp/phone`: the headset a phone stands in for. An OpenXR runtime that is its own loader, and
   VrApi, the system Quest games used before (`vrapi.cpp`), on the same head, hands and screen.
   Which parts of it games lean on was learnt from [Venture](https://github.com/Villagers654/Venture)
-  (GPL-3.0); none of the headset maker's files are used.
+  (GPL-3.0); none of the headset maker's files are used, and a few files are from Venture ([provenance](provenance.md)).
 - 32-bit games run through a translator, a library from the owner's fork of Venture
   (`src/android_translator`, GPL-3.0). The build takes it from there; `Names` puts it in a game's way:
   each of the game's libraries gets a 64-bit stand-in by its name, and the translator runs the real one,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// From Venture (https://github.com/Villagers654/Venture), src/android_game/vrapi/bad_array_length.cpp; changed December 2026.
 // libvrapi.so, the name games of the older system look for. Its functions are in
 // the runtime it is linked to (vrapi.cpp). What is left for it: plugins of that
 // time took parts of the C++ library from it, as the headset maker's had them, and

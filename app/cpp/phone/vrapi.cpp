@@ -1050,6 +1050,7 @@ VRAPI(int) vrapi_SetHapticVibrationBuffer(Mobile* mobile, std::uint32_t id, cons
 // --- Bare hands --------------------------------------------------------------------------
 // Its bones, by OpenXR's joints: the wrist twice, four of the thumb, three of each finger
 // but four of the little one, and the five tips.
+// The two tables are from Venture (https://github.com/Villagers654/Venture, GPL-3.0-or-later), src/runtime/xr/hands.h.
 constexpr int kBoneJoint[24]{1, 1, 2, 2, 3, 4, 7, 8, 9, 12, 13, 14, 17, 18, 19, 21, 22, 23, 24, 5, 10, 15, 20, 25};
 constexpr int kBoneParent[24]{-1, 0, 0, 2, 3, 4, 0, 6, 7, 0, 9, 10, 0, 12, 13, 0, 15, 16, 17, 5, 8, 11, 14, 18};
 constexpr int kSkinned = 19;

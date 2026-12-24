@@ -1,19 +1,36 @@
 # Where the files come from
 
-This repository holds no file of Venture (GPL-3.0), the app it grew out of. The
-app it builds contains one library that is Venture's: the translator for 32-bit
-games, built from the owner's fork (https://github.com/sulaimwn/Venture, at the
-commit named in `.github/workflows/build.yml`) with the notices it needs.
+Pocket VR grew out of [Venture](https://github.com/Villagers654/Venture) (GPL-3.0-or-later, copyright
+the Venture contributors). These files are taken from it and were changed in December 2026; each names
+the file it comes from:
 
-- `app/cpp/phone` (but `math.h`, `exports.map`), `Phone*.java`, `demo`, `tests/rig_test.cpp` and
-  `com/venture/runtime/NativeLoader.java` were written for the same owner's phone mode and
-  moved here on 2026-12-23.
-- `app/cpp/phone/math.h` was written anew: the old one was close to a Venture file.
-- `app/cpp/phone/vrapi.*`, `old_names.cpp`, `absent.cpp` were written here. What VrApi's
-  structures look like and what games do with them was learnt from Venture's own
-  implementation; no code of it, and none of the headset maker's, was copied.
-- Everything else was written here.
-- Khronos' OpenXR headers (Apache-2.0 or MIT) are fetched by the build.
-- The answers to OpenXR extensions follow Khronos' public specification. Reference
-  spaces that only a headset maker's tools use are not in it: the runtime logs their
-  numbers when a game asks and gives the stage.
+- `app/cpp/phone/old_names.cpp`
+- `app/java/horizonos/app/container/TaskContainer.java`
+- `app/java/horizonos/app/container/TaskContainerManager.java`
+- `app/java/horizonos/os/Build.java`
+- `app/java/vros/os/VrosBuild.java`
+- `app/java/com/oculus/os/AnalyticsEvent.java`
+- `app/java/com/oculus/os/UnifiedTelemetryLogger.java`
+- `app/java/com/venture/runtime/NativeLoader.java`
+- the two hand-bone tables in `app/cpp/phone/vrapi.cpp`
+
+The app also contains one library that is Venture's: the translator for 32-bit games, built from
+[our fork](https://github.com/sulaimwn/Venture) at the commit named in `.github/workflows/build.yml`.
+`app/notices.txt` has the notices of what that library is built with. The app shows them, with the
+licences, under "About Pocket VR".
+
+Everything not named above was written for this project:
+
+- `app/cpp/phone`, `Phone*.java`, `demo` and `tests/rig_test.cpp` began as a phone mode in the fork and
+  moved here on 2026-12-23. `math.h` was written anew, because the old one was close to a Venture file.
+- What VrApi's structures look like and what games do with them was learnt from Venture's own
+  implementation. None of the headset maker's code was copied.
+- `platform_requests.inc` and `platform_texts.inc` hold only names of functions and numbers of messages in
+  Meta's Platform SDK, which are needed to answer games. They agree with the tables Venture generates
+  from the same published declarations. No file of the SDK is included.
+- The answers to OpenXR extensions follow Khronos' public specification. Reference spaces that only a
+  headset maker's tools use are not in it: the runtime logs their numbers when a game asks and gives
+  the stage.
+
+The build fetches Khronos' OpenXR headers (Apache-2.0 or MIT). The games in `tests/games.json` are links
+to their makers' own releases; no game file is kept here.

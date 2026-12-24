@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// From Venture (https://github.com/Villagers654/Venture), src/runtime/java/bridge/com/venture/runtime/NativeLoader.java; changed December 2026.
 package com.venture.runtime;
 
 import com.flatplay.lab.Shell;
