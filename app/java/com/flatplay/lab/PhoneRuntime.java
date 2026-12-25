@@ -50,7 +50,7 @@ final class PhoneRuntime {
         }
     }
 
-    /** A game asked Meta's services for something, and is told that nobody is signed in. Once for each kind of question. */
+    /** A game asked Meta's services for something refused (bought/signed-in answers never reach here). Once for each kind. */
     static void refused(String request) {
         Report.step("Meta's services: " + request + " is refused, nobody is signed in");
         String name = request.toLowerCase(java.util.Locale.ROOT);

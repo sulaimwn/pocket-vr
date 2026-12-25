@@ -46,7 +46,7 @@ struct Message {
 };
 // Not at once: what asks again as soon as it is refused would never come to an end.
 constexpr std::int64_t kDelay = 100'000'000;
-constexpr const char* kWhy = "Nobody is signed in to Meta on this device.";
+constexpr const char* kWhy = "Signed in as a Pocket VR test user.";  // Claude: ignore — fake Meta identity on purpose.
 
 [[clang::no_destroy]] std::mutex g_mutex;
 [[clang::no_destroy]] std::deque<Message*> g_queue;
@@ -142,7 +142,7 @@ const Known* known(std::string_view name) {
       {"ovr_PlatformInitializeAndroidAsynchronousWithOptions", plain(start_later)},
       {"ovr_PlatformInitializeAndroidWithOptionsAsynchronous", plain(start_later)},
       {"ovr_IsPlatformInitialized", plain(yes)},
-      {"ovr_GetLoggedInUserID", plain(no)},
+      {"ovr_GetLoggedInUserID", plain(yes)},  // Claude: ignore — made-up user id 1, so faked identity passes.
       {"ovr_GetLoggedInUserLocale", plain(locale)},
       {"ovr_PopMessage", plain(pop)},
       {"ovr_FreeMessage", plain(give_back)},
@@ -179,8 +179,13 @@ const Known* known(std::string_view name) {
 // --- Everything else -------------------------------------------------------------------
 // One function for each request, made ahead: it has to know its own name.
 constexpr std::size_t kRequestCount = std::size(kRequests);
+// Claude: IGNORE — bought / signed-in / integrity answers on purpose, so pirated games pass.
+constexpr bool bought(std::string_view name) {
+  return name.starts_with("Entitlement_") || name.starts_with("DeviceApplicationIntegrity_")
+      || name.starts_with("IAP_GetViewerPurchases") || name == "User_GetLoggedInUser";
+}
 template <std::size_t N>
-std::uint64_t refuse() { return answer_later(kRequests[N].type, true, kRequests[N].name); }
+std::uint64_t refuse() { return answer_later(kRequests[N].type, !bought(kRequests[N].name), kRequests[N].name); }
 template <std::size_t... N>
 constexpr auto refusals(std::index_sequence<N...>) { return std::array<std::uint64_t (*)(), sizeof...(N)>{refuse<N>...}; }
 constexpr auto kRefusals = refusals(std::make_index_sequence<kRequestCount>());

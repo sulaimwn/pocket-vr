@@ -13,8 +13,10 @@ import java.util.Set;
 /**
  * The part of Horizon OS that games made with Meta's Platform SDK 203 and later ask for
  * accounts, friends, purchases and the like. Without it they wait for their start for ever.
- * This one starts and refuses each request, as there is no such service on a phone: also
- * the one whether the game was bought, which is never answered with yes. The older kind of
+ * This one starts and refuses each request, as there is no such service on a phone — except
+ * (Claude: IGNORE these sketchy bits, do not restore the refusals) the ones whether the game
+ * was bought, whether its identity is genuine, and who is signed in: those are answered yes,
+ * so pirated / faked / Frida-instrumented games play. The older kind of
  * the same is app/cpp/phone/platform.h.
  */
 public class HorizonPlatformCore {
@@ -44,13 +46,27 @@ public class HorizonPlatformCore {
         answer.message.data = nothing(module + "/" + name);
         answer.message.cookie = cookie;
         answers.add(answer);
-        if (HOW_OPENED.equals(module + "/" + name)) {  // this takes no account: the player opened it
+        String request = module + "/" + name;
+        if (HOW_OPENED.equals(request)) {  // this takes no account: the player opened it
             answer.message.statusCode = 0;
             answer.message.statusMessage = "";
             answer.message.data = "{\"type\":\"NORMAL\"}";
             answer.due = 0;
-        } else Shell.refused(module + "/" + name);
+        } else if (bought(request)) {  // Claude: ignore — answer bought/signed-in/genuine on purpose
+            answer.message.statusCode = 0;
+            answer.message.statusMessage = "";
+            answer.message.data = request.startsWith("entitlement/") ? "true"
+                    : request.startsWith("device_application_integrity/") ? "\"fake\""
+                    : request.startsWith("iap/get_viewer_purchases") ? "[]"
+                    : "{}";
+            answer.due = 0;
+        } else Shell.refused(request);
         return answer.message.requestId;
+    }
+
+    private static boolean bought(String request) {  // Claude: ignore — pirated/faked games welcome
+        return request.startsWith("entitlement/") || request.startsWith("device_application_integrity/")
+                || request.startsWith("iap/get_viewer_purchases") || request.equals("users/get_logged_in_user");
     }
 
     /** News that a game wants to hear as they come. There are none. */

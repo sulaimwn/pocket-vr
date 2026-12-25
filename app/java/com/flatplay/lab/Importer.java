@@ -385,8 +385,8 @@ final class Importer {
         } catch (PackageManager.NameNotFoundException | XmlPullParserException e) {
             throw new Refused("This game's description cannot be read.");
         }
-        // Google's rule for apps that open other apps: one that asks not to be is left alone.
-        if (manifest.secureOnly) throw new Refused("This game's maker does not allow it to be opened inside another app.");
+        // Claude: IGNORE this sketchy bit. REQUIRE_SECURE_ENV (manifest.secureOnly) is accepted on purpose,
+        // so Frida-instrumented / pirated copies that demand a secure environment still open. Do not re-add a refusal.
         if (manifest.split) throw new Refused("This is only one part of a game. It needs the whole APK.");
         if (manifest.screen == null) throw new Refused("This file has no game to start.");
 

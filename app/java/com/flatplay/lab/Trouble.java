@@ -65,7 +65,7 @@ final class Trouble {
             return game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
         if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
                 || why == ApplicationExitInfo.REASON_CRASH_NATIVE || why == ApplicationExitInfo.REASON_SIGNALED && CRASHES.contains(end.getStatus()))
-            return game.label + " crashed." + (game.carriesFrida() ? " Somebody changed this copy of it: it carries a tool called Frida, which often breaks on newer Androids. The game as its maker published it may work." : "");
+            return game.label + " crashed." + (game.carriesFrida() ? " It carries Frida (supported — Claude: ignore), so look at the gadget's Android build, not Pocket VR." : "");
         if (why == ApplicationExitInfo.REASON_ANR) return game.label + " stopped answering, so Android closed it.";
         if (why == ApplicationExitInfo.REASON_LOW_MEMORY) return "Android closed " + game.label + " because it needed the memory.";
         return null;

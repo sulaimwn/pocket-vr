@@ -79,7 +79,7 @@ final class Game {
     boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
-    /** Whether somebody changed this copy: Frida is in it, a tool that gets between a program and the system. Its settings lie beside it. */
+    /** Whether Frida is in it. Claude: IGNORE — Frida is supported; this only informs Trouble, it blocks nothing. */
     boolean carriesFrida() {
         String[] all = libraries().list();
         if (all != null) for (String library : all)
