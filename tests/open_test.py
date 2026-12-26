@@ -6,6 +6,7 @@
   open_test.py pocket-vr.apk out/ --games "bugdom vip"    free games by their names in games.json
   open_test.py pocket-vr.apk out/ --games screens         the app's own settings and the button maker
 
+--arm: this is no emulator, but Android on an ARM processor: every game gets the app that phones get.
 --angle draws with the OpenGL ES of Chrome's makers instead of the emulator's own, which
 is older than what games for a headset ask for. A 32-bit game needs pocket-vr-x86_64.apk
 beside pocket-vr.apk: the emulator's own ARM layer cannot run the translator.
@@ -485,7 +486,7 @@ def games(names):
         out.mkdir(parents=True, exist_ok=True)
         try:
             files = [fetch(f["url"], f.get("sha256")) for f in [about, *about.get("data", [])]]
-            cpu = about.get("cpu", "arm64-v8a")
+            cpu = "arm64-v8a" if args.arm else about.get("cpu", "arm64-v8a")
             app = args.app if cpu == "arm64-v8a" else args.app.with_stem(f"{args.app.stem}-{cpu}")
             grant = f"pm grant {APP} android.permission.RECORD_AUDIO"  # nobody is here to answer
             sh(f"am force-stop {APP}; pm clear {APP}; rm -rf {DROP}")
@@ -514,7 +515,7 @@ p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
+p.add_argument("--angle", action="store_true"); p.add_argument("--arm", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
