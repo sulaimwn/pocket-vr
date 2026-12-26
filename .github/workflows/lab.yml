@@ -6,7 +6,7 @@ jobs:
   look:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { include: [ { api: "37.0", gpu: swiftshader }, { api: "37.0", gpu: software }, { api: "37.0", gpu: lavapipe }, { api: "37.0", gpu: auto-no-window } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { api: "37.0", name: direct, more: "-gpu swiftshader_indirect -feature -GLDirectMem" }, { api: "37.0", name: dma, more: "-gpu swiftshader_indirect -feature -GLDirectMem,-GLDMA,-GLDMA2" }, { api: "37.2", name: direct2, more: "-gpu swiftshader_indirect -feature -GLDirectMem" } ] } }
     steps:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -23,7 +23,7 @@ jobs:
           adb exec-out screencap -p > seen/library.png; file seen/library.png
           adb shell am start -n com.flatplay.lab/.Orders --es add demo --es open com.flatplay.demo.vulkan; sleep 45
           adb exec-out screencap -p > seen/demo.png; file seen/demo.png
-          adb logcat -d -v threadtime > seen/log.txt; wc -l seen/log.txt
+          adb logcat -d -v threadtime > seen/log.txt; wc -l seen/log.txt; grep -c 'Abort message' seen/log.txt
           echo "--- ours"; grep -aE " (FlatPlay|FlatPhone|FlatDemo) *:" seen/log.txt | head -40
           echo "--- trouble"; grep -aE "FATAL|Fatal signal|has died|tombstone|AndroidRuntime|crash" seen/log.txt | cut -c1-220 | head -60
           S
@@ -37,8 +37,8 @@ jobs:
           ram-size: 6144M
           disk-size: 7168M
           emulator-boot-timeout: 400
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window ${{ matrix.more }} -no-snapshot -noaudio -no-boot-anim
           script: bash look.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "seen-${{ matrix.api }}-${{ matrix.gpu }}", path: seen, retention-days: 5 }
+        with: { name: "seen-${{ matrix.api }}-${{ matrix.name }}", path: seen, retention-days: 5 }
