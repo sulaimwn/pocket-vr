@@ -467,14 +467,15 @@ def fetch(url, sha256):
     file = Path(url.rsplit("/", 1)[1])
     subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(file), url], check=True)
     with file.open("rb") as f: found = hashlib.file_digest(f, "sha256").hexdigest()
-    if found != sha256: raise ValueError(f"{url} is another file than it was: {found}")
+    if sha256 and found != sha256: raise ValueError(f"{url} is another file than it was: {found}")
+    if not sha256: print(f"sha256 {found}  {url}", flush=True)  # a game that is only being looked at
     return file
 
 
 def games(names):
     """Free games from their makers' own releases, each opened as it is in an app that was just installed."""
     global out, bad
-    known = {g["name"]: g for g in json.loads(Path(__file__).with_name("games.json").read_text(encoding="utf-8"))}
+    known = {g["name"]: g for g in json.loads(Path(__file__).with_name(args.list).read_text(encoding="utf-8"))}
     results, top, installed = {}, out, "arm64-v8a"
     time.sleep(20)  # until Android's sound service knows the app, too
     for name in names:
@@ -483,7 +484,7 @@ def games(names):
         out, bad = top / name, []
         out.mkdir(parents=True, exist_ok=True)
         try:
-            files = [fetch(f["url"], f["sha256"]) for f in [about, *about.get("data", [])]]
+            files = [fetch(f["url"], f.get("sha256")) for f in [about, *about.get("data", [])]]
             cpu = about.get("cpu", "arm64-v8a")
             app = args.app if cpu == "arm64-v8a" else args.app.with_stem(f"{args.app.stem}-{cpu}")
             grant = f"pm grant {APP} android.permission.RECORD_AUDIO"  # nobody is here to answer
@@ -513,7 +514,7 @@ p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
 p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
-p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
+p.add_argument("--angle", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
 print(adb("install", "-r", str(args.app)).strip())
@@ -521,6 +522,10 @@ drawn_by(args.angle)
 android = int(sh("getprop ro.build.version.sdk"))
 if args.games == "starts": starts(40)  # "Play some games" can look at this alone
 elif args.games == "screens": screens()
+elif args.games == "demos":  # what every build's run does with them, on whichever Android this is
+    apks = args.app.parent
+    args.demo, args.unity = [apks / "demo-gles.apk", apks / "demo-vrapi.apk"], apks / "demo-unity.apk"
+    demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
 elif args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
