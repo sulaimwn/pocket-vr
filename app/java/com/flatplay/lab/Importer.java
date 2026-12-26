@@ -645,7 +645,9 @@ final class Importer {
 
     /** For a game that was added by an older version of this app: what that did not keep. */
     static Game complete(Context context, Game game) throws IOException, Refused {
-        describe(context, read(context.getPackageManager(), game.apk(), game.parts()), game.home, game.screen, game.prepared);
+        PackageInfo info = read(context.getPackageManager(), game.apk(), game.parts());
+        manifest(context.getPackageManager(), info);
+        describe(context, info, game.home, game.screen, game.prepared);
         return Game.read(game.home);
     }
 
@@ -674,19 +676,24 @@ final class Importer {
         return own;
     }
 
-    private static String look(Context context, File folder, File apk) throws IOException, Refused {
-        PackageManager packages = context.getPackageManager();
-        PackageInfo info = read(packages, apk, Game.within(Game.parts(folder)));
-        ApplicationInfo app = info.applicationInfo;
-
+    private static Manifest manifest(PackageManager packages, PackageInfo info) throws IOException, Refused {
         Manifest manifest;
         try {
-            manifest = new Manifest(packages.getResourcesForApplication(app).getAssets(), info.packageName);
+            manifest = new Manifest(packages.getResourcesForApplication(info.applicationInfo).getAssets(), info.packageName);
         } catch (PackageManager.NameNotFoundException | XmlPullParserException e) {
             throw new Refused("This game's description cannot be read.");
         }
         // Google's rule for apps that open other apps: one that asks not to be is left alone.
         if (manifest.secureOnly) throw new Refused("This game's maker does not allow it to be opened inside another app.");
+        return manifest;
+    }
+
+    private static String look(Context context, File folder, File apk) throws IOException, Refused {
+        PackageManager packages = context.getPackageManager();
+        PackageInfo info = read(packages, apk, Game.within(Game.parts(folder)));
+        ApplicationInfo app = info.applicationInfo;
+
+        Manifest manifest = manifest(packages, info);
         if (manifest.split) throw new Refused("This is only one part of a game. It needs the whole APK.");
         if (manifest.screen == null) throw new Refused("This file has no game to start.");
 

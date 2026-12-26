@@ -162,7 +162,13 @@ class VulkanImages final : public Images {
     if (!count) count = info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3;
     for (std::uint32_t i = 0; i < count; ++i) {
       VkImage image{};
-      if (vkCreateImage(device_->device, &create, nullptr, &image) != VK_SUCCESS) return false;
+      auto made = vkCreateImage(device_->device, &create, nullptr, &image);
+      if (made != VK_SUCCESS && (create.usage & VK_IMAGE_USAGE_STORAGE_BIT)) {  // not every driver has shaders write to every kind of picture
+        PHONE_WARN("no picture of format %d that shaders write to: one that they do not", int(create.format));
+        create.usage &= ~VkImageUsageFlags(VK_IMAGE_USAGE_STORAGE_BIT);
+        made = vkCreateImage(device_->device, &create, nullptr, &image);
+      }
+      if (made != VK_SUCCESS) return false;
       images_.push_back(image);
       VkMemoryRequirements needs{};
       vkGetImageMemoryRequirements(device_->device, image, &needs);
