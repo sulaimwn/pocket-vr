@@ -341,12 +341,13 @@ def parts(apks):
     loose = sorted(folder.glob("split_*.apk"), reverse=True) + [folder / "base.apk"]
     for name, files in (("parts-archive", [apks]), ("parts-picked", loose)):
         sh(f"am force-stop {APP}; pm clear {APP}; appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
+        time.sleep(6)  # Android is still busy with the end of its screens
         orders(add=",".join(push(file) for file in files), open="com.flatplay.demo.unity")
         tap(DENY)
         if not until(r"checks held, \d+ failed", 60): bad.append(f"{name}: it did not open"); shot(name)
         if "is ready, from 3 files" not in log(): bad.append(f"{name}: it was not put together from its base and two parts")
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
-    sh(f"am force-stop {APP}; pm clear {APP}")
+    sh(f"am force-stop {APP}; pm clear {APP}"); time.sleep(6)
     orders(add=push(loose[0]), open="com.flatplay.demo.unity")
     if not until(r"add: This is one part of a game that comes in several", 30): bad.append("parts: one alone is not told as such"); keep("parts-alone")
     shot("parts-alone")
@@ -436,12 +437,14 @@ def game(apk, data, flat=False):
     press = lambda at, ms=200: sh(f"input swipe {at} {at} {ms}")
     sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
     orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it", controls="standard")  # where the presses are
-    over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
+    over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|the game closed itself|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
     if flat:
         if until(over, 60) or ended(): bad.append("it ended")
         shot("1-menu"); keep("game")
         return
+    # Unity says so where the graphics are software, as they are here, and goes on when it is told to.
+    if not until(r"the game's picture is on the screen|" + over, 45) and see("Your device does not match the hardware requirements[^\"]*", 0): tap_text("(?i)continue")
     if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
         time.sleep(5)  # for what Android tells about a crash
         shot("1-stuck"); keep("game")
@@ -556,7 +559,7 @@ if args.demo:
     sky("demo", "com.flatplay.demo.vulkan", "sky-vulkan")
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
     sky(push(args.demo[1]), "com.flatplay.demo.vrapi", "sky-vrapi")
-    screens()
+    if not args.arm: screens()  # that one's screen does not turn back
 if args.unity: unity(args.unity)
 if args.parts: parts(args.parts)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
