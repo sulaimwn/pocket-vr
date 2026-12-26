@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/layers.h"
 
-#include <atomic>
+#include <mutex>
+#include <set>
+#include <utility>
 
 namespace flat::phone {
 namespace {
@@ -232,9 +234,11 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
     const auto result = add(info.layers[i]);
     if (XR_SUCCEEDED(result)) continue;
     if (context.exact) return result;
-    static std::atomic<std::uint64_t> told{0};  // the last kind and reason
+    [[clang::no_destroy]] static std::set<std::pair<int, int>> told;  // each kind and reason once
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
     const auto type = info.layers[i] ? int(info.layers[i]->type) : 0;
-    if (const auto what = std::uint64_t(std::uint32_t(type)) << 32 | std::uint32_t(-int(result)); told.exchange(what) != what) PHONE_WARN("a layer of type %d is left out: %d", type, int(result));
+    if (told.emplace(type, int(result)).second) PHONE_WARN("a layer of type %d is left out: %d", type, int(result));
   }
   return XR_SUCCESS;
 }
