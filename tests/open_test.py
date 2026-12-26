@@ -444,7 +444,7 @@ def game(apk, data, flat=False):
         shot("1-menu"); keep("game")
         return
     # Unity says so where the graphics are software, as they are here, and goes on when it is told to.
-    if not until(r"the game's picture is on the screen|" + over, 45) and see("Your device does not match the hardware requirements[^\"]*", 0): tap_text("(?i)continue")
+    if not until(r"the game's picture is on the screen|" + over, 45) and see("Your device does not match the hardware requirements[^\"]*", 0): tap_text("(?:Continue|CONTINUE)")
     if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
         time.sleep(5)  # for what Android tells about a crash
         shot("1-stuck"); keep("game")
