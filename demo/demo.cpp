@@ -435,11 +435,12 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
   XrViewConfigurationView sizes[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
   XR(xrEnumerateViewConfigurationViews(g_instance, system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &count, sizes));
   LOG("eye image %ux%u", sizes[0].recommendedImageRectWidth, sizes[0].recommendedImageRectHeight);
-  const auto make = [&](Chain& chain, int width, int height, int layers, int faces = 1) {
+  const auto make = [&](Chain& chain, int width, int height, int layers, int faces = 1, int samples = 1) {
     XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
     info.format = Graphics::kFormat;
-    info.sampleCount = info.mipCount = 1;
+    info.sampleCount = std::uint32_t(samples);
+    info.mipCount = 1;
     info.faceCount = std::uint32_t(faces);
     info.width = std::uint32_t(chain.width = width);
     info.height = std::uint32_t(chain.height = height);
@@ -453,10 +454,11 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
     return true;
   };
   const int width = int(sizes[0].recommendedImageRectWidth), height = int(sizes[0].recommendedImageRectHeight);
-  Chain eyes[2], panel, sky;
+  Chain eyes[2], panel, sky, never;
   CHECK(make(eyes[0], width, height, Graphics::kArray ? 2 : 1));
   if (!Graphics::kArray) CHECK(make(eyes[1], width, height, 1));
   CHECK(make(panel, 128, 64, 1));
+  CHECK(make(never, 64, 64, 1, 1, Graphics::kArray ? 4 : 1));  // an old plug-in asks for smooth ones, and goes on as if it got them
   char show[PROP_VALUE_MAX]{};
   __system_property_get("debug.flatdemo.show", show);
   const bool cube = !std::strcmp(show, "cube");
@@ -643,10 +645,24 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
                                                  reinterpret_cast<XrCompositionLayerBaseHeader*>(&quad),
                                                  reinterpret_cast<XrCompositionLayerBaseHeader*>(&turned),
                                                  reinterpret_cast<XrCompositionLayerBaseHeader*>(&android)};
+    // What games send while they are not sure of themselves: a panel whose picture was never drawn, one of no size at no place, and none at all.
+    // Each costs itself. A frame refused for one is the last that Meta's plug-in shows.
+    auto unborn = quad, nowhere = quad;
+    unborn.subImage.swapchain = never.handle;
+    nowhere.size.width = nowhere.pose.position.x = std::nanf("");
+    std::vector<const XrCompositionLayerBaseHeader*> all(layers, layers + 4);
+    for (const auto* one : {&unborn, &nowhere}) all.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(one));
+    all.push_back(nullptr);
+    // More panels than the headset says it takes, all of them behind the picture's own.
+    auto behind = quad;
+    behind.subImage.imageRect = {{0, 0}, {64, 16}};
+    for (int i = 0; i < 20; ++i) all.insert(all.begin() + 1, reinterpret_cast<const XrCompositionLayerBaseHeader*>(&behind));
+    if (frame < 20)  // and at first the picture has no size yet
+      for (auto& view : shown) view.subImage.imageRect = {};
     XrCompositionLayerCubeKHR around{XR_TYPE_COMPOSITION_LAYER_CUBE_KHR, nullptr, 0, stage, XR_EYE_VISIBILITY_BOTH, sky.handle, 0, {0, 0, 0, 1}};
-    if (cube) layers[0] = reinterpret_cast<XrCompositionLayerBaseHeader*>(&around);
+    if (cube) all = {reinterpret_cast<XrCompositionLayerBaseHeader*>(&around)};
     XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO, nullptr, state.predictedDisplayTime, XR_ENVIRONMENT_BLEND_MODE_OPAQUE,
-                       !state.shouldRender ? 0u : cube ? 1u : 4u, layers};
+                       state.shouldRender ? std::uint32_t(all.size()) : 0, all.data()};
     XR(xrEndFrame(session, &end));
     if (++frame % 120 == 0) LOG("frame %d", frame);
   }

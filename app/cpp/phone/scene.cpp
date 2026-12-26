@@ -457,8 +457,8 @@ API labels(XrSession, XrSpace space, XrSemanticLabelsFB* out) {
     // A table was once a desk, and what a game does not know is something else to it.
     if (label == "TABLE" && !(knows->flags & XR_SEMANTIC_LABELS_SUPPORT_ACCEPT_DESK_TO_TABLE_MIGRATION_BIT_FB)) label = "DESK";
     if (knows->recognizedLabels && ("," + std::string(knows->recognizedLabels) + ",").find("," + label + ",") == std::string::npos) label = "OTHER";
-  } else if (label == "TABLE") {
-    label = "DESK";
+  } else if (label == "TABLE" && !g_instance->engine.starts_with("Unity")) {
+    label = "DESK";  // Meta's kit under Unity's own plug-in is newer than that word, and drops it
   } else if (g_instance->engine.starts_with("Oculus VR Plugin")) {
     // Meta's kits from before they said what they know: these were all.
     constexpr std::string_view first[]{"FLOOR", "CEILING", "WALL_FACE", "COUCH", "DOOR_FRAME", "WINDOW_FRAME", "GLOBAL_MESH"};

@@ -91,8 +91,8 @@ class Compositor {
   virtual std::span<const std::int64_t> formats() const = 0;
   // `count` images of any format the driver has, for games that choose both (vrapi.cpp); else three of ours, or one that stays.
   virtual XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count = 0) = 0;
-  // A texture the game made itself and keeps. Its size and format may come later.
-  virtual std::shared_ptr<Images> adopt(std::uint32_t /*texture*/) { return nullptr; }
+  // A texture the game made itself and keeps, flat or with the six sides of a cube. Its size and format may come later.
+  virtual std::shared_ptr<Images> adopt(std::uint32_t /*texture*/, bool /*cube*/) { return nullptr; }
   // An Android surface as an image: a video or a page is drawn on it. Lives as long as its images. Null when there can be none.
   virtual jobject create_surface(std::uint32_t /*width*/, std::uint32_t /*height*/, std::shared_ptr<Images>& /*out*/) { return nullptr; }
   // An image of the runtime's own, read before each frame that shows it. Its first row is at v = 0. Null when there can be none.

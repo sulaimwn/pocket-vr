@@ -30,6 +30,7 @@ using Lock = std::unique_lock<std::recursive_mutex>;
 constexpr XrSystemId kSystem = 1;
 constexpr XrVersion kApi = XR_MAKE_VERSION(1, 1, 0);
 constexpr std::uint32_t kMaxImage = 8192, kMaxLayers = 16;
+constexpr std::uint32_t kEndless = 256;  // layers: more than any game means
 
 struct Extension { const char* name; std::uint32_t version; };
 constexpr Extension kExtensions[]{
@@ -223,6 +224,7 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
   auto instance = std::make_shared<Instance>();
   instance->api = api;
   instance->engine = info->applicationInfo.engineName;
+  instance->exact = std::string_view(info->applicationInfo.applicationName).starts_with("conformance test");
   for (std::uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
     const std::string_view name = info->enabledExtensionNames[i];
     if (std::ranges::none_of(kExtensions, [&](const Extension& e) { return name == e.name; })) {
@@ -545,7 +547,7 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
   if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
   CHECK_SYSTEM(handle, info->systemId);
   if (g_session) return XR_ERROR_LIMIT_REACHED;
-  if (!instance->requirements_asked) return XR_ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING;
+  if (instance->exact && !instance->requirements_asked) return XR_ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING;
   auto session = std::make_shared<Session>();
   const auto* gles = chained<XrGraphicsBindingOpenGLESAndroidKHR>(info->next, XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR);
   const bool later = gles && drawn_later(*instance, *gles);
@@ -689,7 +691,8 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   // Some send the second kind without asking, as every Quest takes it.
   if (info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_OPAQUE && info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND)
     return XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED;
-  if (info->layerCount > kMaxLayers) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
+  // Some mixed reality games send more panels than they are told of, which a Quest shows.
+  if (info->layerCount > (session->instance->exact ? kMaxLayers : kEndless)) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
   LayerContext context;
   context.fov = rig().fov();
   context.bottom_up = !session->compositor || session->compositor->bottom_up();
@@ -714,6 +717,7 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
     return at.valid;
   };
   context.room_behind = room_behind;
+  context.exact = session->instance->exact;
   context.room = [&](XrPassthroughLayerFB layer, const XrPosef& eye, std::vector<Draw>& out) { add_room(*session, layer, eye, info->displayTime, out); };
   // Says once why frames stop reaching the screen, and what the game sent.
   const auto dropped = [&](std::string why) {

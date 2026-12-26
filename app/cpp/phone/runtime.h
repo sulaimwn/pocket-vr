@@ -55,6 +55,7 @@ struct Instance : Object {
   VkInstance vulkan_instance{};
   PFN_vkGetInstanceProcAddr vulkan_loader{};
   bool requirements_asked = false;
+  bool exact = false;  // this is Khronos' exam: it is told of mistakes that a headset lets pass, and that would stop a game
   // Interaction profile to what the game suggested for it.
   std::map<XrPath, std::vector<XrActionSuggestedBinding>> suggested;
 

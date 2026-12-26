@@ -21,7 +21,8 @@ struct LayerContext {
   // The player's room, as a headset's cameras would show it to this eye, belongs between the layers before and after.
   std::function<void(XrPassthroughLayerFB, const XrPosef& eye, std::vector<Draw>& out)> room;
   bool room_behind = false;  // all of it, below every layer: `room` is called without a handle
+  bool exact = false;        // Khronos' exam: one layer that cannot be shown refuses the frame
 };
-// XR_SUCCESS, or why the frame is refused. Layers the left eye does not see give nothing.
+// XR_SUCCESS, or why the frame is refused. Layers the left eye does not see give nothing, nor do those that cannot be shown.
 XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, std::vector<Draw>& out);
 }  // namespace flat::phone

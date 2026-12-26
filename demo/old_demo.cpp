@@ -7,10 +7,12 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#include <sys/system_properties.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <thread>
 #include <vector>
 
@@ -68,9 +70,11 @@ struct {
   }
 } g_first;
 
+constexpr int kSide = 100;  // from here on `layer` is a side of a cube
 bool draw(unsigned texture, int layer, int width, int height, Colour background, const std::vector<Square>& squares) {
   glBindFramebuffer(GL_FRAMEBUFFER, g_framebuffer);
-  if (layer < 0) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+  if (layer >= kSide) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer - kSide), texture, 0);
+  else if (layer < 0) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
   else glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, layer);
   CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
   glDisable(GL_SCISSOR_TEST);
@@ -146,6 +150,13 @@ bool play(ANativeActivity* activity) {
   CHECK(eyes && panel && curved && vrapi_GetTextureSwapChainLength(eyes) == 4);
   CHECK(draw(vrapi_GetTextureSwapChainHandle(panel, 0), -1, 128, 64, {1, 0.3f, 0}, {{-1, 0, 1, 1, {1, 1, 1}}}));
   CHECK(draw(vrapi_GetTextureSwapChainHandle(curved, 0), -1, 64, 64, {0, 1, 1}, {{-1, 0, 1, 1, {1, 0, 1}}}));
+
+  // Shown alone, when the tests ask for it: the same sky as demo.cpp's.
+  char show[PROP_VALUE_MAX]{};
+  Chain* sky = __system_property_get("debug.flatdemo.show", show) > 0 && !std::strcmp(show, "cube") ? vrapi_CreateTextureSwapChain3(3, GL_SRGB8_ALPHA8, 64, 64, 1, 1) : nullptr;
+  constexpr Colour sides[]{{0, 1, 0}, {0, 0, 1}, {1, 1, 1}, {0.2f, 0.2f, 0.2f}, {1, 1, 0}, {1, 0, 0}};
+  for (int side = 0; sky && side < 6; ++side)
+    CHECK(draw(vrapi_GetTextureSwapChainHandle(sky, 0), kSide + side, 64, 64, sides[side], {{-1, -1, 1, 0, {1, 0.3f, 0}}, {-0.8f, -1, -0.5f, 1, {0, 1, 1}}}));
 
   Mobile* mobile = nullptr;
   float pressed[2]{};
@@ -237,8 +248,12 @@ bool play(ANativeActivity* activity) {
     // Turned over as the port of Return to Castle Wolfenstein does: OpenGL's first row is the lowest, this layer's the top.
     Matrix place{{{times, 0, 0.5f - 0.5f * times, 0}, {0, -1, 1, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     bent.eye[0] = bent.eye[1] = {curved, 0, curve_rays(head, {0, 2.7f, 0}, 3, 0.4f), {0, 0, 1, 1}, place};
-    const Layer* const layers[]{&world.layer, &right.layer, &left.layer, &bent.layer};
-    const Frame submit{0, 1, std::uint64_t(frame), time, 0, 4, layers};
+    Cube around{world.layer, tracking.head, {}, {0, 0, 0}, {{sky, 0}, {sky, 0}}};
+    around.layer.type = kCube;
+    const Vec x = axis(head, {1, 0, 0}), y = axis(head, {0, 1, 0}), z = axis(head, {0, 0, 1});
+    set_row(around.rays, 0, {x.x, y.x, z.x}), set_row(around.rays, 1, {x.y, y.y, z.y}), set_row(around.rays, 2, {x.z, y.z, z.z}), around.rays.m[3][3] = 1;
+    const Layer* const layers[]{sky ? &around.layer : &world.layer, &right.layer, &left.layer, &bent.layer};
+    const Frame submit{0, 1, std::uint64_t(frame), time, 0, sky ? 1u : 4u, layers};
     CHECK(vrapi_SubmitFrame2(mobile, &submit) == 0);
     CHECK(eglGetCurrentContext() == context);  // the runtime gives it back
     if (frame == 10 || frame % 120 == 0) LOG("frame %lld, head at %.2f %.2f %.2f", frame, head.position.x, head.position.y, head.position.z);

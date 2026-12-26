@@ -64,6 +64,7 @@ struct Layer {
 struct Picture { Layer layer; Motion head; struct { Chain* chain; std::int32_t index; Matrix rays; Rect rect; } eye[2]; };
 struct Curved { Layer layer; Motion head; struct { Chain* chain; std::int32_t index; Matrix rays; Rect rect; Matrix place; } eye[2]; };
 struct Sphere { Layer layer; Motion head; Matrix rays; struct { Chain* chain; std::int32_t index; Rect rect; Matrix place; } eye[2]; };
+struct Cube { Layer layer; Motion head; Matrix rays; XrVector3f offset; struct { Chain* chain; std::int32_t index; } eye[2]; };
 struct Icon { Layer layer; float speed, scale; Chain* chain; std::int32_t index; };
 struct Frame {
   std::uint32_t flags, interval;
@@ -172,7 +173,7 @@ enum EventType { kNothing, kVisible = 2, kHidden, kFocused, kUnfocused };
 #if __LP64__
 static_assert(sizeof(Init) == 48 && sizeof(Mode) == 56 && offsetof(ModeVulkan, queue) == 56);
 static_assert(sizeof(Motion) == 96 && sizeof(Tracking) == 104 && sizeof(Eyes) == 360 && sizeof(Create) == 48);
-static_assert(sizeof(Layer) == 40 && sizeof(Picture) == 328 && sizeof(Curved) == 456 && sizeof(Sphere) == 392 && sizeof(Icon) == 64);
+static_assert(sizeof(Layer) == 40 && sizeof(Picture) == 328 && sizeof(Curved) == 456 && sizeof(Sphere) == 392 && sizeof(Cube) == 248 && sizeof(Icon) == 64);
 static_assert(sizeof(Frame) == 48 && sizeof(OldLayer) == 448 && sizeof(OldFrame) == 1936 && offsetof(OldFrame, layers) == 8);
 static_assert(sizeof(HandInput) == 64 && sizeof(HandPose) == 480 && sizeof(HandSkeleton) == 1360 && sizeof(HandSurface) == 204064);
 static_assert(sizeof(Capabilities) == 48 && sizeof(Controller) == 72 && sizeof(Sampler) == 36);

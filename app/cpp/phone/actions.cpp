@@ -412,11 +412,14 @@ static std::atomic<unsigned> g_shaken{0};
 void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude) {
   const int milliseconds = nanoseconds <= 0 ? 15 : int(std::clamp<std::int64_t>(nanoseconds / 1'000'000, 10, 2000));
   const int strength = int(std::clamp(amplitude, 0.f, 1.f) * 255);
-  if (strength <= 0) return;
-  for (const int hand : hands)
-    if (rig().touched(hand)) PHONE_LOG("the %s hand touched something", hand ? "right" : "left");
   unsigned all = 0;
   for (const int hand : hands) all |= 1u << hand;
+  if (strength <= 0) {  // a vibration takes the place of the last: Meta's newer kits begin one of two seconds, and end it with one of no strength
+    if (g_shaken & all) vibrate(0, 0);
+    return;
+  }
+  for (const int hand : hands)
+    if (rig().touched(hand)) PHONE_LOG("the %s hand touched something", hand ? "right" : "left");
   g_shaken = all;
   vibrate(milliseconds, strength);
 }

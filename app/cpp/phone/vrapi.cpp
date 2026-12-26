@@ -29,6 +29,7 @@ struct Chain {
   std::map<int, Given> given;  // the game's own textures, in place of ours
   jobject surface = nullptr;         // Android's, which a video or a page is drawn on
   std::unique_ptr<phone::BlindSurface> blind;
+  bool cube = false;  // its images have six sides
   Sampler sampler{1, 1, 1, 1, {}, 1};
 };
 }  // namespace flat::vrapi
@@ -213,7 +214,8 @@ Chain* make_chain(std::int64_t format, int width, int height, int levels, int fa
   };
   if (s.vulkan) name(XrSwapchainImageVulkanKHR{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR}, [](const auto& i) { return i.image; });
   else name(XrSwapchainImageOpenGLESKHR{XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR}, [](const auto& i) { return i.image; });
-  PHONE_LOG("VrApi: %d images of %dx%dx%d, format 0x%llx", count, width, height, layers, static_cast<long long>(format));
+  chain->cube = faces == 6;
+  PHONE_LOG("VrApi: %d images of %dx%dx%d%s, format 0x%llx", count, width, height, layers, faces == 6 ? ", six sides" : "", static_cast<long long>(format));
   const auto out = chain.get();
   s.chains.emplace(out, std::move(chain));
   return out;
@@ -236,6 +238,14 @@ std::optional<Inverse> undo(Vec a, Vec b, Vec c) {
   return Inverse{cross(b, c) * (1 / volume), cross(c, a) * (1 / volume), cross(a, b) * (1 / volume)};
 }
 Vec row(const Matrix& m, int i) { return {m.m[i][0], m.m[i][1], m.m[i][2]}; }
+
+// Turns a point of the image into one of the layer, before its scale and offset.
+struct Place {
+  float scale_x, scale_y, x, y;
+  Place(float across, float up, float right, float down) : scale_x(across), scale_y(up), x(right), y(down) {}
+  explicit Place(const Matrix& m) : Place(m.m[0][0], m.m[1][1], m.m[0][2], m.m[1][2]) {}
+  bool valid() const { return std::isfinite(scale_x) && std::isfinite(scale_y) && scale_x != 0 && scale_y != 0; }
+};
 
 class Layers {
  public:
@@ -296,7 +306,11 @@ class Layers {
       }
       case kFlat: {
         const auto& l = reinterpret_cast<const Curved&>(layer);
-        return add_flat(layer, l.head, l.eye[0]);
+        return add_flat(layer, l.head, l.eye[0], &l.eye[0].place);
+      }
+      case kCube: {
+        const auto& l = reinterpret_cast<const Cube&>(layer);
+        return add_cube(layer, l.head, l.eye[0].chain, l.eye[0].index, l.rays, l.offset);
       }
       case kCylinder: return add_cylinder(reinterpret_cast<const Curved&>(layer));
       case kSphere: return add_sphere(reinterpret_cast<const Sphere&>(layer));
@@ -310,8 +324,10 @@ class Layers {
 
   // A plane. Its rays give (s, t, q), where s/q and t/q are the image's: turned
   // round, a point of the image gives a ray, whose length keeps the perspective.
+  // `whole`: which part of the plane the image is, for one that shows a piece of its picture (a film with a half for each eye).
   template <class Eye>
-  void add_flat(const Layer& layer, const Motion& head, const Eye& eye) {
+  void add_flat(const Layer& layer, const Motion& head, const Eye& eye, const Matrix* whole = nullptr) {
+    if (find(eye.chain) && eye.chain->cube) return add_cube(layer, head, eye.chain, eye.index, eye.rays, {});  // Gear VR's first years knew no other kind of layer
     if (!start(layer, eye.chain, eye.index)) return;
     const auto turn = seen(layer, head).orientation;
     const auto ray_row = [&](int i) {
@@ -320,10 +336,12 @@ class Layers {
     };
     const vrapi::Rect& r = eye.rect;
     if (const auto ray = undo(ray_row(0), ray_row(1), ray_row(2))) {
-      const float size = 1 / std::max({length((*ray)(r.x, r.y, 1)), length((*ray)(r.x + r.width, r.y + r.height, 1)), 1e-6f});
-      add_grid(1, 1, project_, {r.x, r.y, r.x + r.width, r.y + r.height}, [&](float s, float t) {
-        return rotate(turn, (*ray)(r.x + r.width * s, r.y + r.height * t, 1) * size);
-      }, draw_.triangles);
+      const auto place = whole && Place(*whole).valid() ? Place(*whole) : Place(1, 1, 0, 0);
+      const auto at = [&](float s, float t) {
+        return (*ray)((r.x + r.width * s - place.x) / place.scale_x, (r.y + r.height * t - place.y) / place.scale_y, 1);
+      };
+      const float size = 1 / std::max({length(at(0, 0)), length(at(1, 1)), 1e-6f});
+      add_grid(1, 1, project_, {r.x, r.y, r.x + r.width, r.y + r.height}, [&](float s, float t) { return rotate(turn, at(s, t) * size); }, draw_.triangles);
     } else {  // every ray gives one point: a colour over everything, as games fade
       const float u = r.x + r.width / 2, v = r.y + r.height / 2;
       add_grid(1, 1, project_, {u, v, u, v}, [&](float s, float t) {
@@ -332,12 +350,34 @@ class Layers {
     }
     finish();
   }
-  // Turns a point of the image into one of the layer, before its scale and offset.
-  struct Place {
-    float scale_x, scale_y, x, y;
-    explicit Place(const Matrix& m) : scale_x(m.m[0][0]), scale_y(m.m[1][1]), x(m.m[0][2]), y(m.m[1][2]) {}
-    bool valid() const { return scale_x != 0 && scale_y != 0; }
-  };
+  // A sky, or a room seen from one place. Its rays are directions, for which each side is a picture; with an offset the player stands beside
+  // the middle, as games do for a scene with a floor.
+  void add_cube(const Layer& layer, const Motion& head, Chain* chain, int index, const Matrix& rays, XrVector3f offset) {
+    if (!find(chain) || !chain->cube) return once("a cube without six sides, of type", layer.type);
+    if (!start(layer, chain, index)) return;
+    const auto ray = undo({rays.m[0][0], rays.m[0][1], rays.m[0][2] - rays.m[0][3]}, {rays.m[1][0], rays.m[1][1], rays.m[1][2] - rays.m[1][3]},
+                          {rays.m[2][0], rays.m[2][1], rays.m[2][2] - rays.m[2][3]});
+    if (!ray) return;
+    const auto turn = seen(layer, head).orientation;
+    const float away = dot(offset, offset);
+    const bool beside = away > 1e-6f && away < 1;
+    const auto picture = draw_;
+    for (int side = 0; side < 6; ++side) {
+      draw_ = picture;
+      draw_.layer = std::uint32_t(side);
+      add_grid(beside ? 16 : 1, beside ? 16 : 1, project_, {0, 0, 1, 1}, [&](float s, float t) {
+        const float x = 2 * s - 1, y = 1 - 2 * t;  // t runs down
+        const XrVector3f sides[]{{1, y, -x}, {-1, y, x}, {x, 1, -y}, {x, -1, y}, {x, y, 1}, {-x, y, -1}};
+        Vec to = sides[side];
+        if (beside) {  // the headset looks up normalize(ray) + offset: which ray meets this point of the side?
+          const float along = dot(to, offset), square = dot(to, to);
+          to = to * ((along + std::sqrt(along * along - square * (away - 1))) / square) - offset;
+        }
+        return rotate(turn, (*ray)(to.x, to.y, to.z));
+      }, draw_.triangles);
+      finish();
+    }
+  }
   // Half a turn is one image wide, a unit of height one image high, and the
   // middle is ahead. The image's first row is on top, whichever graphics API made
   // it: OpenGL's games turn theirs over, by either matrix.
@@ -798,7 +838,7 @@ VRAPI(void) vrapi_SetTextureSwapChainHandle(Chain* chain, int index, unsigned te
   Lock lock(g_lock);
   if (!find(chain) || !texture || index < 0 || !vr().compositor) return;
   auto& now = chain->given[index];  // some games say it every frame
-  if (!now.images || now.texture != texture) now = {vr().compositor->adopt(texture), texture};
+  if (!now.images || now.texture != texture) now = {vr().compositor->adopt(texture, chain->cube), texture};
   if (!now.images) chain->given.erase(index);
 }
 VRAPI(int) vrapi_GetTextureSwapChainSamplerState(Chain* chain, Sampler* out) {
@@ -1140,6 +1180,11 @@ VRAPI(int) vrapi_GetMeshForHand(Mobile* mobile, int side, std::uint32_t* out) { 
 VRAPI(int) _Z17vrapi_GetHandPoseP9ovrMobilejdP18ovrHandPoseHeader_(Mobile* mobile, std::uint32_t id, double at, HandHeader* out) { return vrapi_GetHandPose(mobile, id, at, out); }
 VRAPI(int) _Z21vrapi_GetHandSkeletonP9ovrMobile14ovrHandedness_P22ovrHandSkeletonHeader_(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandSkeleton(mobile, side, out); }
 VRAPI(int) _Z17vrapi_GetHandMeshP9ovrMobile14ovrHandedness_P18ovrHandMeshHeader_(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandMesh(mobile, side, out); }
+VRAPI(int) _Z17vrapi_HandGetPoseP9ovrMobilejdP18ovrHandPoseHeader_(Mobile* mobile, std::uint32_t id, double at, HandHeader* out) { return vrapi_GetHandPose(mobile, id, at, out); }
+VRAPI(int) _Z21vrapi_HandGetSkeletonP9ovrMobilejP22ovrHandSkeletonHeader_(Mobile* mobile, std::uint32_t id, std::uint32_t* out) { return vrapi_HandGetSkeleton(mobile, id, out); }
+VRAPI(int) _Z17vrapi_HandGetMeshP9ovrMobilejP18ovrHandMeshHeader_(Mobile* mobile, std::uint32_t id, std::uint32_t* out) { return vrapi_HandGetMesh(mobile, id, out); }
+VRAPI(int) _Z24vrapi_GetSkeletonForHandP9ovrMobile14ovrHandedness_P22ovrHandSkeletonHeader_(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandSkeleton(mobile, side, out); }
+VRAPI(int) _Z20vrapi_GetMeshForHandP9ovrMobile14ovrHandedness_P18ovrHandMeshHeader_(Mobile* mobile, int side, std::uint32_t* out) { return vrapi_GetHandMesh(mobile, side, out); }
 
 // --- The headset's own screens, which a phone does not have --------------------------------
 VRAPI(bool) vrapi_ShowSystemUI(const Java*, int) { return false; }

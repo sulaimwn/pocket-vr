@@ -555,6 +555,7 @@ if args.demo:
     starts(6)
     sky("demo", "com.flatplay.demo.vulkan", "sky-vulkan")
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
+    sky(push(args.demo[1]), "com.flatplay.demo.vrapi", "sky-vrapi")
     screens()
 if args.unity: unity(args.unity)
 if args.parts: parts(args.parts)

@@ -24,7 +24,7 @@ constexpr std::int64_t kFormats[]{
     VK_FORMAT_B8G8R8A8_UNORM,    VK_FORMAT_R16G16B16A16_SFLOAT,  VK_FORMAT_A2B10G10R10_UNORM_PACK32,
     VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM,
     VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_R16G16_SFLOAT};  // the last for space warp, which is taken and not looked at
-constexpr std::uint32_t kMaxDraws = 32;
+constexpr std::uint32_t kMaxDraws = 96;  // a cube takes six
 constexpr VkDeviceSize kVertexBytes = 512 << 10;
 
 bool depth_format(std::int64_t format) {

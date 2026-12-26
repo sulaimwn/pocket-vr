@@ -122,8 +122,8 @@ class GlesImages final : public Images {
     names_.resize(count ? count : info.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT ? 1 : 3);
     fences_.resize(names_.size());
   }
-  GlesImages(std::shared_ptr<Context> context, GLuint theirs)
-      : context_(std::move(context)), names_{theirs}, fences_(1), array_(false), cube_(false), encode_(false), theirs_(true) {}
+  GlesImages(std::shared_ptr<Context> context, GLuint theirs, bool cube)
+      : context_(std::move(context)), names_{theirs}, fences_(1), array_(false), cube_(cube), encode_(false), theirs_(true) {}
   // A picture of our own.
   GlesImages(std::shared_ptr<Context> context, std::uint32_t width, std::uint32_t height, std::unique_ptr<Pixels> pixels)
       : context_(std::move(context)), names_(1), fences_(1), array_(false), cube_(false), encode_(false), pixels_(std::move(pixels)),
@@ -238,8 +238,8 @@ class GlesImages final : public Images {
     std::lock_guard lock(fence_mutex_);
     if (theirs_) {
       GLint format = 0;
-      glBindTexture(GL_TEXTURE_2D, names_[0]);
-      glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+      glBindTexture(target(), names_[0]);
+      glGetTexLevelParameteriv(cube_ ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
       encode_ = linear(format);
     }
     if (!fences_[index]) return;
@@ -315,16 +315,18 @@ class GlesCompositor final : public Compositor {
   XrResult create_images(const XrSwapchainCreateInfo& info, std::shared_ptr<Images>& out, std::uint32_t count) override {
     if (!count && std::ranges::find(kFormats, info.format) == std::end(kFormats)) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
     const bool cube = info.faceCount == 6 && info.arraySize == 1 && info.width == info.height;
-    if ((info.faceCount != 1 && !cube) || info.sampleCount != 1 ||
-        (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))
+    if ((info.faceCount != 1 && !cube) || !info.sampleCount || (info.createFlags & XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT))
       return XR_ERROR_FEATURE_UNSUPPORTED;
+    // OpenGL ES smooths while it draws into a plain picture (GL_EXT_multisampled_render_to_texture). A game that asks for a smoothed one gets
+    // that: Meta's plug-in goes on without looking whether it got any.
+    if (info.sampleCount != 1) PHONE_LOG("a picture with %u samples a point is made with one", info.sampleCount);
     auto images = std::make_shared<GlesImages>(context_, info, count);
     if (!images->create(info)) return XR_ERROR_RUNTIME_FAILURE;
     out = std::move(images);
     return XR_SUCCESS;
   }
 
-  std::shared_ptr<Images> adopt(std::uint32_t texture) override { return std::make_shared<GlesImages>(context_, texture); }
+  std::shared_ptr<Images> adopt(std::uint32_t texture, bool cube) override { return std::make_shared<GlesImages>(context_, texture, cube); }
 
   jobject create_surface(std::uint32_t width, std::uint32_t height, std::shared_ptr<Images>& out) override {
     auto images = std::make_shared<GlesImages>(context_, width, height);

@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/layers.h"
 
+#include <atomic>
+
 namespace flat::phone {
 namespace {
+template <class... T> bool is_real(float first, T... rest) { return std::isfinite(first) && (std::isfinite(rest) && ...); }
+bool is_real(const XrPosef& p) { return is_real(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w, p.position.x, p.position.y, p.position.z); }
+
 Rect picture(const XrSwapchainSubImage& sub, const LayerImage& image, bool bottom_up) {
   const float x = float(sub.imageRect.offset.x) / image.width, y = float(sub.imageRect.offset.y) / image.height;
   const float w = float(sub.imageRect.extent.width) / image.width, h = float(sub.imageRect.extent.height) / image.height;
@@ -41,17 +46,16 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
   if (!placed) context.space(XR_NULL_HANDLE, eye);  // the head
   if (context.room_behind && context.room) context.room(XR_NULL_HANDLE, eye, out);
 
-  for (std::uint32_t i = 0; i < info.layerCount; ++i) {
-    const auto* header = info.layers[i];
+  const auto add = [&](const XrCompositionLayerBaseHeader* header) -> XrResult {
     if (!header) return XR_ERROR_LAYER_INVALID;
     if (header->type == XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB) {
       if (context.room) context.room(reinterpret_cast<const XrCompositionLayerPassthroughFB*>(header)->layerHandle, eye, out);
-      continue;
+      return XR_SUCCESS;
     }
     XrPosef space;
     if (!context.space(header->space, space)) {
       if (header->space == XR_NULL_HANDLE) return XR_ERROR_HANDLE_INVALID;
-      continue;
+      return XR_SUCCESS;
     }
     Draw draw;
     draw.blend = header->layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
@@ -95,12 +99,16 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
     switch (header->type) {
       case XR_TYPE_COMPOSITION_LAYER_PROJECTION: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerProjection*>(header);
-        if (layer.viewCount != 2 || !layer.views) return XR_ERROR_VALIDATION_FAILURE;
+        if ((context.exact ? layer.viewCount != 2 : !layer.viewCount) || !layer.views) return XR_ERROR_VALIDATION_FAILURE;
         LayerImage other;
         // The right eye is not shown: only its image has to exist.
-        if (!context.image(layer.views[1].subImage.swapchain, other) || other.faces != 1) return XR_ERROR_LAYER_INVALID;
-        const auto& view = layer.views[0];
+        if (context.exact && (!context.image(layer.views[1].subImage.swapchain, other) || other.faces != 1)) return XR_ERROR_LAYER_INVALID;
+        auto view = layer.views[0];
+        // A game that is still choosing how large its pictures are sends them without a size (Unity, while it changes its smoothing).
+        if (auto& r = view.subImage.imageRect; !context.exact && (r.extent.width <= 0 || r.extent.height <= 0) && context.image(view.subImage.swapchain, other))
+          r = {{0, 0}, {std::int32_t(other.width), std::int32_t(other.height)}};
         if (const auto result = use(view.subImage); XR_FAILED(result)) return result;
+        if (!is_real(view.pose) || !is_real(view.fov.angleLeft, view.fov.angleRight, view.fov.angleUp, view.fov.angleDown)) return XR_ERROR_POSE_INVALID;
         // Each picture lies at its own directions; the eye does not move from it.
         const auto turn = in_eye(view.pose).orientation;
         const Projection f(view.fov);
@@ -112,7 +120,8 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_QUAD: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerQuad*>(header);
         if (const auto result = use(layer.subImage); XR_FAILED(result)) return result;
-        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) continue;
+        if (!is_real(layer.pose) || !is_real(layer.size.width, layer.size.height)) return XR_ERROR_POSE_INVALID;
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) return XR_SUCCESS;
         const auto pose = in_eye(layer.pose);
         add_grid(1, 1, project, picture(layer.subImage, image, bottom_up), [&](float s, float t) {
           return pose.position + rotate(pose.orientation, {(s - 0.5f) * layer.size.width, (t - 0.5f) * layer.size.height, 0});
@@ -122,8 +131,9 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerCylinderKHR*>(header);
         if (const auto result = use(layer.subImage); XR_FAILED(result)) return result;
+        if (!is_real(layer.pose) || !is_real(layer.centralAngle, layer.aspectRatio)) return XR_ERROR_POSE_INVALID;
         // Below zero it is upside down: some games turned Android's surfaces over like that, as others give a panel a height below zero.
-        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT || layer.aspectRatio == 0) continue;
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT || layer.aspectRatio == 0) return XR_SUCCESS;
         const auto pose = in_eye(layer.pose);
         // Radius zero or infinite: a cylinder around the eye.
         const bool endless = layer.radius <= 0 || !std::isfinite(layer.radius);
@@ -139,7 +149,9 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerEquirect2KHR*>(header);
         if (const auto result = use(layer.subImage); XR_FAILED(result)) return result;
-        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) continue;
+        // A video player's, before it knows its film.
+        if (!is_real(layer.pose) || !is_real(layer.centralHorizontalAngle, layer.upperVerticalAngle, layer.lowerVerticalAngle)) return XR_ERROR_POSE_INVALID;
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) return XR_SUCCESS;
         const auto pose = in_eye(layer.pose);
         const bool endless = layer.radius <= 0 || !std::isfinite(layer.radius);
         const float radius = endless ? 1 : layer.radius;
@@ -155,7 +167,8 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_EQUIRECT_KHR: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerEquirectKHR*>(header);
         if (const auto result = use(layer.subImage); XR_FAILED(result)) return result;
-        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT || layer.scale.x == 0 || layer.scale.y == 0) continue;
+        if (!is_real(layer.pose) || !is_real(layer.scale.x, layer.scale.y, layer.bias.x, layer.bias.y)) return XR_ERROR_POSE_INVALID;
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT || layer.scale.x == 0 || layer.scale.y == 0) return XR_SUCCESS;
         const auto pose = in_eye(layer.pose);
         const bool endless = layer.radius <= 0 || !std::isfinite(layer.radius);
         const float radius = endless ? 1 : layer.radius;
@@ -167,7 +180,7 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
         };
         const auto [s0, s1] = range(layer.scale.x, layer.bias.x);
         const auto [r0, r1] = range(layer.scale.y, layer.bias.y);
-        if (s0 >= s1 || r0 >= r1) continue;
+        if (s0 >= s1 || r0 >= r1) return XR_SUCCESS;
         const auto& rect = layer.subImage.imageRect;
         const auto u = [&](float s) {
           return (rect.offset.x + (s * layer.scale.x + layer.bias.x) * rect.extent.width) / image.width;
@@ -189,7 +202,8 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_CUBE_KHR: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerCubeKHR*>(header);
         if (!context.image(layer.swapchain, image) || image.faces != 6) return XR_ERROR_LAYER_INVALID;
-        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) continue;
+        if (!is_real({layer.orientation, {}})) return XR_ERROR_POSE_INVALID;
+        if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) return XR_SUCCESS;
         const auto turn = in_eye({layer.orientation, {}}).orientation;
         // Each side as a picture of its own, without an end: it is only looked towards.
         for (int side = 0; side < 6; ++side) {
@@ -204,12 +218,23 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
           }, one.triangles);
           if (!one.triangles.empty()) out.push_back(std::move(one));
         }
-        continue;
+        return XR_SUCCESS;
       }
       default:
         return XR_ERROR_LAYER_INVALID;
     }
     if (!draw.triangles.empty() && draw.images) out.push_back(std::move(draw));
+    return XR_SUCCESS;
+  };
+  // A layer that cannot be shown costs itself, not the frame. Meta's plug-in, which most of Unity's and Unreal's games have, never gets
+  // over a frame that was refused: it shows no picture again. Khronos' exam wants to be told of each.
+  for (std::uint32_t i = 0; i < info.layerCount; ++i) {
+    const auto result = add(info.layers[i]);
+    if (XR_SUCCEEDED(result)) continue;
+    if (context.exact) return result;
+    static std::atomic<std::uint64_t> told{0};  // the last kind and reason
+    const auto type = info.layers[i] ? int(info.layers[i]->type) : 0;
+    if (const auto what = std::uint64_t(std::uint32_t(type)) << 32 | std::uint32_t(-int(result)); told.exchange(what) != what) PHONE_WARN("a layer of type %d is left out: %d", type, int(result));
   }
   return XR_SUCCESS;
 }
