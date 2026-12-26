@@ -145,7 +145,12 @@ final class GamePackages extends PassingPackages {
                 "horizonos.software.horizon_os", "metavr.hardware.controllers", "metavr.hardware.hands"}) HAS.put(name, 0);
         HAS.put("oculus.software.vr.app.hybrid", 2);
     }
-    @Override public boolean hasSystemFeature(String name) { return HAS.containsKey(name) || super.hasSystemFeature(name); }
+    // Its cameras, for a game that can use them (PhoneSettings.room).
+    private boolean names(String name) {
+        if ("com.oculus.feature.PASSTHROUGH".equals(name) && about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures) if (name.equals(f.name)) return true;
+        return false;
+    }
+    @Override public boolean hasSystemFeature(String name) { return HAS.containsKey(name) || names(name) || super.hasSystemFeature(name); }
     @Override public boolean hasSystemFeature(String name, int version) {
         Integer has = HAS.get(name);
         return has != null ? version <= has : super.hasSystemFeature(name, version);

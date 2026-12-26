@@ -26,7 +26,7 @@ final class PhoneSettings {
     boolean climbs;  // the grips reach out, hold on and pull; a tap pokes
     boolean pads;    // the buttons of the profile are there
     boolean leftHanded, takesArrow;
-    boolean room;    // the game is told of a room around the player, for mixed reality
+    int room;        // what the game is told of a room around the player, for mixed reality: 0 nothing, 1 that it can be seen, 2 its walls and furniture, too
     int rate, lines, leftStick;
     int gyro;        // turning the phone turns the view: 0 never, 1 while aiming, 2 always
     int hands;       // what the player holds: 0 the controllers, 1 nothing, 2 the one remote of Gear VR and Oculus Go
@@ -38,7 +38,8 @@ final class PhoneSettings {
     boolean oneHand;         // the whole screen moves the better one
     int finger;      // what one does where the hands are on the screen: Profile.MOVES_HAND and so on
     float slow;
-    private final boolean handsOnly, seesRoom;
+    private final boolean handsOnly;
+    private final int usualRoom;
     private boolean told;
     private boolean plain;             // the profile alone counts, while it is being changed
 
@@ -50,9 +51,11 @@ final class PhoneSettings {
         handsOnly = needs("oculus.software.handtracking") && !game.has("libgodot_android.so");
         // The last one is a game that ended when it was told of no room (scene.cpp): it gets one from now on.
         File missed = new File(context.getDataDir(), "marks.missed");
-        if (missed.delete()) store.edit().putBoolean("room", true).apply();
-        seesRoom = needs("com.oculus.feature.PASSTHROUGH") || GameContext.asksForRoom();
+        if (missed.delete()) store.edit().putInt("roomLevel", 2).apply();
+        // Meta's kits write that a game can do without where it plays both ways.
+        usualRoom = needs(CAMERAS) || GameContext.asksForRoom() ? 2 : names(CAMERAS) ? 1 : 0;
         renew();
+        renewRoom();
         profile = load();
         read();
     }
@@ -63,7 +66,8 @@ final class PhoneSettings {
         store.edit().clear().apply();
         appData = context.getDataDir();
         game = null;
-        handsOnly = seesRoom = false;
+        handsOnly = false;
+        usualRoom = 0;
         this.profile = profile;
         read();
     }
@@ -73,6 +77,13 @@ final class PhoneSettings {
         PackageInfo about = GameContext.about();
         if (about != null && about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures)
             if (feature.equals(f.name) && (f.flags & FeatureInfo.FLAG_REQUIRED) != 0) return true;
+        return false;
+    }
+
+    private static final String CAMERAS = "com.oculus.feature.PASSTHROUGH";
+    private static boolean names(String feature) {
+        PackageInfo about = GameContext.about();
+        if (about != null && about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures) if (feature.equals(f.name)) return true;
         return false;
     }
 
@@ -186,6 +197,14 @@ final class PhoneSettings {
         }
         editor.apply();
     }
+    // Until version 0.1.64 there was a room or none, and that was written down whether or not the player had chosen it.
+    private void renewRoom() {
+        if (!store.contains("room")) return;
+        boolean had = store.getBoolean("room", false);
+        SharedPreferences.Editor editor = store.edit().remove("room");
+        if (had != (usualRoom == 2)) editor.putInt("roomLevel", had ? 2 : 0);
+        editor.apply();
+    }
     private static final String[] SIX = {"throw", "slash", "punch", "block", "bow", "wrist"};  // as hiddenMoves counted them
     // Who had put the buttons elsewhere finds them there, in a profile of the player's own.
     private void keepButtons(boolean gorilla) throws IOException {
@@ -224,7 +243,7 @@ final class PhoneSettings {
         scale = store.getFloat("scale", 1);
         gyro = store.getInt("gyroMode", 0);
         hands = store.getInt("hands", handsOnly ? 1 : game != null && GameContext.takesRemote() ? 2 : 0);
-        room = store.getBoolean("room", seesRoom);
+        room = store.getInt("roomLevel", usualRoom);
         vibration = store.getBoolean("vibration", true);
         padLooks = store.getBoolean("padLooks", true);
         showControls = store.getBoolean("showControls", true);
@@ -277,11 +296,12 @@ final class PhoneSettings {
         }
         SharedPreferences.Editor editor = store.edit().putFloat("lookSpeed", lookSpeed).putFloat("fov", fov).putFloat("height", height)
                 .putFloat("reach", reach).putFloat("pull", pull).putFloat("opacity", opacity).putFloat("scale", scale)
-                .putInt("gyroMode", gyro).putInt("hands", hands).putBoolean("room", room)
+                .putInt("gyroMode", gyro).putInt("hands", hands)
                 .putBoolean("vibration", vibration).putBoolean("padLooks", padLooks).putBoolean("clicks", clicks)
                 .putBoolean("leftHanded", leftHanded).putBoolean("takesArrow", takesArrow)
                 .putFloat("throwStrength", throwStrength).putFloat("wristSpeed", wristSpeed).putFloat("handTilt", handTilt).putFloat("sights", sights)
                 .putBoolean("showControls", showControls).putInt("rate", rate).putInt("lines", lines);
+        if (room == usualRoom) editor.remove("roomLevel"); else editor.putInt("roomLevel", room);
         // Only what is not the profile's: the rest changes with it.
         if (leftStick == usualStick()) editor.remove("leftStick"); else editor.putInt("leftStick", leftStick);
         if (latchGrips == (profile.way(Profile.GRIPS) == 0)) editor.remove("latchGrips"); else editor.putBoolean("latchGrips", latchGrips);
@@ -330,7 +350,8 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.SIGHTS, sights);
         PhoneRuntime.set(PhoneRuntime.MAIN_HAND, leftHanded && hands != 2 ? 0 : 1);
         if (!told && game != null) {  // a game may ask once, and count on it from then on
-            PhoneRuntime.set(PhoneRuntime.SEES_ROOM, room ? 1 : 0);
+            PhoneRuntime.set(PhoneRuntime.SEES_ROOM, room);
+            PhoneRuntime.set(PhoneRuntime.MARKS, GameContext.asksForMarks() ? 1 : 0);
             PhoneRuntime.set(PhoneRuntime.HEADSET, GameContext.headset());
         }
         told = true;

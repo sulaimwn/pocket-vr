@@ -23,6 +23,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 #include "phone/imports.h"
 #include "phone/xr.h"
@@ -94,50 +95,54 @@ const char* missing_font(const char* path) {
 
 class Place {
  public:
-  explicit Place(const char* path) : path_(moved_path(g_homes, path, moved_, sizeof(moved_)) ? moved_ : path) {
-    if (const char* font = path_ == path ? missing_font(path) : nullptr) path_ = font;
-  }
+  explicit Place(const char* path) : path_(moved_path(g_homes, path, moved_, sizeof(moved_)) ? moved_ : path), moves_(path_ != path) {}
   operator const char*() const { return path_; }
 
- private:
+ protected:
   char moved_[PATH_MAX];
   const char* path_;
+  bool moves_;
+};
+struct GamesPlace : Place {
+  explicit GamesPlace(const char* path) : Place(path) {
+    if (const char* font = moves_ ? nullptr : missing_font(path)) path_ = font;
+  }
 };
 
 // The same call with its first path, or the first after a folder's number, led there.
-template <auto F> struct Led;
-template <class R, class... A, R (*F)(const char*, A...)> struct Led<F> {
-  static R call(const char* path, A... rest) { return F(Place(path), rest...); }
+template <class To, auto F> struct Led;
+template <class To, class R, class... A, R (*F)(const char*, A...)> struct Led<To, F> {
+  static R call(const char* path, A... rest) { return F(To(path), rest...); }
 };
-template <class R, class... A, R (*F)(int, const char*, A...)> struct Led<F> {
-  static R call(int folder, const char* path, A... rest) { return F(folder, Place(path), rest...); }
+template <class To, class R, class... A, R (*F)(int, const char*, A...)> struct Led<To, F> {
+  static R call(int folder, const char* path, A... rest) { return F(folder, To(path), rest...); }
 };
 
 // A file that is made comes with its rights, as one more argument.
 template <class Call> int open_file(int flags, va_list rest, Call&& call) {
   return call((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(rest, int) : 0);
 }
-int led_open(const char* path, int flags, ...) {
+template <class To> int led_open(const char* path, int flags, ...) {
   va_list rest;
   va_start(rest, flags);
-  const int out = open_file(flags, rest, [&](int rights) { return ::open(Place(path), flags, rights); });
+  const int out = open_file(flags, rest, [&](int rights) { return ::open(To(path), flags, rights); });
   va_end(rest);
   return out;
 }
-int led_openat(int folder, const char* path, int flags, ...) {
+template <class To> int led_openat(int folder, const char* path, int flags, ...) {
   va_list rest;
   va_start(rest, flags);
-  const int out = open_file(flags, rest, [&](int rights) { return ::openat(folder, Place(path), flags, rights); });
+  const int out = open_file(flags, rest, [&](int rights) { return ::openat(folder, To(path), flags, rights); });
   va_end(rest);
   return out;
 }
-int led_rename(const char* from, const char* to) { return ::rename(Place(from), Place(to)); }
-int led_symlink(const char* to, const char* name) { return ::symlink(Place(to), Place(name)); }
-int led_link(const char* to, const char* name) { return ::link(Place(to), Place(name)); }
+template <class To> int led_rename(const char* from, const char* to) { return ::rename(To(from), To(to)); }
+template <class To> int led_symlink(const char* to, const char* name) { return ::symlink(To(to), To(name)); }
+template <class To> int led_link(const char* to, const char* name) { return ::link(To(to), To(name)); }
 
 // What the game loads itself is made fit as well, before its first use.
-void* led_dlopen(const char* name, int flags) {
-  auto* const library = ::dlopen(Place(name), flags);
+template <class To> void* led_dlopen(const char* name, int flags) {
+  auto* const library = ::dlopen(To(name), flags);
   unsigned long long loaded = 0;
   dl_iterate_phdr([](dl_phdr_info* info, std::size_t, void* out) { return *static_cast<unsigned long long*>(out) = info->dlpi_adds, 1; }, &loaded);
   static std::atomic<unsigned long long> seen{};
@@ -146,15 +151,17 @@ void* led_dlopen(const char* name, int flags) {
 }
 
 // Unity's newer versions open a video by its place.
-media_status_t led_AMediaExtractor_setDataSource(AMediaExtractor* reader, const char* path) { return ::AMediaExtractor_setDataSource(reader, Place(path)); }
+template <class To> media_status_t led_AMediaExtractor_setDataSource(AMediaExtractor* reader, const char* path) {
+  return ::AMediaExtractor_setDataSource(reader, To(path));
+}
 
-#define LED(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&Led<&::name>::call)}
-#define OWN(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&led_##name)}
-const Call kCalls[]{
+#define LED(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&Led<To, &::name>::call)}
+#define OWN(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&led_##name<To>)}
+template <class To> const Call kCalls[]{
     OWN(AMediaExtractor_setDataSource), LED(__open_2), LED(__openat_2), LED(__readlink_chk), LED(access), LED(chdir), LED(chmod), OWN(dlopen), LED(faccessat),
     LED(fchmodat), LED(fopen), LED(fopen64), LED(freopen), LED(freopen64), LED(fstatat), LED(fstatat64), OWN(link), LED(lstat),
-    LED(lstat64), LED(mkdir), LED(mkdirat), OWN(open), Call{"open64", reinterpret_cast<void*>(&::open64), reinterpret_cast<void*>(&led_open)},
-    OWN(openat), Call{"openat64", reinterpret_cast<void*>(&::openat64), reinterpret_cast<void*>(&led_openat)}, LED(opendir), LED(readlink),
+    LED(lstat64), LED(mkdir), LED(mkdirat), OWN(open), Call{"open64", reinterpret_cast<void*>(&::open64), reinterpret_cast<void*>(&led_open<To>)},
+    OWN(openat), Call{"openat64", reinterpret_cast<void*>(&::openat64), reinterpret_cast<void*>(&led_openat<To>)}, LED(opendir), LED(readlink),
     LED(realpath), LED(remove), OWN(rename), LED(rmdir), LED(scandir), LED(scandir64), LED(stat), LED(stat64), LED(statfs), LED(statfs64),
     LED(statvfs), LED(statvfs64), OWN(symlink), LED(truncate), LED(truncate64), LED(unlink), LED(unlinkat), LED(utime), LED(utimensat),
     LED(utimes),
@@ -165,11 +172,18 @@ void set_homes(GameHomes homes) { g_homes = std::move(homes); }
 bool homes_known() { return !g_homes.package.empty(); }
 void adapt_paths(const GameLibrary& library) {
   if (!homes_known()) return;
-  if (const int count = library.replace(kCalls)) PHONE_LOG("%s: %d calls for files adapted", library.name.data(), count);
+  if (const int count = library.replace(kCalls<GamesPlace>)) PHONE_LOG("%s: %d calls for files adapted", library.name.data(), count);
+}
+void adapt_java_paths(const GameLibrary& library) {
+  std::vector<Call> calls;
+  for (const auto& call : kCalls<Place>)
+    if (call.name != "dlopen" && call.name != "AMediaExtractor_setDataSource") calls.push_back(call);
+  if (const int count = library.replace(calls)) PHONE_LOG("Android's %s: %d calls for files adapted", library.name.data(), count);
 }
 #else
 void set_homes(GameHomes) {}
 bool homes_known() { return false; }
 void adapt_paths(const GameLibrary&) {}
+void adapt_java_paths(const GameLibrary&) {}
 #endif
 }  // namespace flat::phone

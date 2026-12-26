@@ -26,4 +26,6 @@ bool moved_path(const GameHomes&, const char* path, char* out, std::size_t room)
 
 // Has the library's calls for files go through that. A font that the phone does not have leads to its plain one.
 void adapt_paths(const GameLibrary&);
+// The same for the two libraries behind Java's own files: a game's Java half writes such places by hand as well.
+void adapt_java_paths(const GameLibrary&);
 }  // namespace flat::phone

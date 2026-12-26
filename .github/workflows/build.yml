@@ -48,12 +48,12 @@ jobs:
       - name: The head and hands, tested on their own
         run: |
           sudo apt-get install -y doctest-dev > /dev/null
-          g++ -std=c++23 -O1 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -I app/cpp -isystem out/openxr/include tests/rig_test.cpp app/cpp/phone/rig.cpp app/cpp/phone/moves.cpp app/cpp/phone/components.cpp app/cpp/phone/hands.cpp app/cpp/phone/room.cpp app/cpp/phone/paths.cpp -o out/rig_test
+          g++ -std=c++23 -O1 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -I app/cpp -isystem out/openxr/include tests/rig_test.cpp app/cpp/phone/rig.cpp app/cpp/phone/moves.cpp app/cpp/phone/components.cpp app/cpp/phone/hands.cpp app/cpp/phone/room.cpp app/cpp/phone/paths.cpp app/cpp/phone/old_rules.cpp -o out/rig_test
           out/rig_test
       - name: The control profiles, tested on their own
         run: |
           javac -cp "out/app/classes:$ANDROID_HOME/platforms/android-36/android.jar" -d out/profile_test tests/ProfileTest.java
-          java -cp out/app/classes:out/profile_test com.flatplay.lab.ProfileTest app/cpp/phone/moves.cpp
+          java -cp out/app/classes:out/profile_test com.flatplay.lab.ProfileTest app/cpp/phone/moves.cpp out/native/demo-unity
       - name: Fingers on the touch controls, and what the head and hands do then
         run: bash tests/touch/run.sh
       - uses: actions/upload-artifact@v4
@@ -78,7 +78,7 @@ jobs:
       - name: Nothing in it that a store would refuse
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree out/pocket-vr.apk --file AndroidManifest.xml > manifest.txt
-          ! grep -E "MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|lab.Orders" manifest.txt
+          ! grep -E "MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SPECIAL_USE|lab.Orders" manifest.txt
   emulator:
     needs: build
     if: "!contains(github.event.head_commit.message, '[build only]')"  # "Play some games" can try such a build

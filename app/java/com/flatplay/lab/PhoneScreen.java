@@ -2,6 +2,7 @@
 package com.flatplay.lab;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Application;
 import android.app.NativeActivity;
 import android.content.Context;
@@ -48,6 +49,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private final PhoneSettings settings;
     private final Feel feel;
     private Activity front;          // the game's screen the player sees
+    private boolean seen;            // there was one
     private Activity activity;       // the one our window is over
     private FrameLayout root;        // our window
     private View words;              // shown until the game's first picture, before VR in a window of their own
@@ -83,7 +85,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (GameContext.game() != null) {
             File outside = GameContext.current().outside();
             PhoneRuntime.homes(GameContext.game().name, outside == null ? "" : outside.getPath(), context.getDataDir().getPath(), context.getApplicationInfo().nativeLibraryDir,
-                    GameContext.game().leadsUnreal() && Extra.ledUnreal(context, outside));
+                    GameContext.game().leadsUnreal() && Extra.ledUnreal(context, outside), GameContext.about().applicationInfo.targetSdkVersion);
         }
         // Before the game runs: a native activity's own thread is at work while Android still makes its screen.
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
@@ -93,9 +95,22 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
     // --- The window ---------------------------------------------------------------
 
+    // A screen that the game has called for, which Android makes a little later.
+    private static volatile long called;
+    static void calls() { called = android.os.SystemClock.uptimeMillis(); }
+    private static boolean awaits() { return called != 0 && android.os.SystemClock.uptimeMillis() - called < 10_000; }
+
+    private boolean quits;
+    /** Whether nothing of the game would be left without the screen that goes. */
+    static boolean leaves() { return instance == null || instance.quits || instance.alive <= 1 && !awaits(); }
+
+    /** Whether the player sees this screen of the game right now. */
+    static boolean shows(String type) { return instance != null && instance.front != null && ClassMaker.parent(instance.front.getClass().getName()).equals(type); }
+
     @Override
     public void onActivityCreated(Activity a, Bundle state) {
         alive++;
+        called = 0;
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
@@ -107,6 +122,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityResumed(Activity a) {
         front = a;
+        if (!seen) Report.step(Running.IN_FRONT);
+        seen = true;
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);  // some load it on a thread of their own
         PhoneRuntime.visible(true);
         wrapInput(a);
@@ -357,7 +374,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         // Not from this thread, which the game can hold up.
         new Thread(() -> {
             // It may only be on its way from one screen to the next.
-            for (int i = 0; i < 10 && !asked; i++) {
+            for (int i = 0; (i < 10 || awaits()) && !asked; i++) {
                 android.os.SystemClock.sleep(100);
                 if (alive > 0) return;
             }
@@ -583,11 +600,14 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
 
             @Override
             public void quit() {
-                Activity a = activity;
                 // A game may never leave its activity: end it as swiping it away would.
                 end(true);
+                quits = true;
                 closeMenu();
-                if (a != null) a.finishAndRemoveTask();
+                for (ActivityManager.AppTask task : context.getSystemService(ActivityManager.class).getAppTasks()) {
+                    android.content.Intent first = task.getTaskInfo().baseIntent;
+                    if (first.getComponent() != null && first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) task.finishAndRemoveTask();
+                }
             }
 
             @Override

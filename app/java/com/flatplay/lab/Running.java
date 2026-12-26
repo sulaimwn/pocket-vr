@@ -30,6 +30,30 @@ final class Running {
         }
     }
 
+    // Android starts a screen once more when its process ends before the player saw it, without a pause and without an end. So a process
+    // that nobody asked for, soon after one that got no further, is not begun.
+    static final String IN_FRONT = "the game's screen is in front";
+    private static File asked(File appData) { return new File(appData, "files/game.asked"); }
+    /** The next process is one that the library or the game itself wants. */
+    static void ask(File appData) { note(asked(appData)); }
+    static boolean repeats(File appData) {
+        boolean wanted = asked(appData).delete();
+        return !wanted && last(appData) != 0 && System.currentTimeMillis() - since(appData) < 15_000 && !Report.read(appData).contains(IN_FRONT);
+    }
+
+    private static File anew_(File appData) { return new File(appData, "files/game.anew"); }
+    /** The game wants to be started again, by the library. Only this app can write such a note, and anybody could call the library. */
+    static void anew(File appData) { note(anew_(appData)); }
+    static boolean isAnew(File appData) { return anew_(appData).delete(); }
+
+    private static void note(File file) {
+        try {
+            file.createNewFile();
+        } catch (IOException ignored) {
+            // Then it was not asked.
+        }
+    }
+
     static void begin(File appData) {
         over(appData).delete();
         try {

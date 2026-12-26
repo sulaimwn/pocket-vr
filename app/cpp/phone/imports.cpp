@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "phone/game_gles.h"
+#include "phone/old_rules.h"
 #include "phone/paths.h"
 #include "phone/runtime.h"
 #include "phone/xr.h"
@@ -144,9 +145,20 @@ void adapt_game(const char* folder) {
     const auto library = GameLibrary::read(*info, path.substr(home.size()));
     adapt_graphics(library);
     adapt_paths(library);
+    if (homes_known()) adapt_rules(library);
     if (through_a_layer()) library.replace("getenv", reinterpret_cast<void*>(&getenv), reinterpret_cast<void*>(&phones_getenv));
     return 0;
   }, &directory);
+#endif
+}
+
+void adapt_java() {
+#if defined(__LP64__) && FLAT_LAB
+  dl_iterate_phdr([](dl_phdr_info* info, std::size_t, void*) {
+    const std::string_view path = info->dlpi_name ? info->dlpi_name : "";
+    if (path.ends_with("/libjavacore.so") || path.ends_with("/libopenjdk.so")) adapt_java_paths(GameLibrary::read(*info, path.substr(path.rfind('/') + 1)));
+    return 0;
+  }, nullptr);
 #endif
 }
 }  // namespace flat::phone

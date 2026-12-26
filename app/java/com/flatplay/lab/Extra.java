@@ -32,27 +32,37 @@ final class Extra {
     private static final String FILE = "((?:(?!\\.\\.?/)[^/]+/)*(?!\\.\\.?$)[^/]+)";
     private static final Pattern PLACE = Pattern.compile("(?:.*/)?obb/([\\w.]+)/" + FILE, Pattern.CASE_INSENSITIVE), INSIDE = Pattern.compile(FILE);
     private static final Pattern LOOSE = Pattern.compile("(?:.*/)?obb/[^/]+", Pattern.CASE_INSENSITIVE);
+    // The game's other folder there, for what it saves or fetches: levels, songs, saves from a headset.
+    private static final Pattern OWN = Pattern.compile("(?:.*/)?data/([\\w.]+)/files/" + FILE, Pattern.CASE_INSENSITIVE);
+    private static final Pattern NAMED = Pattern.compile("(?:.*/)?[a-z_]\\w*(?:\\.\\w+)+/.+", Pattern.CASE_INSENSITIVE);
 
     private final String name, game;     // its place in the folder, and whose that is, both as the file has them
     private final String kind, version;  // main or another, and the digits after it; null when its name does not say
+    private final boolean own;           // it goes to the other folder
 
-    private Extra(String name, String game, String kind, String version) {
+    private Extra(String name, String game, String kind, String version) { this(name, game, kind, version, false); }
+    private Extra(String name, String game, String kind, String version, boolean own) {
         this.name = name;
         this.game = game;
         this.kind = kind;
         this.version = version;
+        this.own = own;
     }
 
     /** By its name alone, or its place in an archive; null for any other file. */
     static Extra of(String name) {
         if (name == null) return null;
-        Matcher m = NAME.matcher(last(name)), place = PLACE.matcher(name);
+        Matcher m = NAME.matcher(last(name)), place = PLACE.matcher(name), own = OWN.matcher(name);
+        if (own.matches()) return new Extra(own.group(2), own.group(1), null, null, true);
         if (m.matches()) return new Extra(plain(name), m.group(3), m.group(1).toLowerCase(Locale.ROOT), m.group(2));
         return place.matches() ? new Extra(place.group(2), place.group(1), null, null) : null;
     }
 
     /** Anything in such a folder. */
-    static boolean isData(String name) { return PLACE.matcher(name).matches() || isLoose(name); }
+    static boolean isData(String name) { return PLACE.matcher(name).matches() || OWN.matcher(name).matches() || isLoose(name); }
+
+    /** In a folder with a name like a game's, which may be one that is here. */
+    static boolean isNamed(String name) { return NAMED.matcher(name).matches(); }
 
     /** In a folder for these, without one for the game. */
     static boolean isLoose(String name) { return LOOSE.matcher(name).matches(); }
@@ -67,6 +77,8 @@ final class Extra {
 
     /** One in a folder that is called like the game, wherever that is; null for any other. */
     static Extra within(String place, Game game) {
+        Matcher own = OWN.matcher(place);
+        if (own.matches() && own.group(1).equalsIgnoreCase(game.name)) return of(place);
         String home = "/" + game.name.toLowerCase(Locale.ROOT) + "/";
         int at = ("/" + place).toLowerCase(Locale.ROOT).indexOf(home);
         return at < 0 ? null : of(place.substring(at + home.length() - 1), game);
@@ -104,6 +116,11 @@ final class Extra {
     static File folder(Context context, String game) {
         File outside = context.getExternalFilesDir(null);
         return outside == null ? null : new File(outside, "games/" + game + "/obb");
+    }
+
+    private static File own(Context context, String game) {
+        File outside = context.getExternalFilesDir(null);
+        return outside == null ? null : new File(outside, "games/" + game + "/files");
     }
 
     private static File unreals(String game) { return new File(Environment.getExternalStorageDirectory(), "obb/" + game); }
@@ -175,13 +192,15 @@ final class Extra {
         unreals(game).delete();  // only when nothing is left in it
     }
 
-    /** Copies that were cut short when Android ended this app. Not while a game is being added. */
-    static void clean(Context context) {
+    /** Copies that were cut short when Android ended this app, and whether there were any. Not while a game is being added. */
+    static boolean clean(Context context) {
+        boolean cut = false;
         for (Game game : Game.every(context.getDataDir())) {
             File folder = folder(context, game.name);
             File[] halves = folder == null ? null : folder.listFiles(file -> file.getName().endsWith(HALF));
-            if (halves != null) for (File half : halves) half.delete();
+            if (halves != null) for (File half : halves) cut |= half.delete();
         }
+        return cut;
     }
 
     // The name may have other letters large or small than the game's, or go on after it (main.<package>.part0.obb).
@@ -198,11 +217,11 @@ final class Extra {
     Game add(Context context, InputStream source, Importer.Progress progress) throws IOException, Importer.Refused {
         Game to = target(context);
         if (to == null) throw new Importer.Refused("This data file belongs to a game that is not here yet (" + game + "). Add the game's APK first, then this file.");
-        File folder = folder(context, to.name);
+        File folder = own ? own(context, to.name) : folder(context, to.name);
         // Games look for exactly their own name.
         File file = new File(folder, kind == null || !to.name.equalsIgnoreCase(game) ? name : kind + "." + (version == null ? "" : version + ".") + to.name + ".obb");
         if (folder == null || !file.getParentFile().isDirectory() && !file.getParentFile().mkdirs()) throw new IOException("the phone's storage cannot be used");
-        File part = new File(file.getPath() + HALF);
+        File part = new File(own ? new File(folder(context, to.name).getParentFile(), last(name) + HALF).getPath() : file.getPath() + HALF);
         try (FileOutputStream out = new FileOutputStream(part)) {
             Importer.copy(source, out, progress);
             Game.sync(out);
@@ -210,6 +229,7 @@ final class Extra {
             part.delete();
             throw e;
         }
+        if (own && file.isFile()) file.renameTo(new File(file.getPath() + ".before"));  // it may be a save
         if (!part.renameTo(file)) throw new IOException("the data file cannot be stored");
         if (kind != null && number() != 0 && number() == version(context, to)) {
             tidy(folder);

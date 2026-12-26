@@ -17,5 +17,15 @@ public final class Start extends Application {
     @Override public final void onCreate() {
         super.onCreate();
         ORDER.add("created");
+        if (told().equals("quit")) System.exit(1);  // before anybody saw it
+    }
+
+    /** What the test wants: setprop debug.flatdemo.do restart, or quit. */
+    public static String told() {
+        try (java.util.Scanner in = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.flatdemo.do"}).getInputStream())) {
+            return in.hasNextLine() ? in.nextLine().trim() : "";
+        } catch (java.io.IOException e) {
+            return "";
+        }
     }
 }

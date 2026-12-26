@@ -38,8 +38,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Consumer;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -97,6 +99,8 @@ final class Importer {
             games.mkdirs();
             BUSY.lock();
             finish(games);
+            // Android would read nothing of an archive in which one name begins with "/" or has "..". No file is written by such a name here.
+            if (Build.VERSION.SDK_INT >= 34) dalvik.system.ZipPathValidator.clearCallback();
         }
 
         /** A game's file, or an archive with games and their data. Null for one that waits for the rest of its game. */
@@ -138,6 +142,7 @@ final class Importer {
 
         private Game addAll(File archive, List<String> inside, Progress progress, Game owner) throws IOException, Refused {
             Game last = null, game = owner;
+            List<Game> here = new ArrayList<>();
             Refused first = null;
             boolean joined = false;
             try (ZipFile zip = new ZipFile(archive)) {
@@ -148,7 +153,7 @@ final class Importer {
                         if (!game_ && !joined) {  // the data that follows is for a game that must be here by then
                             joined = true;
                             Game whole = join(false);
-                            if (whole != null) last = game = whole;
+                            if (whole != null) here.add(last = game = whole);
                         }
                         try (InputStream in = zip.getInputStream(zip.getEntry(as))) {
                             Extra extra = game_ ? null : Extra.of(name);
@@ -157,9 +162,11 @@ final class Importer {
                                 if (game == null) continue;  // it was refused
                                 extra = Extra.of(name, game);
                             }
+                            for (Game one : here) if (extra == null && !game_) extra = Extra.within(name, one);
+                            if (extra == null && !game_) continue;  // it has to do with none of them
                             Game one = extra != null ? extra.add(context, in, progress) : add(in, progress);
                             if (one != null) last = one;
-                            if (one != null && extra == null) game = one;
+                            if (one != null && extra == null) here.add(game = one);
                         }
                     } catch (Refused e) {  // the rest may be fine
                         if (first == null) first = e;
@@ -346,20 +353,20 @@ final class Importer {
         boolean isForOthers(String kind) { return processor() != null && !isFor(kind); }
     }
 
-    /** Puts right what an update left behind when Android ended this app halfway. */
-    static void recover(Context context) {
-        if (!BUSY.tryLock()) return;  // a game is being added right now
+    /** Puts right what was left behind when Android ended this app halfway. Whether a file was on its way in. */
+    static boolean recover(Context context) {
+        if (!BUSY.tryLock()) return false;  // a game is being added right now
         try {
-            finish(Game.all(context.getDataDir()));
-            Extra.clean(context);
+            return finish(Game.all(context.getDataDir())) | Extra.clean(context);
         } finally {
             BUSY.unlock();
         }
     }
 
-    private static void finish(File games) {
+    private static boolean finish(File games) {
+        boolean cut = false;
         File[] all = games.listFiles();
-        if (all == null) return;
+        if (all == null) return false;
         for (File left : all) {
             String name = left.getName();
             if (name.startsWith(REPLACED)) {
@@ -373,8 +380,10 @@ final class Importer {
                 delete(left);
             } else if (name.startsWith(INCOMING)) {
                 delete(left);
+                cut = true;
             }
         }
+        return cut;
     }
 
     /** Makes a game of what is in `incoming`: its base, and the parts it came with. */
@@ -408,7 +417,7 @@ final class Importer {
 
     /** The games and data files in an archive, games first; empty for a game's own file. */
     private static List<String> inside(File file, Game owner) {
-        List<String> games = new ArrayList<>(), extras = new ArrayList<>(), loose = new ArrayList<>();
+        List<String> games = new ArrayList<>(), extras = new ArrayList<>(), loose = new ArrayList<>(), named = new ArrayList<>();
         try (ZipFile zip = new ZipFile(file)) {
             if (zip.getEntry("AndroidManifest.xml") != null) return games;
             for (ZipEntry entry : Collections.list(zip.entries())) {
@@ -419,12 +428,14 @@ final class Importer {
                 else if (Extra.of(name) != null) extras.add(as);
                 else if (Extra.isLoose(name)) loose.add(as);
                 else if (owner != null && Extra.within(name, owner) != null) extras.add(as);
+                else if (Extra.isNamed(name)) named.add(as);
             }
         } catch (IOException e) {
             return games;  // it is said later what this is not
         }
         games = ofOneKind(games);
         if (games.size() == 1 || owner != null || areParts(games)) extras.addAll(loose);  // whose they are is clear
+        if (!games.isEmpty()) extras.addAll(named);  // a headset has a game's further files in a folder with its name
         games.addAll(extras);
         return games;
     }
@@ -492,7 +503,9 @@ final class Importer {
         PackageInfo info = packages.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES | PackageManager.GET_META_DATA);
         if (info == null || info.applicationInfo == null) {
             int wanted = needs(packages, apk);
-            throw new Refused(wanted > Build.VERSION.SDK_INT ? "This game needs a newer Android than your phone has (API " + wanted + ")." : "This is not a game file Android can read. It may be damaged: download it again.");
+            String known = Archives.why(apk);
+            throw new Refused(wanted > Build.VERSION.SDK_INT ? "This game needs a newer Android than your phone has (API " + wanted + ")." : known != null ? known
+                    : "This is not a game file Android can read. It may be damaged: download it again.");
         }
         name(info.applicationInfo, apk, parts);
         return info;
@@ -536,8 +549,8 @@ final class Importer {
     private static void describe(Context context, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = context.getPackageManager().getApplicationLabel(info.applicationInfo);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info), wantsExtra(info),
-                libraries(info, wide(context)).containsKey(Names.OLD) || libraries(info, NARROW).containsKey(Names.OLD), asksBroker(info, wide(context)), movesByArms(info), prepared);
+                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info, new File(home, "lib")), wantsExtra(info),
+                libraries(info, wide(context)).containsKey(Names.OLD) || libraries(info, NARROW).containsKey(Names.OLD), asksBroker(info, wide(context)), movesByArms(info), namesShared(info), prepared);
     }
 
     // The names in a Unity game's own code. Gorilla Tag's way to move is free for all to use, and hundreds of games do.
@@ -554,6 +567,33 @@ final class Importer {
             }
         }
         return false;
+    }
+
+    // Places in the phone's storage that all apps share, but not a game's own folder there. Its code has them in letters of one byte or of two.
+    private static final Pattern SHARED = Pattern.compile("(?:/sdcard|/storage/emulated(?:/0|/legacy)?+)(?!/Android/)");
+    private static boolean namesShared(PackageInfo info) throws IOException {
+        for (File apk : apks(info)) try (ZipFile zip = new ZipFile(apk)) {
+            for (String file : CODE) {
+                ZipEntry code = zip.getEntry(file);
+                if (code == null) continue;
+                try (InputStream in = zip.getInputStream(code)) {
+                    if (namesShared(in)) return true;
+                }
+            }
+        }
+        return false;
+    }
+    static boolean namesShared(InputStream in) throws IOException {
+        byte[] piece = new byte[1 << 16];
+        StringBuilder text = new StringBuilder();
+        for (int n = in.read(piece); ; n = in.read(piece)) {
+            for (int i = 0; i < n; i++) if (piece[i] != 0) text.append((char) (piece[i] & 0xff));
+            int whole = n < 0 ? text.length() : Math.max(0, text.length() - 64);  // what begins later is looked at with the next piece
+            Matcher m = SHARED.matcher(text);
+            if (m.find() && m.start() < whole) return true;
+            if (n < 0) return false;
+            text.delete(0, whole);
+        }
     }
 
     /** Khronos' loader inside one of the game's own libraries. The engines most games are made with keep it apart. */
@@ -595,9 +635,12 @@ final class Importer {
         }
         return names;
     }
-    private static Map<String, String> names(Context context, PackageInfo info) throws IOException {
+    private static Map<String, String> names(Context context, PackageInfo info, File unpacked) throws IOException {
         Set<String> wide = libraries(info, wide(context)).keySet();
-        return wide.isEmpty() ? Names.of(libraries(info, NARROW).keySet(), true) : Names.of(wide, false);
+        if (wide.isEmpty()) return Names.of(libraries(info, NARROW).keySet(), true);
+        Map<String, String> names = Names.of(wide, false);
+        if (!wide.contains(Names.SYSTEM) && Names.isNeeded(unpacked, Names.SYSTEM)) names.put(Names.SYSTEM, Names.NO_SYSTEM);
+        return names;
     }
 
     /** For a game that was added by an older version of this app: what that did not keep. */
@@ -610,18 +653,24 @@ final class Importer {
     private static final String[] LIBRARIES_OF_OTHERS = {"com.google.", "com.android.", "android", "com.facebook.", "com.unity3d.services.", "com.unity3d.ads.",
             "com.applovin.", "com.ironsource.", "com.vungle.", "com.chartboost.", "com.amazon.", "com.onesignal."};
     private static List<String> parts(ComponentInfo[] all, String without) {
-        List<String> own = new ArrayList<>(), others = new ArrayList<>();
+        List<String> own = new ArrayList<>(), others = new ArrayList<>(), apart = new ArrayList<>();
         if (all != null) for (ComponentInfo part : all) {
             if (part instanceof ActivityInfo && ((ActivityInfo) part).targetActivity != null) continue;  // another name for one of the others
-            if (part.name.equals(without) || own.contains(part.name) || others.contains(part.name)) continue;
+            if (part.name.equals(without) || own.contains(part.name) || others.contains(part.name) || apart.contains(part.name)) continue;
             // Unreal has services that prepare its pictures, each in a process of its own. Without them it does that itself; in the
-            // game's process they would be in its way.
-            if (part instanceof ServiceInfo && part.processName != null && !part.processName.equals(part.applicationInfo.processName)) continue;
+            // game's process they would be in its way, as a browser's would. Others set a game up: they come last, if there is a place.
+            if (part instanceof ServiceInfo && part.processName != null && !part.processName.equals(part.applicationInfo.processName)) {
+                boolean alone = (((ServiceInfo) part).flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0 || part.name.startsWith("com.epicgames.");
+                for (String browser : new String[] {"org.mozilla.", "org.chromium."}) alone |= part.name.startsWith(browser);
+                if (!alone) apart.add(part.name);
+                continue;
+            }
             boolean library = false;
             for (String other : LIBRARIES_OF_OTHERS) library |= part.name.startsWith(other);
             (library ? others : own).add(part.name);
         }
         own.addAll(others);
+        own.addAll(apart);
         return own;
     }
 
@@ -644,13 +693,14 @@ final class Importer {
         Map<String, File> names = libraries(info, wide(context));
         if (names.isEmpty()) {
             Map<String, File> narrow = libraries(info, NARROW);
-            if (narrow.isEmpty()) throw new Refused("This game has no code for this phone.");
-            if (!new File(context.getApplicationInfo().nativeLibraryDir, Names.TRANSLATOR).exists())
+            // Android itself runs what has none at all.
+            if (narrow.isEmpty() && !libraries(info, "lib/").isEmpty()) throw new Refused("This game has no code for this phone.");
+            if (!narrow.isEmpty() && !new File(context.getApplicationInfo().nativeLibraryDir, Names.TRANSLATOR).exists())
                 throw new Refused("This is a 32-bit game, which this version of Pocket VR cannot play.");
             // The translator guards memory by the pages of 4 KB that 32-bit code counts on.
-            if (android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) != 4096)
+            if (!narrow.isEmpty() && Os.sysconf(OsConstants._SC_PAGESIZE) != 4096)
                 throw new Refused("This is a 32-bit game. It needs a phone whose memory has pages of 4 KB, and this one's are larger.");
-            if (!narrow.containsValue(apk)) throw new Refused("This is a 32-bit game in several files, which Pocket VR cannot play yet.");  // the translator reads the first
+            if (!narrow.isEmpty() && !narrow.containsValue(apk)) throw new Refused("This is a 32-bit game in several files, which Pocket VR cannot play yet.");  // the translator reads the first
         }
         boolean prepared = names.containsKey("libventure_phone_runtime.so");
         File libraries = new File(folder, "lib");

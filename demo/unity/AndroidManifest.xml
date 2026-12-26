@@ -7,6 +7,8 @@
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <application android:name=".Start" android:label="@string/app_name" android:theme="@style/Look">
         <meta-data android:name="demo.word" android:value="seven" />
         <activity android:name="com.unity3d.player.UnityPlayerActivity" android:exported="true"
@@ -20,7 +22,15 @@
             </intent-filter>
         </activity>
         <activity android:name=".Answer" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".Panel" android:exported="true" android:taskAffinity="com.flatplay.demo.unity.panel">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.oculus.intent.category.2D" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".Phoenix" android:process=":phoenix" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".Helper" />
+        <service android:name=".Setup" android:process=":setup" android:foregroundServiceType="specialUse" />
         <provider android:name=".Before" android:authorities="com.flatplay.demo.unity.before" android:exported="false" />
     </application>
 </manifest>

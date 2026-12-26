@@ -32,6 +32,9 @@ import android.widget.TextView;
 
 import com.flatplay.demo.unity.Answer;
 import com.flatplay.demo.unity.Helper;
+import com.flatplay.demo.unity.Panel;
+import com.flatplay.demo.unity.Phoenix;
+import com.flatplay.demo.unity.Setup;
 import com.flatplay.demo.unity.Start;
 
 import java.io.File;
@@ -142,6 +145,41 @@ public class UnityPlayerActivity extends Activity {
             getSystemService(Vibrator.class).vibrate(VibrationEffect.createOneShot(20, 100));
             return true;
         });
+        check("settings for everybody to read", () -> getSharedPreferences("old", 1) != null);
+        check("a link from headset to headset", () -> {
+            android.net.ConnectivityManager net = getSystemService(android.net.ConnectivityManager.class);
+            android.net.ConnectivityManager.NetworkCallback back = new android.net.ConnectivityManager.NetworkCallback();
+            net.requestNetwork(new android.net.NetworkRequest.Builder().build(), back);
+            net.unregisterNetworkCallback(back);
+            return true;
+        });
+        // An emulator's ARM layer does not show Android's own half of Java to the app (imports.cpp).
+        if (Build.SUPPORTED_ABIS[0].startsWith("arm")) check("its files by the place on a headset", () -> {
+            File there = new File("/sdcard/Android/data/" + name + "/files/saved");
+            try (java.io.FileInputStream in = new java.io.FileInputStream(there); java.io.RandomAccessFile again = new java.io.RandomAccessFile(there, "rw")) {
+                return there.exists() && there.length() == 1 && in.read() == 7 && again.read() == 7
+                        && Arrays.asList(new File("/storage/emulated/0/Android/data/" + name + "/files").list()).contains("saved");
+            }
+        });
+        check("the headset's own library", () -> {
+            System.loadLibrary("nsdk");
+            return sound() == -1;
+        });
+        check("several screens at once", () -> {
+            startActivities(new Intent[] {new Intent(this, Answer.class)});
+            return startActivityIfNeeded(new Intent(this, Answer.class), 78);
+        });
+        check("work with a process of its own", () -> startForegroundService(new Intent(this, Setup.class)) != null);
+        read = packages.hasSystemFeature(PackageManager.FEATURE_WEBVIEW) ? null : "no web pages here";
+        if (read == null) check("a web page", () -> {
+            web = new android.webkit.WebView(this);
+            web.getSettings().setJavaScriptEnabled(true);
+            web.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override public void onPageFinished(android.webkit.WebView view, String page) { view.evaluateJavascript("document.title + navigator.userAgent.length", got -> read = got); }
+            });
+            web.loadDataWithBaseURL("https://demo.example/", "<title>a page</title>", "text/html", "utf-8", null);
+            return true;
+        });
         check("a loader of its classes", () -> getClassLoader().loadClass("com.unity3d.player.UnityPlayerActivity") == UnityPlayerActivity.class);
         check("a dialog", () -> {
             new AlertDialog.Builder(this).setMessage("a question").setPositiveButton("yes", null).show().dismiss();
@@ -184,13 +222,33 @@ public class UnityPlayerActivity extends Activity {
         if (request == 77 && data != null) answer = data.getIntExtra("answer", 0);
     }
 
+    private static native int sound();  // demo/nsdk.cpp
+    private android.webkit.WebView web;
+    private String read;
+
+    private boolean away, back;
+    /** To its flat screen through a headset's Home, and back (Panel). */
+    private void visit() {
+        away = true;
+        PendingIntent panel = PendingIntent.getActivity(this, 0, new Intent(Intent.ACTION_MAIN).setClass(this, Panel.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).putExtra("extra_launch_in_home_pending_intent", panel));
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        back |= intent.getBooleanExtra("back", false);
+    }
+
     private int waits;
     private void done(boolean microphone) {
+        if (!away) visit();
         // Android delivers these when it has time, which just after its start can take a while.
-        if (!(heard && Helper.stopped && answer == 7) && ++waits < 80) {
+        if (!(heard && Helper.stopped && answer == 7 && back && Setup.done && read != null) && ++waits < 160) {
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> done(microphone), 250);
             return;
         }
+        check("its flat screen, and the way back to VR", () -> back);
+        check("the work with a process of its own", () -> Setup.done);
+        check("a web page, which says " + read, () -> read != null && !read.startsWith("\"a page0"));
         check("its service at work, which says " + helper, () -> "com.flatplay.demo.unity.Helper: from the game, 3, true".equals(helper));
         check("its service stopped by itself", () -> Helper.stopped);
         check("a message to itself", () -> heard);
@@ -198,8 +256,16 @@ public class UnityPlayerActivity extends Activity {
         String told = held + " checks held, " + failed + " failed, microphone " + (microphone ? "allowed" : "refused");
         Log.i("FlatDemo", told);
         if (words != null) words.setText(told);
+        String command = getIntent().getStringExtra("command");
+        if (command != null) Log.i("FlatDemo", "started anew with " + command);
+        else if (Start.told().equals("restart")) {
+            java.util.ArrayList<Intent> all = new java.util.ArrayList<>();
+            all.add(packages().getLaunchIntentForPackage(getPackageName()).putExtra("command", "a word for the next time"));
+            startActivity(new Intent(this, Phoenix.class).putParcelableArrayListExtra("phoenix_restart_intents", all).putExtra("phoenix_main_process_pid", android.os.Process.myPid()));
+        }
     }
 
+    private PackageManager packages() { return getPackageManager(); }
     @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); }
     @Override public void onBackPressed() { Log.i("FlatDemo", "asked to go back"); }
 }

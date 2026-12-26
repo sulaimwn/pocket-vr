@@ -24,11 +24,14 @@ import dalvik.system.PathClassLoader;
  */
 public final class GameFactory extends AppComponentFactory {
     private static Game game;
+    static boolean repeated;  // Android wants to open a game again that has just ended by itself (GameActivity)
 
     @Override
     public ClassLoader instantiateClassLoader(ClassLoader ours, ApplicationInfo app) {
         if (!Application.getProcessName().endsWith(Game.PROCESS)) return ours;
         File data = new File(app.dataDir);
+        repeated = Running.repeats(data);
+        if (repeated) return ours;  // the report stays as the first one left it
         Report.begin(data);
         Running.begin(data);
         game = Game.selected(data);

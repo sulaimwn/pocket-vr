@@ -7,6 +7,11 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 import java.util.TreeMap;
@@ -20,6 +25,8 @@ import java.util.TreeMap;
 final class Names {
     static final String LOADER = "libopenxr_loader.so", OLD = "libvrapi.so", ABSENT = "libabsent.so",
             TRANSLATED = "libventure_a32_stub.so", TRANSLATOR = "libventure_a32.so";
+    /** Of the headset itself, which newer games are linked with. Ours is put there for these alone: others look whether it is there. */
+    static final String SYSTEM = "libhzos.meta.so", NO_SYSTEM = "libhzos_absent.so";
 
     private Names() {}
 
@@ -41,6 +48,51 @@ final class Names {
         if (libraries.contains("libovravatarloader.so")) names.put("libovravatarloader.so", ABSENT);
         if (libraries.contains("libInteractionSdk.so")) names.put("libossdk.oculus.so", ABSENT);  // others go without
         return names;
+    }
+
+    /** Whether one of the libraries in this folder does not load without `library`. */
+    static boolean isNeeded(File folder, String library) {
+        File[] all = folder.listFiles((home, name) -> name.endsWith(".so"));
+        if (all != null) for (File one : all) try (RandomAccessFile in = new RandomAccessFile(one, "r")) {
+            if (needs(in, library)) return true;
+        } catch (IOException | RuntimeException strange) {
+            // Android will say what is wrong with it.
+        }
+        return false;
+    }
+
+    // What a 64-bit library asks Android for by name (DT_NEEDED).
+    private static boolean needs(RandomAccessFile in, String library) throws IOException {
+        ByteBuffer head = read(in, 0, 64);
+        if (head.getInt(0) != 0x464c457f || head.get(4) != 2) return false;
+        int count = head.getShort(56) & 0xffff, size = head.getShort(54) & 0xffff;
+        ByteBuffer parts = read(in, head.getLong(32), count * size), list = null;
+        for (int i = 0; i < count; i++) if (parts.getInt(i * size) == 2) list = read(in, parts.getLong(i * size + 8), (int) parts.getLong(i * size + 32));
+        if (list == null) return false;
+        long words = 0, length = 0;
+        for (int at = 0; at + 16 <= list.limit() && list.getLong(at) != 0; at += 16) {
+            if (list.getLong(at) == 5) words = list.getLong(at + 8);
+            if (list.getLong(at) == 10) length = list.getLong(at + 8);
+        }
+        long place = -1;  // in the file, of what Android will have in memory there
+        for (int i = 0; i < count; i++) {
+            long from = parts.getLong(i * size + 16);
+            if (parts.getInt(i * size) == 1 && words >= from && words < from + parts.getLong(i * size + 32)) place = words - from + parts.getLong(i * size + 8);
+        }
+        if (place < 0 || length <= 0 || length > 64 << 20) return false;
+        byte[] wanted = (library + "\0").getBytes(StandardCharsets.US_ASCII);
+        for (int at = 0; at + 16 <= list.limit() && list.getLong(at) != 0; at += 16) {
+            if (list.getLong(at) != 1 || list.getLong(at + 8) + wanted.length > length) continue;
+            if (Arrays.equals(read(in, place + list.getLong(at + 8), wanted.length).array(), wanted)) return true;
+        }
+        return false;
+    }
+
+    private static ByteBuffer read(RandomAccessFile in, long at, int size) throws IOException {
+        byte[] all = new byte[size];
+        in.seek(at);
+        in.readFully(all);
+        return ByteBuffer.wrap(all).order(ByteOrder.LITTLE_ENDIAN);
     }
 
     private static void copy(File from, File to) {

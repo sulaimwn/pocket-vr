@@ -26,7 +26,7 @@ add_library(openxr_loader SHARED ${made}/exports.cpp ${made}/owners.inc ${made}/
   phone/runtime.cpp phone/actions.cpp phone/layers.cpp phone/compositor_gles.cpp phone/compositor_vulkan.cpp
   phone/game_gles.cpp phone/jni.cpp phone/rig.cpp phone/moves.cpp phone/components.cpp phone/vrapi.cpp
   phone/hands.cpp phone/hand_tracking.cpp phone/extras.cpp phone/room.cpp phone/scene.cpp phone/platform.cpp
-  phone/imports.cpp phone/paths.cpp phone/tolerant.cpp)
+  phone/imports.cpp phone/paths.cpp phone/tolerant.cpp phone/old_rules.cpp)
 target_include_directories(openxr_loader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${made})
 target_include_directories(openxr_loader SYSTEM PRIVATE ${OPENXR_INCLUDE})
 target_link_libraries(openxr_loader PRIVATE android log EGL GLESv3 vulkan mediandk)
@@ -61,6 +61,10 @@ target_link_options(vrapi PRIVATE -Wl,--version-script=${made}/vrapi.map -Wl,--n
 target_link_libraries(vrapi PRIVATE ${made}/libunwind_shown.a openxr_loader)
 
 add_library(absent SHARED phone/absent.cpp)
+# It goes by the headset's own name inside, and by another as a file: games that only look whether that one is there go without.
+add_library(hzos_absent SHARED phone/hzos.cpp)
+target_link_options(hzos_absent PRIVATE -Wl,-soname,libhzos.meta.so -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/phone/hzos.map)
+set_target_properties(hzos_absent PROPERTIES NO_SONAME ON LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/phone/hzos.map)
 
 # Our own small game: the built-in demo, and what the tests look at.
 foreach(kind gles vulkan)
@@ -78,3 +82,6 @@ target_include_directories(demo_vrapi SYSTEM PRIVATE ${OPENXR_INCLUDE})
 target_link_libraries(demo_vrapi PRIVATE vrapi android log EGL GLESv3)
 target_link_options(demo_vrapi PRIVATE -Wl,--unresolved-symbols=ignore-all -Wl,--no-as-needed)
 set_target_properties(demo_vrapi PROPERTIES OUTPUT_NAME phonegame LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/demo-vrapi)
+add_library(demo_nsdk SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../../demo/nsdk.cpp)
+target_link_libraries(demo_nsdk PRIVATE hzos_absent)
+set_target_properties(demo_nsdk PROPERTIES OUTPUT_NAME nsdk LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/demo-unity)

@@ -13,7 +13,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The controls' profiles without a phone: ProfileTest.java moves.cpp. Compiled with the app's classes, run by any JVM.
+ * The controls' profiles without a phone, and what else needs none: which files belong to a game.
+ * ProfileTest.java moves.cpp [a folder with the test game's libraries]. Compiled with the app's classes, run by any JVM.
  */
 public final class ProfileTest {
     private static int checks, wrong;
@@ -35,6 +36,13 @@ public final class ProfileTest {
         store();
         guesses();
         libraries();
+        files();
+        archives();
+        shared();
+        if (args.length > 1) {
+            check(Names.isNeeded(new File(args[1]), Names.SYSTEM), "a library that is linked with the headset's own");
+            check(!Names.isNeeded(new File(args[1]), "libhzos.meta") && !Names.isNeeded(new File(args[1]), "libvrapi.so"), "and with no other");
+        }
         System.out.println(checks + " checks, " + wrong + " wrong");
         if (wrong > 0) System.exit(1);
     }
@@ -347,7 +355,7 @@ public final class ProfileTest {
         // A copy that somebody changed is told by what lies beside its own libraries.
         File home = Files.createTempDirectory("game").toFile();
         new File(home, "game.apk").createNewFile();
-        Game.write(home, "a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, true, false);
+        Game.write(home, "a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, true, false, false);
         Game game = Game.read(home);
         check(game.arms && game.complete && !game.carriesFrida(), "a game without libraries");
         new File(home, "lib").mkdirs();
@@ -357,6 +365,66 @@ public final class ProfileTest {
             check(game.carriesFrida() == i > 1, "a changed copy: " + String.join(", ", all[i]));
             for (String library : all[i]) new File(home, "lib/" + library).delete();
         }
+    }
+
+    /** Whose a data file is, by its place in an archive or a folder. */
+    private static void files() throws IOException {
+        File home = Files.createTempDirectory("game").toFile();
+        new File(home, "game.apk").createNewFile();
+        Game.write(home, "com.a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, false, false, false);
+        Game game = Game.read(home);
+        same(game.ready(), "A is ready.", "one file");
+        check(game.isFlat(), "without a library there is no VR");
+        for (String data : new String[] {"G/com.a.b/main.1.com.a.b.obb", "main.1.com.a.b.obb", "Android/obb/com.a.b/levels.bundle", "Android/data/com.a.b/files/saves/one.sav"})
+            check(Extra.of(data) != null, data + " says whose it is");
+        for (String other : new String[] {"G/com.a.b/levels.bundle", "readme.txt", "Android/data/com.a.b/files/../../x", "Android/data/com.a.b/cache/x", "Android/obb/com.a.b/../x"})
+            check(Extra.of(other) == null, other + " does not");
+        check(Extra.isNamed("G/com.a.b/levels.bundle") && Extra.within("G/com.a.b/levels.bundle", game) != null, "in a folder called like the game");
+        check(Extra.within("G/com.a.bc/levels.bundle", game) == null && !Extra.isNamed("G/levels/x.bundle"), "in another");
+        check(Extra.isData("Android/data/com.a.b/files/a.apk") && !Extra.isData("G/a.apk"), "a game's own file with a game's ending");
+    }
+
+    /** What Android cannot read is told as what it is. */
+    private static void archives() throws IOException {
+        File file = Files.createTempFile("archive", ".zip").toFile();
+        byte[] plain = zip("G/game.apk", "G/readme.txt");
+        same(told(file, plain), "null", "a good one");
+        byte[] windows = plain.clone(), locked = plain.clone();
+        for (int at = 0; at + 4 < plain.length; at++) if (plain[at] == 'P' && plain[at + 1] == 'K' && plain[at + 2] == 1 && plain[at + 3] == 2) {
+            windows[at + 10] = 9;
+            locked[at + 8] |= 1;
+        }
+        check(told(file, windows).contains("packed in a way"), "Deflate64: " + told(file, windows));
+        check(told(file, locked).contains("password"), "a password: " + told(file, locked));
+        check(told(file, zip("base/dex/classes.dex", "base/manifest/AndroidManifest.xml")).contains(".aab"), "a bundle for a store");
+        same(told(file, new byte[100]), "null", "nothing");
+        same(told(file, java.util.Arrays.copyOf(plain, plain.length - 30)), "null", "one that was cut off");
+        check(Archives.strange(new byte[] {'7', 'z', (byte) 0xbc, (byte) 0xaf, 0x27, 0x1c}).contains("7z") && Archives.strange("Rar!..".getBytes()).contains("RAR"), "other kinds");
+        check(Archives.strange(java.util.Arrays.copyOf(plain, 6)) == null && Archives.strange(new byte[6]) == null, "no other kind");
+    }
+    private static String told(File file, byte[] all) throws IOException {
+        Files.write(file.toPath(), all);
+        return String.valueOf(Archives.why(file));
+    }
+    private static byte[] zip(String... names) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+            for (String name : names) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.write(name.getBytes());
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** Whether a Unity game's code names places in the phone's storage that all apps share. */
+    private static void shared() throws IOException {
+        String far = "x".repeat((1 << 16) - 5);
+        for (String yes : new String[] {"/sdcard/Music/", "/sdcard", "a/storage/emulated/0/Download", "/storage/emulated/legacy", far + "/storage/emulated/0/x", "/sdcard/Android/data/x/sdcard/y"})
+            for (java.nio.charset.Charset as : new java.nio.charset.Charset[] {java.nio.charset.StandardCharsets.US_ASCII, java.nio.charset.StandardCharsets.UTF_16LE})
+                check(Importer.namesShared(new java.io.ByteArrayInputStream(yes.getBytes(as))), "shared: " + yes.replace(far, "...") + " in " + as);
+        for (String no : new String[] {"", "/sdcard/Android/data/", "/storage/emulated/0/Android/obb", "sdcard/x", far + "/storage/emulated/0/Android/data", "/storage/self/primary"})
+            check(!Importer.namesShared(new java.io.ByteArrayInputStream(no.getBytes(java.nio.charset.StandardCharsets.UTF_16LE))), "not shared: " + no.replace(far, "..."));
     }
 
     private static void guesses() {

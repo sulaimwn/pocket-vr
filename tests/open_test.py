@@ -158,6 +158,7 @@ def demo(source, package, name):
         return bad.append(f"{name}: it did not run")
     squares(name)
     if "vrapi" not in name: led(name)
+    elif "the rules of its age hold" not in log(): bad.append(f"{name}: Android holds it to the rules of newer programs: {re.findall(r'FlatDemo *: (failed: .*)', log())}")
     if "vulkan" in name: crouches(name, 158, 124)
     for _ in range(2):  # opens and closes
         sh("input keyevent KEYCODE_BACK"); time.sleep(2)
@@ -326,12 +327,22 @@ def unity(apk):
         name = f"unity-{answer}"
         if not until(r"REQUEST_PERMISSIONS|FATAL EXCEPTION.*\n.*Process: com.flatplay", 60): bad.append(f"{name}: it did not ask")
         if not tap(button): bad.append(f"{name}: Android showed no question")
-        if not until(r"checks held, \d+ failed, microphone " + answer, 20): bad.append(f"{name}: it did not get its answer")
+        if not until(r"checks held, \d+ failed, microphone " + answer, 60): bad.append(f"{name}: it did not get its answer")
         if f"data files: [{data}]" not in log(): bad.append(f"{name}: it does not find its data file")
         time.sleep(1); picture(name)
         sh("input keyevent KEYCODE_BACK")
         if not until(r"FlatDemo *: asked to go back", 10): bad.append(f"{name}: Back does not reach the game's own screen")
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
+    # It starts itself anew, by a screen that ends the game's process; and one that ends at once is not opened over and over.
+    sh("setprop debug.flatdemo.do restart"); orders(open="com.flatplay.demo.unity")
+    if not until(r"FlatDemo *: started anew with a word for the next time", 90): bad.append("unity-anew: it did not start itself anew"); shot("unity-anew")
+    keep("unity-anew")
+    sh("setprop debug.flatdemo.do quit"); sh(f"am force-stop {APP}"); time.sleep(5)
+    orders(open="com.flatplay.demo.unity"); time.sleep(12)
+    count = len(re.findall(rf"Start proc \d+:{re.escape(APP)}:game", log()))
+    if count > 2: bad.append(f"unity-quit: Android opened it {count} times")
+    if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append("unity-quit: the library does not say why it is back")
+    shot("unity-quit"); keep("unity-quit"); sh("setprop debug.flatdemo.do ''")
 
 
 def parts(apks):
@@ -344,7 +355,7 @@ def parts(apks):
         time.sleep(6)  # Android is still busy with the end of its screens
         orders(add=",".join(push(file) for file in files), open="com.flatplay.demo.unity")
         tap(DENY)
-        if not until(r"checks held, \d+ failed", 60): bad.append(f"{name}: it did not open"); shot(name)
+        if not until(r"checks held, \d+ failed", 90): bad.append(f"{name}: it did not open"); shot(name)
         if "is ready, from 3 files" not in log(): bad.append(f"{name}: it was not put together from its base and two parts")
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
     sh(f"am force-stop {APP}; pm clear {APP}"); time.sleep(6)

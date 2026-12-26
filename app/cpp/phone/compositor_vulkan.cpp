@@ -236,6 +236,12 @@ class VulkanImages final : public Images {
     for (std::uint32_t i = 0; i < std::min(capacity, count()); ++i) {
       if (out[i].type != XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) return XR_ERROR_VALIDATION_FAILURE;
       out[i].image = images_[i];
+      // There is no map to draw the edge more coarsely by. What a game leaves here for one may hold anything.
+      for (auto* more = static_cast<XrBaseOutStructure*>(out[i].next); more; more = more->next)
+        if (more->type == XR_TYPE_SWAPCHAIN_IMAGE_FOVEATION_VULKAN_FB) {
+          auto* map = reinterpret_cast<XrSwapchainImageFoveationVulkanFB*>(more);
+          map->image = VK_NULL_HANDLE, map->width = map->height = 0;
+        }
     }
     return XR_SUCCESS;
   }

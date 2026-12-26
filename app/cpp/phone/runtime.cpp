@@ -187,26 +187,46 @@ namespace {
 #define API XRAPI_ATTR XrResult XRAPI_CALL
 
 // --- Instance --------------------------------------------------------------------
+// A game that can do without the player's room is told no more of it than its manifest says it can use, but may name it (PPSSPP does).
+bool sees_cameras() { return rig().get(Setting::sees_room) > 0.5f; }
+bool sees_things() { return rig().get(Setting::sees_room) > 1.5f; }
+bool may_mark() { return sees_things() || rig().get(Setting::marks) > 0.5f; }
+bool is_told(std::string_view name) {
+  if (name == "XR_FB_passthrough" || name == "XR_FB_triangle_mesh" || name.starts_with("XR_META_passthrough")) return sees_cameras();
+  if (name == "XR_META_boundary_visibility" || name.starts_with("XR_FB_scene") || name == "XR_FB_spatial_entity_container" || name == "XR_META_spatial_entity_mesh") return sees_things();
+  if (name.starts_with("XR_FB_spatial_entity") || name.starts_with("XR_META_spatial_entity")) return may_mark();
+  return true;
+}
+// Many native games name what a Quest has without asking first, and give up when one is refused.
+// Few of them then use all of it.
+bool is_quests(std::string_view name) {
+  constexpr std::string_view quests[]{"XR_FB_", "XR_FBX", "XR_META", "XR_OCULUS_", "XR_EXT_", "XR_EXTX", "XR_LOGITECH_", "XR_MSFT_hand_interaction", "XR_KHR_visibility_mask"};
+  return std::ranges::any_of(quests, [&](std::string_view start) { return name.starts_with(start); });
+}
+// Khronos' loader, where a game has it inside, asks for the list once for itself, right after it came here, and refuses a game what is
+// not on that one: so it is as long as create_instance is patient. The game gets the true one later.
+thread_local bool g_loader_asks = false;
+
 API enumerate_extensions(const char* layer, std::uint32_t capacity, std::uint32_t* count, XrExtensionProperties* out) {
   if (layer && *layer) return XR_ERROR_API_LAYER_NOT_PRESENT;
   if (!count) return XR_ERROR_VALIDATION_FAILURE;
-  // A game that can do without the player's room is not told of it, but may name it (PPSSPP does).
   std::vector<Extension> all(std::begin(kExtensions), std::end(kExtensions));
-  if (rig().get(Setting::sees_room) < 0.5f)
-    std::erase_if(all, [](const Extension& e) {
-      const std::string_view name = e.name;
-      return name == "XR_FB_passthrough" || name == "XR_FB_triangle_mesh" || name == "XR_META_boundary_visibility" || name.starts_with("XR_META_passthrough") || name.starts_with("XR_FB_scene") || name.starts_with("XR_FB_spatial_entity") || name.starts_with("XR_META_spatial_entity");
-    });
+  if (g_loader_asks) {
+#define ONE(its, number) if (is_quests(#its) && std::ranges::none_of(kExtensions, [](const Extension& e) { return !std::strcmp(e.name, #its); })) all.push_back({#its, number});
+    XR_LIST_EXTENSIONS(ONE)
+#undef ONE
+  } else std::erase_if(all, [](const Extension& e) { return !is_told(e.name); });
   *count = std::uint32_t(all.size());
   if (!capacity) return XR_SUCCESS;
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
   if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
-  if (!g_instance) looks_at_list(all.size() < std::size(kExtensions));
+  if (!g_instance && !g_loader_asks) looks_at_list(all.size() < std::size(kExtensions));
   for (std::size_t i = 0; i < all.size(); ++i) {
     if (out[i].type != XR_TYPE_EXTENSION_PROPERTIES) return XR_ERROR_VALIDATION_FAILURE;
     std::snprintf(out[i].extensionName, sizeof(out[i].extensionName), "%s", all[i].name);
     out[i].extensionVersion = all[i].version;
   }
+  g_loader_asks = false;
   return XR_SUCCESS;
 }
 API enumerate_layers(std::uint32_t, std::uint32_t* count, XrApiLayerProperties*) {
@@ -219,6 +239,7 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
   const auto api = info->applicationInfo.apiVersion;
   if (XR_VERSION_MAJOR(api) != 1 || XR_VERSION_MINOR(api) > XR_VERSION_MINOR(kApi)) return XR_ERROR_API_VERSION_UNSUPPORTED;
   adapt_game();
+  g_loader_asks = false;
   Lock lock(g_lock);
   if (g_instance) return XR_ERROR_LIMIT_REACHED;
   auto instance = std::make_shared<Instance>();
@@ -229,10 +250,7 @@ API create_instance(const XrInstanceCreateInfo* info, XrInstance* out) {
     const std::string_view name = info->enabledExtensionNames[i];
     if (std::ranges::none_of(kExtensions, [&](const Extension& e) { return name == e.name; })) {
       PHONE_WARN("the game needs %s, which a phone does not have", info->enabledExtensionNames[i]);
-      // Many native games name what a Quest has without asking first, and give up when one is refused.
-      // Few of them then use all of it.
-      constexpr std::string_view quests[]{"XR_FB_", "XR_FBX", "XR_META", "XR_OCULUS_", "XR_EXT_", "XR_EXTX", "XR_LOGITECH_", "XR_MSFT_hand_interaction", "XR_KHR_visibility_mask"};
-      if (std::ranges::none_of(quests, [&](std::string_view start) { return name.starts_with(start); })) return XR_ERROR_EXTENSION_NOT_PRESENT;
+      if (!is_quests(name)) return XR_ERROR_EXTENSION_NOT_PRESENT;
     }
     instance->extensions.emplace(name);
   }
@@ -373,22 +391,21 @@ API system_properties(XrInstance handle, XrSystemId system, XrSystemProperties* 
     player->supportsUserPresence = XR_TRUE;
   if (auto* warp = chained_out<XrSystemSpaceWarpPropertiesFB>(out->next, XR_TYPE_SYSTEM_SPACE_WARP_PROPERTIES_FB))
     warp->recommendedMotionVectorImageRectWidth = warp->recommendedMotionVectorImageRectHeight = 64;  // nobody looks at it
-  // Many games play either way, and play better without: only one that must have it is told there are cameras.
-  const bool room = rig().get(Setting::sees_room) > 0.5f;
+  const bool room = sees_cameras();
   if (auto* cameras = chained_out<XrSystemPassthroughPropertiesFB>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES_FB))
     cameras->supportsPassthrough = room;
   if (auto* cameras = chained_out<XrSystemPassthroughProperties2FB>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES2_FB))
     cameras->capabilities = room ? XR_PASSTHROUGH_CAPABILITY_BIT_FB | XR_PASSTHROUGH_CAPABILITY_COLOR_BIT_FB : 0;
   if (auto* things = chained_out<XrSystemSpatialEntityPropertiesFB>(out->next, XR_TYPE_SYSTEM_SPATIAL_ENTITY_PROPERTIES_FB))
-    things->supportsSpatialEntity = room;
+    things->supportsSpatialEntity = may_mark();
   if (auto* things = chained_out<XrSystemSpaceDiscoveryPropertiesMETA>(out->next, XR_TYPE_SYSTEM_SPACE_DISCOVERY_PROPERTIES_META))
-    things->supportsSpaceDiscovery = room;
+    things->supportsSpaceDiscovery = may_mark();
   if (auto* tables = chained_out<XrSystemPassthroughColorLutPropertiesMETA>(out->next, XR_TYPE_SYSTEM_PASSTHROUGH_COLOR_LUT_PROPERTIES_META))
     tables->maxColorLutResolution = room ? 64 : 0;
   if (auto* boundary = chained_out<XrSystemBoundaryVisibilityPropertiesMETA>(out->next, XR_TYPE_SYSTEM_BOUNDARY_VISIBILITY_PROPERTIES_META))
-    boundary->supportsBoundaryVisibility = room;
+    boundary->supportsBoundaryVisibility = sees_things();
   if (auto* things = chained_out<XrSystemSpacePersistencePropertiesMETA>(out->next, XR_TYPE_SYSTEM_SPACE_PERSISTENCE_PROPERTIES_META))
-    things->supportsSpacePersistence = room;
+    things->supportsSpacePersistence = may_mark();
   return XR_SUCCESS;
 }
 #define CHECK_VIEWS(type) \
@@ -428,7 +445,7 @@ API view_configuration_views(XrInstance handle, XrSystemId system, XrViewConfigu
 // A game may leave it to the headset to show the player's room where its own picture is not opaque.
 // One that mixes its layers itself may not (XR_FB_composition_layer_alpha_blend).
 bool lets_the_room_in(const Instance& instance) {
-  return rig().get(Setting::sees_room) > 0.5f && !instance.extensions.contains("XR_FB_composition_layer_alpha_blend");
+  return sees_cameras() && !instance.extensions.contains("XR_FB_composition_layer_alpha_blend");
 }
 API blend_modes(XrInstance handle, XrSystemId system, XrViewConfigurationType type, std::uint32_t capacity,
                 std::uint32_t* count, XrEnvironmentBlendMode* out) {
@@ -803,9 +820,10 @@ API create_reference_space(XrSession handle, const XrReferenceSpaceCreateInfo* i
 API bounds(XrSession handle, XrReferenceSpaceType type, XrExtent2Df* out) {
   CHECK_SESSION(handle);
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
-  if (std::ranges::find(kReferences, type) == kReferences.end()) return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+  const bool makers = int(type) == 1'000'043'000 || int(type) == 1'000'043'001;  // Oculus' own floor spaces (create_reference_space)
+  if (!makers && std::ranges::find(kReferences, type) == kReferences.end()) return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
   *out = {};
-  if (type != XR_REFERENCE_SPACE_TYPE_STAGE) return XR_SPACE_BOUNDS_UNAVAILABLE;
+  if (!makers && type != XR_REFERENCE_SPACE_TYPE_STAGE && type != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR) return XR_SPACE_BOUNDS_UNAVAILABLE;
   *out = {3, 3};
   return XR_SUCCESS;
 }
@@ -876,7 +894,11 @@ API create_swapchain(XrSession handle, const XrSwapchainCreateInfo* info, XrSwap
   CHECK_SESSION(handle);
   if (!info || !out || !info->width || !info->height || !info->arraySize || !info->mipCount) return XR_ERROR_VALIDATION_FAILURE;
   if (info->width > kMaxImage || info->height > kMaxImage) return XR_ERROR_VALIDATION_FAILURE;
+  *out = XR_NULL_HANDLE;  // some do not look at the answer
   if (!can_draw(*session)) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+  if (const auto* maps = chained<XrSwapchainCreateInfoFoveationFB>(info->next, XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB);
+      maps && (maps->flags & XR_SWAPCHAIN_CREATE_FOVEATION_FRAGMENT_DENSITY_MAP_BIT_FB) && session->instance->extensions.contains("XR_FB_foveation_vulkan"))
+    PHONE_LOG("the game counts on density maps for its pictures, which a phone does not give");
   auto swapchain = std::make_shared<Swapchain>();
   swapchain->info = *info;
   swapchain->info.next = nullptr;
@@ -1220,5 +1242,6 @@ xrNegotiateLoaderRuntimeInterface(const XrNegotiateLoaderInfo* loader, XrNegotia
   request->runtimeInterfaceVersion = XR_CURRENT_LOADER_RUNTIME_VERSION;
   request->runtimeApiVersion = flat::phone::kApi;
   request->getInstanceProcAddr = flat::phone::get_proc;
+  flat::phone::g_loader_asks = true;
   return XR_SUCCESS;
 }

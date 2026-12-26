@@ -905,7 +905,7 @@ RigState Rig::advance(std::int64_t now) {
   }
   if (left_stick == LeftStick::walk) {
     feet_ = feet_ + rotate(about_y(yaw_), {sticks[0].x, 0, -sticks[0].y}) * (kWalkSpeed * dt);
-    if (settings_[std::size_t(Setting::sees_room)] > 0.5f)  // games made for a room stop outside its walls (room.h)
+    if (settings_[std::size_t(Setting::sees_room)] > 1.5f)  // games made for a room stop outside its walls (room.h)
       feet_ = {std::clamp(feet_.x, -kRoomEnd, kRoomEnd), 0, std::clamp(feet_.z, -kRoomEnd, kRoomEnd)};
     sticks[0] = {};
   }

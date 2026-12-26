@@ -322,6 +322,15 @@ std::vector<XrVector3f> windows_of(const std::shared_ptr<RoomLayer>& layer, cons
   return out;
 }
 
+// Whether a game that can do both begins in the player's room or in its own world.
+API preferences(XrSession session, XrPassthroughPreferencesMETA* out) {
+  Lock lock(g_lock);
+  if (!get<Session>(session)) return XR_ERROR_HANDLE_INVALID;
+  if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  out->flags = rig().get(Setting::sees_room) > 1.5f ? XR_PASSTHROUGH_PREFERENCE_DEFAULT_TO_ACTIVE_BIT_META : 0;
+  return XR_SUCCESS;
+}
+
 bool g_counting = false;
 API counters(XrInstance instance, std::uint32_t, std::uint32_t* count, XrPath*) {
   Lock lock(g_lock);
@@ -373,6 +382,7 @@ const Function kFunctions[]{
     {"xrTriangleMeshEndUpdateFB", plain(end_mesh)},
     {"xrTriangleMeshBeginVertexBufferUpdateFB", plain(begin_vertices)},
     {"xrTriangleMeshEndVertexBufferUpdateFB", plain(end_vertices)},
+    {"xrGetPassthroughPreferencesMETA", plain(preferences)},
     {"xrEnumeratePerformanceMetricsCounterPathsMETA", plain(counters)},
     {"xrSetPerformanceMetricsStateMETA", plain(set_counting)},
     {"xrGetPerformanceMetricsStateMETA", plain(get_counting)},

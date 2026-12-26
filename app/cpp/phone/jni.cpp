@@ -2,6 +2,7 @@
 // PhoneRuntime.java's side of the phone runtime.
 #include "phone/game_gles.h"
 #include "phone/imports.h"
+#include "phone/old_rules.h"
 #include "phone/paths.h"
 #include "phone/platform.h"
 #include "phone/runtime.h"
@@ -117,7 +118,7 @@ NATIVE(void, loaded)(JNIEnv* env, jclass, jstring folder) {
   if (text) adapt_game(text);
   env->ReleaseStringUTFChars(folder, text);
 }
-NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstring data, jstring libraries, jboolean unreal) {
+NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstring data, jstring libraries, jboolean unreal, jint age) {
   const auto text = [env](jstring words) {
     const char* chars = words ? env->GetStringUTFChars(words, nullptr) : nullptr;
     std::string out = chars ? chars : "";
@@ -126,6 +127,9 @@ NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstri
   };
   set_save_folder(text(data) + "/files/meta_saves");
   set_homes({text(package), text(outside), text(data), text(libraries), bool(unreal)});
+  set_age(age);
+  spare_openssl();
+  adapt_java();
 }
 NATIVE(void, keep)(JNIEnv* env, jclass, jstring file) {
   const char* text = env->GetStringUTFChars(file, nullptr);

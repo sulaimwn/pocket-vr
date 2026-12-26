@@ -26,7 +26,7 @@ import dalvik.system.PathClassLoader;
 
 /** Has ClassMaker write the child classes a game needs, and keeps them beside it. */
 final class Children {
-    private static final String VERSION = "3", LIST = "children", CLASSES = "children.dex", OPENED = "opened-";
+    private static final String VERSION = "4", LIST = "children", CLASSES = "children.dex", OPENED = "opened-";
 
     private Children() {}
 
@@ -155,6 +155,9 @@ final class Children {
                     case "onNewIntent":
                     case "setRequestedOrientation":
                     case "startActivityForResult":
+                    case "startActivityIfNeeded":
+                    case "startActivities":
+                    case "finishAndRemoveTask":
                     case "onRequestPermissionsResult":
                     case "onStartCommand":
                         fixed.add(m.getName());

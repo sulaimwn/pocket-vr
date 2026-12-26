@@ -75,3 +75,4 @@ PHONE_EXTENSION(XR_FB_haptic_pcm, XR_FB_haptic_pcm_SPEC_VERSION)
 // extras.cpp. Only together: Unreal's plug-in counts on the first where it finds the second.
 PHONE_EXTENSION(XR_META_passthrough_color_lut, XR_META_passthrough_color_lut_SPEC_VERSION)
 PHONE_EXTENSION(XR_META_passthrough_layer_resumed_event, XR_META_passthrough_layer_resumed_event_SPEC_VERSION)
+PHONE_EXTENSION(XR_META_passthrough_preferences, XR_META_passthrough_preferences_SPEC_VERSION)

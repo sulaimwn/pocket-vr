@@ -15,6 +15,7 @@ final class GameContext extends Context {
     static Game game() { return game; }
     static PackageInfo about() { return about; }
     static boolean asksForRoom() { return false; }
+    static boolean asksForMarks() { return false; }
     static boolean takesRemote() { return remote; }
     static int headset() { return 2; }
 }

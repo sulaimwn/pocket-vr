@@ -2,7 +2,9 @@ package com.flatplay.lab;
 
 import android.annotation.TargetApi;
 import android.app.Application;
+import android.app.PendingIntent;
 import android.app.job.JobScheduler;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -93,8 +95,20 @@ final class GameContext extends ContextWrapper {
             String note = "com.epicgames." + maker + ".GameActivity.bHasOBBFiles";
             if (app.metaData.containsKey(note)) app.metaData.putBoolean(note, false);
         }
+        // Its first screen, where a game has one, asks for these and goes no further without a yes to all. Android has none to give for the
+        // files of older games, and the game has a folder of its own here. What the player may be asked was asked in the library.
+        if (opened.isUnreal()) for (String maker : new String[] {"ue4", "unreal"}) {
+            String note = "com.epicgames." + maker + ".GameActivity.StartupPermissions", asks = app.metaData.getString(note);
+            if (asks == null) continue;
+            StringBuilder given = new StringBuilder();
+            for (String one : asks.split(",")) if (!one.trim().isEmpty() && base.checkSelfPermission(one.trim()) == PackageManager.PERMISSION_GRANTED)
+                given.append(given.length() == 0 ? "" : ",").append(one.trim());
+            app.metaData.putString(note, given.toString());
+        }
         // SDL's: one screen of the game may follow another in the same process.
         app.metaData.putString("SDL_ENV.SDL_ANDROID_ALLOW_RECREATE_ACTIVITY", "1");
+        // Newer apps read no archive in which a name begins with "/" or has "..", as some older games' own do.
+        if (Build.VERSION.SDK_INT >= 34 && app.targetSdkVersion < 34) dalvik.system.ZipPathValidator.clearCallback();
         resources = real.getResourcesForApplication(app);
         about = info;
         ours = base.getPackageName();
@@ -167,6 +181,7 @@ final class GameContext extends ContextWrapper {
 
     static Intent toScreen(Intent intent) {
         if (intent == null || game == null) return intent;
+        if (intent.hasExtra(PANEL)) return toPanel(intent);
         ComponentName to = intent.getComponent();
         // The phone's settings know this app: "all files for me", as some games ask by themselves.
         Uri page = intent.getData();
@@ -180,16 +195,72 @@ final class GameContext extends ContextWrapper {
         if (!isGame(to)) return intent;
         ActivityInfo info = screen(ClassMaker.parent(to.getClassName()));
         if (info == null) return intent;
+        if (!inItsProcess(info) && startsAnew(intent)) return anew(intent);
         String type = info.targetActivity != null ? info.targetActivity : info.name, place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
         if (place == null || wrong != null) {
             Report.step("screen " + type + " cannot be opened: " + (wrong != null ? wrong : "there are too many"));
             return intent;
         }
+        PhoneScreen.calls();
+        if (place.equals(Parts.START)) Running.ask(current.getBaseContext().getDataDir());  // some end their process now, to begin with a new one
         Intent out = new Intent(intent).setPackage(null).setComponent(new ComponentName(ours, place));
         if (info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP) out.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         else if (info.launchMode != ActivityInfo.LAUNCH_MULTIPLE) out.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if ((info.flags & ActivityInfo.FLAG_NO_HISTORY) != 0) out.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
         return out;
+    }
+
+    // From VR a game goes back to its flat screen through a headset's Home, which opens what this holds. A phone's does not, and Android
+    // knows no screen of the game: it is opened right away.
+    private static final String PANEL = "extra_launch_in_home_pending_intent";
+    private static Intent toPanel(Intent home) {
+        ActivityInfo flat = null;
+        try {
+            flat = heldBy(home.getParcelableExtra(PANEL));
+        } catch (RuntimeException e) {
+            Report.failure("the game's flat screen is not known", e);
+        }
+        if (flat == null) flat = packages.screenFor(new Intent(Intent.ACTION_MAIN).addCategory("com.oculus.intent.category.2D"));
+        if (flat == null) flat = screen(game.screen);
+        // Most look for this error, where there is no such Home, and open the screen by themselves then.
+        if (flat == null || PhoneScreen.shows(flat.targetActivity != null ? flat.targetActivity : flat.name)) throw new ActivityNotFoundException("nothing opens this game's flat screen");
+        Report.step("back from VR to screen " + flat.name);
+        return toScreen(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(about.packageName, flat.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+    // Android does not tell what one holds, but gives the same one again for the same.
+    private static ActivityInfo heldBy(PendingIntent held) {
+        if (held == null || about.activities == null) return null;
+        for (ActivityInfo one : about.activities)
+            for (String action : new String[] {null, Intent.ACTION_MAIN, Intent.ACTION_VIEW})
+                for (String category : new String[] {null, Intent.CATEGORY_LAUNCHER, "com.oculus.intent.category.2D"})
+                    for (int kind : new int[] {PendingIntent.FLAG_IMMUTABLE, Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0}) {
+                        Intent like = new Intent(action).setComponent(new ComponentName(about.packageName, one.name));
+                        if (category != null) like.addCategory(category);
+                        if (held.equals(PendingIntent.getActivity(current.getBaseContext(), 0, like, PendingIntent.FLAG_NO_CREATE | kind))) return one;
+                    }
+        return null;
+    }
+
+    // Some start themselves anew through a screen in a process of its own, which ends the game's by its number and calls for the first
+    // screen again. Here that would be its own. The library does it instead (MainActivity).
+    private static final String[] ANEW = {"phoenix_restart_intents", "phoenix_restart_intent"};
+    private static boolean startsAnew(Intent intent) {
+        Bundle with = intent.getExtras();
+        if (with == null) return false;
+        for (String key : ANEW) if (with.containsKey(key)) return true;
+        for (String key : with.keySet()) if (Integer.valueOf(Process.myPid()).equals(with.get(key))) return true;
+        return false;
+    }
+    private static Intent anew(Intent intent) {
+        Report.step("the game starts itself anew");
+        Bundle handed = new Bundle(), with = intent.getExtras();
+        for (String key : with.keySet()) {
+            Object held = with.get(key);
+            if (held instanceof List && !((List<?>) held).isEmpty()) held = ((List<?>) held).get(0);
+            if (held instanceof Intent && ((Intent) held).getExtras() != null) handed = ((Intent) held).getExtras();
+        }
+        Running.anew(current.getBaseContext().getDataDir());
+        return new Intent().setClassName(ours, MainActivity.class.getName()).putExtra(MainActivity.ANEW, handed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     private static Intent toService(Intent intent) {
@@ -219,6 +290,12 @@ final class GameContext extends ContextWrapper {
         Intent out = new Intent(intent).setComponent(new ComponentName(about.packageName, type));
         // The library's own call for the game: a launcher's would say this.
         if (place.equals(Parts.START) && out.getAction() == null) out.setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        Bundle handed = out.getBundleExtra(MainActivity.ANEW);  // by the game to itself, before it was started anew
+        if (handed != null) {
+            handed.setClassLoader(GameContext.class.getClassLoader());
+            out.removeExtra(MainActivity.ANEW);
+            out.putExtras(handed);
+        }
         return out;
     }
 
@@ -356,6 +433,8 @@ final class GameContext extends ContextWrapper {
     // --- What it may do ----------------------------------------------------------------
     /** To know the player's room, which is a made-up one here (scene.cpp). */
     static boolean asksForRoom() { return asks("com.oculus.permission.USE_SCENE"); }
+    /** To mark places in it, as a game does that pins its board to a table. */
+    static boolean asksForMarks() { return asks("com.oculus.permission.USE_ANCHOR_API"); }
     private static boolean asks(String permission) {
         if (about == null || about.requestedPermissions == null) return false;
         // A headset's own have two names, an older and a newer one, and a game may name the one and ask for the other.
@@ -374,8 +453,10 @@ final class GameContext extends ContextWrapper {
     }
     /** Android's answer is about this app. It knows nothing of the game's own permissions, and gives files under a newer one than older games ask for. */
     static int allowed(String permission, int answer) {
-        boolean files = android.Manifest.permission.READ_EXTERNAL_STORAGE.equals(permission) || android.Manifest.permission.WRITE_EXTERNAL_STORAGE.equals(permission);
-        return isOwn(permission) || isHeadsets(permission) || files && Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() ? PackageManager.PERMISSION_GRANTED : answer;
+        // An Unreal game's are led to a folder of its own (paths.cpp), for which nobody has to be asked.
+        boolean files = (android.Manifest.permission.READ_EXTERNAL_STORAGE.equals(permission) || android.Manifest.permission.WRITE_EXTERNAL_STORAGE.equals(permission))
+                && (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() || game != null && game.leadsUnreal());
+        return isOwn(permission) || isHeadsets(permission) || files ? PackageManager.PERMISSION_GRANTED : answer;
     }
     @Override public int checkSelfPermission(String permission) { return allowed(permission, super.checkSelfPermission(permission)); }
     @Override public int checkCallingOrSelfPermission(String permission) { return allowed(permission, super.checkCallingOrSelfPermission(permission)); }
@@ -440,8 +521,9 @@ final class GameContext extends ContextWrapper {
     }
     @Override public boolean deleteDatabase(String name) { return SQLiteDatabase.deleteDatabase(getDatabasePath(name)); }
     // Android keeps these in this app's own folder, so the game's name goes in front.
+    // Older games let everybody read them, which Android now answers with an error.
     @Override public SharedPreferences getSharedPreferences(String name, int mode) {
-        return super.getSharedPreferences(game.name + "+" + name, mode);
+        return super.getSharedPreferences(game.name + "+" + name, mode & ~(MODE_WORLD_READABLE | MODE_WORLD_WRITEABLE));
     }
     @Override public boolean deleteSharedPreferences(String name) {
         return super.deleteSharedPreferences(game.name + "+" + name);

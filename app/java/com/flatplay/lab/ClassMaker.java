@@ -33,7 +33,7 @@ import java.util.zip.Adler32;
  */
 final class ClassMaker {
     static final String CHILD = "$FlatPlay";
-    private static final String NUMBERS = "[I", WORDS = "[Ljava/lang/String;", SHELL = "Lcom/flatplay/lab/Shell;", CONTEXT = "Landroid/content/Context;", BUNDLE = "Landroid/os/Bundle;",
+    private static final String NUMBERS = "[I", WORDS = "[Ljava/lang/String;", INTENTS = "[Landroid/content/Intent;", SHELL = "Lcom/flatplay/lab/Shell;", CONTEXT = "Landroid/content/Context;", BUNDLE = "Landroid/os/Bundle;",
             INTENT = "Landroid/content/Intent;", ACTIVITY = "Landroid/app/Activity;", APPLICATION = "Landroid/app/Application;";
 
     private final List<Made> made = new ArrayList<>();
@@ -47,7 +47,7 @@ final class ClassMaker {
     /** The class a child stands for; the name itself for any other class. */
     static String parent(String type) { return type.endsWith(CHILD) ? type.substring(0, type.length() - CHILD.length()) : type; }
 
-    // --- What the children say. v0 is the object, v1 and on what it was called with. ------
+    // --- What the children say. v0 is the object, v1 and on what it was called with; with values of its own (saysWith), those come first. ---
     /** `locked` holds the names of methods the game does not let a child replace; `halved`: .NET has another half of it (Shell.made). */
     void screen(String type, Collection<String> locked, boolean halved) {
         Made c = begin(type, halved);
@@ -60,6 +60,16 @@ final class ClassMaker {
         c.says("startActivityForResult", "V", new String[] {INTENT, "I", BUNDLE}, locked,
                 0x1071, shell("sent", INTENT, INTENT), 0x0001, 0x010c,
                 0x406f, c.parents("startActivityForResult", "V", INTENT, "I", BUNDLE), 0x3210, 0x000e);
+        c.says("startActivityIfNeeded", "Z", new String[] {INTENT, "I", BUNDLE}, locked,
+                0x1071, shell("sent", INTENT, INTENT), 0x0001, 0x010c,
+                0x406f, c.parents("startActivityIfNeeded", "Z", INTENT, "I", BUNDLE), 0x3210, 0x000a, 0x000f);
+        c.says("startActivities", "V", new String[] {INTENTS, BUNDLE}, locked,
+                0x1071, shell("sent", INTENTS, INTENTS), 0x0001, 0x010c,
+                0x306f, c.parents("startActivities", "V", INTENTS, BUNDLE), 0x0210, 0x000e);
+        // if (Shell.leaves(this)) super.finishAndRemoveTask();
+        c.saysWith(1, "finishAndRemoveTask", "V", new String[0], locked,
+                0x1071, shell("leaves", "Z", ACTIVITY), 0x0001, 0x000a, 0x0038, 0x0005,
+                0x106f, c.parents("finishAndRemoveTask", "V"), 0x0001, 0x000e);
         c.says("onRequestPermissionsResult", "V", new String[] {"I", WORDS, NUMBERS}, locked,
                 0x2071, shell("allowed", NUMBERS, WORDS, NUMBERS), 0x0032, 0x030c,
                 0x406f, c.parents("onRequestPermissionsResult", "V", "I", WORDS, NUMBERS), 0x3210, 0x000e);
@@ -110,11 +120,13 @@ final class ClassMaker {
     private static final class Body {
         final Method method;
         final int hands;       // the object and what the method takes, each one value wide
+        final int spare;       // values of its own
         final Object[] units;  // of 16 bits: numbers, and methods for theirs
         int at;
 
-        Body(Method method, Object[] units) {
+        Body(Method method, int spare, Object[] units) {
             this.method = method;
+            this.spare = spare;
             this.units = units;
             hands = 1 + method.takes.length;
         }
@@ -130,13 +142,14 @@ final class ClassMaker {
             parent = descriptor(type);
             own = descriptor(child(type));
             Method first = method(parent, "<init>", "V");
-            maker = new Body(method(own, "<init>", "V"), halved
+            maker = new Body(method(own, "<init>", "V"), 0, halved
                     ? new Object[] {0x1070, first, 0x0000, 0x1071, shell("made", "V", "Ljava/lang/Object;"), 0x0000, 0x000e}
                     : new Object[] {0x1070, first, 0x0000, 0x000e});
         }
         Method parents(String name, String returns, String... takes) { return method(parent, name, returns, takes); }
-        void says(String name, String returns, String[] takes, Collection<String> locked, Object... units) {
-            if (!locked.contains(name)) bodies.add(new Body(method(own, name, returns, takes), units));
+        void says(String name, String returns, String[] takes, Collection<String> locked, Object... units) { saysWith(0, name, returns, takes, locked, units); }
+        void saysWith(int spare, String name, String returns, String[] takes, Collection<String> locked, Object... units) {
+            if (!locked.contains(name)) bodies.add(new Body(method(own, name, returns, takes), spare, units));
         }
         // name(x) { super.name(Shell.through(x)); }
         void passes(String name, String takes, String through, Collection<String> locked) {
@@ -206,7 +219,7 @@ final class ClassMaker {
             b.at = align(out);
             int calls = 0;  // the most values one of its calls hands on
             for (Object unit : b.units) if (unit instanceof Integer && (((Integer) unit & 0xff) >= 0x6e && ((Integer) unit & 0xff) <= 0x72)) calls = Math.max(calls, (Integer) unit >> 12);
-            out.putShort((short) b.hands).putShort((short) b.hands).putShort((short) calls).putShort((short) 0).putInt(0).putInt(b.units.length);
+            out.putShort((short) (b.spare + b.hands)).putShort((short) b.hands).putShort((short) calls).putShort((short) 0).putInt(0).putInt(b.units.length);
             for (Object unit : b.units) out.putShort((short) (unit instanceof Method ? used.indexOf((Method) unit) : (Integer) unit));
         }
         map.add(new int[] {0x2001, bodies.size(), codeAt});

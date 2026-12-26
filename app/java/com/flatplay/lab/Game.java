@@ -22,7 +22,7 @@ import java.util.TreeMap;
 final class Game {
     static final String PROCESS = ":game";
     static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
-    private static final String DETAILS = "7";              // a new number when more is kept about a game
+    private static final String DETAILS = "8";              // a new number when more is kept about a game
 
     final File home;             // <app data>/files/games/<package>
     final String name;           // the game's package
@@ -36,6 +36,7 @@ final class Game {
     final boolean old;           // it uses the system before OpenXR (VrApi)
     final boolean asksBroker;    // its loader is built in and asks Android for the headset's system (Broker)
     final boolean arms;          // one moves by pushing off with the hands in it, as gorillas do
+    final boolean shared;        // a Unity game whose code names places in the phone's storage that all apps share
     final boolean complete;      // false when it was added by a version that kept less about it
     final boolean prepared;      // carries its own phone runtime (a copy from the older app)
 
@@ -53,6 +54,7 @@ final class Game {
         old = Boolean.parseBoolean(about.getProperty("old"));
         asksBroker = Boolean.parseBoolean(about.getProperty("asksBroker"));
         arms = Boolean.parseBoolean(about.getProperty("arms"));
+        shared = Boolean.parseBoolean(about.getProperty("shared"));
         complete = DETAILS.equals(about.getProperty("details"));
         prepared = Boolean.parseBoolean(about.getProperty("prepared"));
     }
@@ -91,6 +93,11 @@ final class Game {
     // A 32-bit game's are not unpacked: their names are kept.
     boolean has(String library) { return names.containsKey(library) || new File(libraries(), library).exists(); }
     boolean isUnreal() { return has("libUE4.so") || has("libUnreal.so"); }
+    /** Without a library of its own there is no VR in it. */
+    boolean isFlat() {
+        String[] all = libraries().list();
+        return names.isEmpty() && (all == null || all.length == 0);
+    }
     /** An Unreal game whose calls for files can be led elsewhere (paths.cpp): a 64-bit one. */
     boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
@@ -118,7 +125,7 @@ final class Game {
     }
 
     static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
-            Map<String, String> names, boolean wantsExtra, boolean old, boolean asksBroker, boolean arms, boolean prepared) throws IOException {
+            Map<String, String> names, boolean wantsExtra, boolean old, boolean asksBroker, boolean arms, boolean shared, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
         about.setProperty("label", label);
@@ -133,6 +140,7 @@ final class Game {
         about.setProperty("old", Boolean.toString(old));
         about.setProperty("asksBroker", Boolean.toString(asksBroker));
         about.setProperty("arms", Boolean.toString(arms));
+        about.setProperty("shared", Boolean.toString(shared));
         about.setProperty("details", DETAILS);
         about.setProperty("prepared", Boolean.toString(prepared));
         store(new File(home, "about"), about);
@@ -151,6 +159,12 @@ final class Game {
 
     /** When it was last opened or added. */
     long used() { return Math.max(played(), new File(home, "about").lastModified()); }
+
+    /** For the log and the player. */
+    String ready() {
+        int files = apks().size();
+        return label + " is ready" + (files > 1 ? ", from " + files + " files." : ".");
+    }
 
     /** What its copy here takes, without what it saved. */
     long size() {

@@ -16,6 +16,7 @@
 #include <android/native_activity.h>
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
+#include <sys/auxv.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
@@ -23,6 +24,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -330,7 +332,17 @@ bool by_hand(ANativeActivity* activity, JavaVM* vm) {
   return true;
 }
 
+// Where the processor checks signed addresses, a function of OpenSSL's that gets them wrong is not to be used (old_rules.h).
+bool spares_openssl() {
+#ifdef __aarch64__
+  const char* says = getenv("OPENSSL_armcap");
+  if (getauxval(AT_HWCAP) & (1UL << 30)) CHECK(says && !(std::strtoul(says, nullptr, 0) & 1));
+#endif
+  return true;
+}
+
 bool play(ANativeActivity* activity, JavaVM* vm) {
+  spares_openssl();
   void* loader = dlopen("libopenxr_loader.so", RTLD_NOW);
   CHECK(loader);
   g_get = reinterpret_cast<PFN_xrGetInstanceProcAddr>(dlsym(loader, "xrGetInstanceProcAddr"));

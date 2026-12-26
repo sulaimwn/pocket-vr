@@ -745,7 +745,7 @@ VRAPI(int) vrapi_BeginFrame(Mobile* mobile, std::uint64_t) {
   return kSuccess;
 }
 VRAPI(int) vrapi_SubmitFrame2(Mobile* mobile, const Frame* frame) {
-  if (!frame || (frame->count && !frame->layers) || frame->count > 16) return kInvalid;
+  if (!frame || (frame->count && !frame->layers) || frame->count > 64) return kInvalid;
   return submit(mobile, frame->index, {frame->layers, frame->count});
 }
 VRAPI(void) vrapi_SubmitFrame(Mobile* mobile, const OldFrame* frame) {

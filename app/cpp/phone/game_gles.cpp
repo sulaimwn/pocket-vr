@@ -317,7 +317,8 @@ Function get_proc_address(const char* name) {
 }
 void* engine_symbol(void* library, const char* name) {
   const auto ours = name && !std::strcmp(name, "eglGetProcAddress") ? Function(get_proc_address) : chosen(name);
-  return ours ? reinterpret_cast<void*>(ours) : dlsym(library, name);
+  if (ours) return reinterpret_cast<void*>(ours);
+  [[clang::musttail]] return dlsym(library, name);  // which looks at who calls it, for the next of a name after them
 }
 
 // Only on an emulator that runs ARM programs through a layer: that has no such function, and stops at it.
@@ -341,7 +342,6 @@ void adapt_graphics(const GameLibrary& library) {
   library.replace("glGetStringi", reinterpret_cast<void*>(&glGetStringi), reinterpret_cast<void*>(&get_string_i));
   library.replace("glGetIntegerv", reinterpret_cast<void*>(&glGetIntegerv), reinterpret_cast<void*>(&get_integer));
   library.replace("glCompileShader", reinterpret_cast<void*>(&glCompileShader), reinterpret_cast<void*>(&compile_shader));
-  // Others may look for the next of a name after themselves (RTLD_NEXT), which this would not find.
   if (library.name == "libunity.so" || library.name.starts_with("libSDL")) library.replace("dlsym", reinterpret_cast<void*>(&dlsym), reinterpret_cast<void*>(&engine_symbol));
   if (library.name == "libMetaXRAudioUnity.so" && through_a_layer())
     library.replace("dlsym", reinterpret_cast<void*>(&dlsym), reinterpret_cast<void*>(&sound_symbol));

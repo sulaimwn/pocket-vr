@@ -1,0 +1,4 @@
+LIBHZOS_BASE {
+  global: HzSpatialAudioStream*;
+  local: *;
+};

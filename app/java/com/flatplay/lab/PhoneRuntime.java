@@ -16,7 +16,7 @@ final class PhoneRuntime {
     static final int VERTICAL_FOV = 0, EYE_HEIGHT = 1, REACH = 2, LEFT_STICK_USE = 3, REFRESH_RATE = 4,
             ARM_LENGTH = 5, BARE_HANDS = 6, SEES_ROOM = 7, HEADSET = 8, REMOTE = 9, THROW_STRENGTH = 10, TAKES_ARROW = 11,
             CROUCH_TO = 12, LEAN_BY = 13, FOCUS = 14, STANCE = 15, FINGER_HOLDS = 16, HAND_TILT = 17, SIGHTS = 18, MAIN_HAND = 19,
-            BLADE_UP = 20, BEAM_UP = 21, SMALL_BY = 22;
+            BLADE_UP = 20, BEAM_UP = 21, SMALL_BY = 22, MARKS = 23;
     static final int STICK_GAME = 0, STICK_WALKS = 1, STICK_SWINGS_ARMS = 2;
 
     static volatile boolean vibration = true;
@@ -61,8 +61,8 @@ final class PhoneRuntime {
     static native void start(int width, int height);
     /** The game's own libraries are loaded; its activity has not started them. */
     static native void loaded(String folder);
-    /** The game's name, and where its folders are that it may look for as on a headset (paths.h). */
-    static native void homes(String game, String outside, String data, String libraries, boolean unreal);
+    /** The game's name, where its folders are that it may look for as on a headset (paths.h), and which Android it was made for (old_rules.h). */
+    static native void homes(String game, String outside, String data, String libraries, boolean unreal, int age);
     /** Where the places a game marks in the room are kept with its saves. */
     static native void keep(String file);
     /** The function that finds those of Meta's Platform SDK (platform.h). */

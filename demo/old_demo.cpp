@@ -7,11 +7,16 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <sys/system_properties.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -122,7 +127,33 @@ Matrix curve_rays(const XrPosef& head, Vec centre, float radius, float height) {
 std::atomic<ANativeWindow*> g_window;
 std::atomic_bool g_front, g_stop;
 
+// Its manifest says that it was made for Android 6. That one let all of this pass; Android ends a newer program for the first two.
+bool older_rules() {
+  pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  for (int i = 0; i < 2; ++i) CHECK(pthread_mutex_lock(&lock) == 0 && pthread_mutex_unlock(&lock) == 0 && pthread_mutex_destroy(&lock) == 0);
+  constexpr auto nothing = [](void*) -> void* { return nullptr; };
+  pthread_t one, other;
+  CHECK(pthread_create(&one, nullptr, nothing, nullptr) == 0 && pthread_join(one, nullptr) == 0);
+  CHECK(pthread_kill(one, 0) == ESRCH && pthread_join(one, nullptr) == ESRCH);
+  CHECK(pthread_create(&other, nullptr, nothing, nullptr) == 0 && pthread_detach(other) == 0);
+  usleep(200'000);
+  CHECK(pthread_setname_np(other, "gone") == ESRCH && pthread_detach(other) == ESRCH);
+  static sem_t bell;
+  static std::atomic<int> woken{1};
+  struct sigaction wake{};
+  wake.sa_handler = [](int) {};
+  CHECK(sem_init(&bell, 0, 0) == 0 && sigaction(SIGUSR2, &wake, nullptr) == 0);
+  CHECK(pthread_create(&one, nullptr, [](void*) -> void* { return woken = sem_wait(&bell), nullptr; }, nullptr) == 0);
+  usleep(100'000);
+  CHECK(pthread_kill(one, SIGUSR2) == 0);
+  usleep(100'000);
+  CHECK(woken == 1 && sem_post(&bell) == 0 && pthread_join(one, nullptr) == 0 && woken == 0);
+  LOG("the rules of its age hold");
+  return true;
+}
+
 bool play(ANativeActivity* activity) {
+  older_rules();
   Java java{activity->vm, nullptr, activity->clazz};
   activity->vm->AttachCurrentThread(&java.env, nullptr);
   const Init init{1, 1, 1, 35, 0, 0x10300, java};

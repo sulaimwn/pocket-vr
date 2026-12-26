@@ -33,10 +33,12 @@ class GameLibrary {
   std::span<const ElfW(Rela)> functions_, data_;
 };
 
-// Makes the game's libraries fit for a phone: game_gles.h and paths.h say how.
+// Makes the game's libraries fit for a phone: game_gles.h, paths.h and old_rules.h say how.
 // Call it once they are loaded and before they run. `folder` holds them;
 // without one it is the one given before, for those that were loaded since.
 void adapt_game(const char* folder = nullptr);
+// The Java half of the same process, once the game's folders are known.
+void adapt_java();
 
 // Whether this is an emulator that runs ARM programs through a layer.
 bool through_a_layer();

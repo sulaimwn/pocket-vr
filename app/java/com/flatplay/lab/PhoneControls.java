@@ -197,7 +197,7 @@ final class PhoneControls extends View implements Acts.Hands {
         if (c.kind == OPTIONS) return editor == null;
         if (c.pad != null) return editor != null || (settings.showControls && (c.pad.always || settings.pads));
         if (profile.hidden.contains(c.own.name)) return editor == null && c.latched;  // something is in that hand: there has to be a way to let go
-        if (c.kind == WALK && !settings.room) return false;
+        if (c.kind == WALK && settings.room < 2) return false;
         if (c.kind == SHOW_PADS) {
             boolean some = false;
             for (Profile.Pad pad : profile.pads) some |= !pad.always;

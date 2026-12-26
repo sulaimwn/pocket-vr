@@ -122,7 +122,7 @@ final class PhoneMenu {
         slider("Field of view", 50, 100, "%.0f°", () -> settings.fov, v -> settings.fov = v);
         slider("Height", 0.5f, 2.2f, "%.2f m", () -> settings.height, v -> settings.height = v);
         slider("Height when you crouch", 0.3f, 0.9f, "%.0f%%", 100, () -> settings.crouch, v -> settings.crouch = v);
-        toggle("Room for mixed reality (next start)", () -> settings.room, v -> settings.room = v);
+        named("Room for mixed reality (next start)", new String[] {"none", "only to be seen", "with walls and furniture"}, () -> settings.room, v -> settings.room = v);
         heading("Hands");
         // Only the older system had the last one.
         named("Play with", GameContext.game().old || settings.hands == 2 ? new String[] {"controllers", "bare hands (triggers pinch)", "one remote (Gear VR, Go)"}

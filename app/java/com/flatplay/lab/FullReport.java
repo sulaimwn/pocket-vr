@@ -73,10 +73,15 @@ final class FullReport {
         return null;
     }
 
+    /** Android 17 has a limit for each app. Its first versions give no reason of its own (it is 17 from API 37.2 on), and say it in words. */
+    @android.annotation.TargetApi(30)
+    static boolean overLimit(ApplicationExitInfo end) { return end.getReason() == 17 || String.valueOf(end.getDescription()).contains("MemoryLimiter"); }
+
     @android.annotation.TargetApi(30)
     static String words(ApplicationExitInfo end) {
         String why;
-        switch (end.getReason()) {
+        if (overLimit(end)) why = "it used more memory than Android allows one app";
+        else switch (end.getReason()) {
             case ApplicationExitInfo.REASON_CRASH: why = "the game crashed (Java)"; break;
             case ApplicationExitInfo.REASON_CRASH_NATIVE: why = "the game crashed (native code, signal " + end.getStatus() + ")"; break;
             case ApplicationExitInfo.REASON_ANR: why = "the game stopped answering"; break;

@@ -29,6 +29,7 @@ import android.provider.Settings;
 import android.text.format.DateUtils;
 import android.util.Log;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -88,16 +89,37 @@ public final class MainActivity extends Activity {
         });
         all.setPadding(edge, edge, edge, edge);
         setContentView(all);
-        Importer.recover(this);
+        if (Importer.recover(this) && news.isEmpty()) news = "The last file was not added to its end, because Android closed Pocket VR meanwhile. Add it again.";
         show();
         if (state == null) orders(getIntent());
+        anew(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         orders(intent);
+        anew(intent);
     }
+
+    // A game that starts itself anew, with what it hands to its next start (GameContext).
+    static final String ANEW = "com.flatplay.lab.anew";
+    private static Bundle handed;
+    private void anew(Intent intent) {
+        if (!intent.hasExtra(ANEW) || !Running.isAnew(getDataDir())) return;
+        Game game = Game.selected(getDataDir());
+        if (game == null || busy) return;
+        long now = SystemClock.elapsedRealtime();
+        ANEWS.removeIf(then -> now - then > 60_000);
+        ANEWS.add(now);
+        if (ANEWS.size() > 3) {
+            tell(game.label + " starts itself anew again and again.");
+            return;
+        }
+        handed = intent.getBundleExtra(ANEW);
+        open(game, false);
+    }
+    private static final List<Long> ANEWS = new ArrayList<>();
 
     @Override
     protected void onResume() {
@@ -144,6 +166,9 @@ public final class MainActivity extends Activity {
 
     // --- The screen --------------------------------------------------------------------
     private void show() {
+        // A phone that goes to sleep stops copying, and big games take their time.
+        if (busy) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         view.clear();
         Runnable add = this::pick, demo = () -> add(new ArrayList<>(Arrays.asList(new Item(() -> getAssets().open("demo.apk"), "demo.apk", 0))), false);
         view.header(busy ? null : add, () -> startActivity(new Intent(this, SettingsActivity.class)));
@@ -335,12 +360,16 @@ public final class MainActivity extends Activity {
         boolean isArchive() { return home != null && ends(".zip", ".xapk", ".apks", ".apkm"); }
 
         /** Neither a game nor an archive of games, which begin with these two letters. */
-        boolean isStrange() throws IOException {
+        boolean isStrange() throws IOException, Importer.Refused {
             if (extra != null) return false;
             if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".obb")) return true;
+            byte[] head = new byte[6];
             try (InputStream in = source.open()) {
-                return in.read() != 'P' || in.read() != 'K';
+                for (int at = 0, n; at < head.length && (n = in.read(head, at, head.length - at)) > 0; ) at += n;
             }
+            String known = Archives.strange(head);
+            if (known != null) throw new Importer.Refused(known);
+            return head[0] != 'P' || head[1] != 'K';
         }
     }
 
@@ -366,6 +395,10 @@ public final class MainActivity extends Activity {
                                 continue;
                             }
                         }
+                    } catch (Importer.Refused e) {
+                        Log.i("FlatPlay", "add: " + e.getMessage());
+                        tellOnce(troubles, e.getMessage());
+                        continue;
                     } catch (IOException | RuntimeException e) {
                         // It is told when the file is opened again.
                     }
@@ -381,7 +414,7 @@ public final class MainActivity extends Activity {
                     try (InputStream in = item.source.open()) {
                         Game game = item.isArchive() ? batch.add(in, progress, item.home, data) : data != null ? batch.add(data, in, progress) : batch.add(in, progress);
                         if (game != null) added = game;
-                        result = game == null ? "one file of several is here." : game.label + " is ready.";
+                        result = game == null ? "one file of several is here." : game.ready();
                         if (data != null && game != null) trouble = data.mismatch(app.getApplicationContext(), game);
                     } catch (Importer.Refused e) {
                         trouble = result = e.getMessage();
@@ -421,7 +454,7 @@ public final class MainActivity extends Activity {
         Game game = null;
         try {
             game = batch.join();
-            result = game == null ? "nothing waited." : game.label + " is ready, from " + game.apks().size() + (game.apks().size() == 1 ? " file." : " files.");
+            result = game == null ? "nothing waited." : game.ready();
         } catch (Importer.Refused e) {
             tellOnce(troubles, result = e.getMessage());
         } catch (IOException | RuntimeException e) {
@@ -641,11 +674,16 @@ public final class MainActivity extends Activity {
         } catch (IllegalArgumentException gone) {
             // It ended just now.
         }
+        Running.ask(getDataDir());
         startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private void start() {
-        startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        Intent game = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (handed != null) game.putExtra(ANEW, handed);
+        handed = null;
+        Running.ask(getDataDir());
+        startActivity(game);
     }
 
     // --- What a game needs and this app was not allowed yet --------------------------------
@@ -675,6 +713,11 @@ public final class MainActivity extends Activity {
                         dataFor = waiting.name;
                         waiting = null;
                         pick(DATA);
+                    })
+                    .setNeutralButton("Pick its folder", (dialog, which) -> {
+                        dataFor = waiting.name;
+                        waiting = null;
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER);
                     })
                     .setNegativeButton("Start anyway", (dialog, which) -> next()).setCancelable(false).show();
             return;
@@ -718,9 +761,14 @@ public final class MainActivity extends Activity {
         // Vests and straps that a game shakes. It would ask as soon as it starts, and stand still for the question.
         if (Build.VERSION.SDK_INT >= 31 && asks.contains(Manifest.permission.BLUETOOTH_CONNECT) && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
             wanted.add(Manifest.permission.BLUETOOTH_CONNECT);
-        // Unity's games name the older permission whether or not they use it, and have a folder of their own. Unreal's get one.
+        // Players in one room who find each other without a network.
+        if (Build.VERSION.SDK_INT >= 33 && asks.contains(Manifest.permission.NEARBY_WIFI_DEVICES) && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED)
+            wanted.add(Manifest.permission.NEARBY_WIFI_DEVICES);
+        // Unity's games name the older permission whether or not they use it, and have a folder of their own: they are asked about when
+        // a place that all apps share is written in their code. Unreal's get a folder.
         boolean files = asks.contains(FILES) || asks.contains(Manifest.permission.WRITE_EXTERNAL_STORAGE) && about.applicationInfo.targetSdkVersion < 30
-                && !game.has("libunity.so") && !game.leadsUnreal();
+                && !game.has("libunity.so") && !game.leadsUnreal()
+                || game.shared && (asks.contains(Manifest.permission.READ_EXTERNAL_STORAGE) || asks.contains(Manifest.permission.WRITE_EXTERNAL_STORAGE));
         if (!canAskForFiles() || Extra.mayUseAllFiles(this)) return wanted;
         // Once the player said no to it, only when the game could not go on without.
         if (files && (getSharedPreferences("asked", 0).getBoolean(game.name, true) || Trouble.early(this, game)))

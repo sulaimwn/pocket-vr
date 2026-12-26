@@ -207,6 +207,27 @@ public final class Shell {
     /** A game's call for another screen, to the place this app keeps for it. */
     public static Intent sent(Intent intent) { return GameContext.toScreen(intent); }
 
+    public static Intent[] sent(Intent[] intents) {
+        if (intents == null) return null;
+        Intent[] all = new Intent[intents.length];
+        for (int i = 0; i < all.length; i++) all[i] = GameContext.toScreen(intents[i]);
+        return all;
+    }
+
+    /** Whether a screen that wants to be gone with its whole task may take that along. On a headset the game's flat start screen has one of
+     *  its own, and the screen in VR that it has just called for another; here all are in one, and it goes alone. Not by its own finish(),
+     *  which some games have call for this again. */
+    public static boolean leaves(Activity screen) {
+        if (!screen.isTaskRoot() || PhoneScreen.leaves()) return true;
+        try {
+            screen.setResult(Activity.RESULT_CANCELED, null);
+            screen.finishAffinity();  // it ends what is below as well, and there is nothing
+        } catch (IllegalStateException e) {
+            Report.failure("a screen stays", e);
+        }
+        return false;
+    }
+
     /** The same on its arrival, as the game sent it. */
     public static Intent received(Intent intent) { return GameContext.received(intent); }
 

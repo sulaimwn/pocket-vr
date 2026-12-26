@@ -3,6 +3,7 @@
 #include "phone/components.h"
 #include "phone/hands.h"
 #include "phone/math.h"
+#include "phone/old_rules.h"
 #include "phone/paths.h"
 #include "phone/rig.h"
 #include "phone/room.h"
@@ -1686,7 +1687,7 @@ TEST_CASE("the player walks in the made-up room and not through its walls") {
   rig.stick(Source::touch, 0, 0, 1);
   CHECK(clock.run(600).head.position.z < -5);
   rig.recenter();
-  rig.set(Setting::sees_room, 1);
+  rig.set(Setting::sees_room, 2);
   const auto s = clock.run(600);
   CHECK(s.head.position.z < -1.8f);
   CHECK(s.head.position.z > -2.4f);
@@ -1765,6 +1766,14 @@ TEST_CASE("the room is drawn wherever the player stands and looks, and looks as 
   bool grey = true;
   for (std::size_t i = 0; i < other.size(); i += 4) grey &= std::abs(other[i] - other[i + 1]) <= 1 && std::abs(other[i] - other[i + 2]) <= 1;
   CHECK(grey);
+}
+
+TEST_CASE("OpenSSL goes without its vector unit only where addresses are signed") {
+  constexpr unsigned long kSigned = 1UL << 30, kAes = 1 << 3, kPmull = 1 << 4, kSha1 = 1 << 5, kSha256 = 1 << 6, kSha512 = 1 << 21, kVectors = 1 << 1;
+  CHECK(openssl_capabilities(kVectors | kAes | kPmull | kSha1 | kSha256 | kSha512).empty());
+  CHECK(openssl_capabilities(kSigned | kVectors | kAes | kPmull | kSha1 | kSha256 | kSha512) == "0x7c");
+  CHECK(openssl_capabilities(kSigned | kVectors | kAes | kPmull | kSha1 | kSha256) == "0x3c");
+  CHECK(openssl_capabilities(kSigned | kVectors) == "0x0");
 }
 
 TEST_CASE("a place on a headset written by hand leads to the game's own folder") {
