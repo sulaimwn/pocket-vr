@@ -122,12 +122,14 @@ public final class Shell {
     }
     private static final java.util.Set<String> REFUSED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    /** For the translator of 32-bit games. */
+    /** For the translator of 32-bit games: who it is, where its things are, whether the folder that Unreal's games share leads to its own, and
+     *  which Android it was made for. */
     public static String[] environment() {
         GameContext game = GameContext.current();
         java.io.File outside = game.outside();
         return new String[] {game.getPackageName(), game.getPackageCodePath(), game.getApplicationInfo().nativeLibraryDir,
-                game.getDataDir().getPath(), game.getCacheDir().getPath(), outside == null ? "" : outside.getPath()};
+                game.getDataDir().getPath(), game.getCacheDir().getPath(), outside == null ? "" : outside.getPath(),
+                GameContext.game().isUnreal() && Extra.ledUnreal(game.getBaseContext(), outside) ? "1" : "", Integer.toString(GameContext.about().applicationInfo.targetSdkVersion)};
     }
 
     public static void before(Application application) {

@@ -314,6 +314,14 @@ class Layers {
       }
       case kCylinder: return add_cylinder(reinterpret_cast<const Curved&>(layer));
       case kSphere: return add_sphere(reinterpret_cast<const Sphere&>(layer));
+      case kPlacedSphere: {  // its rays end with how large it is, and stand where its middle is
+        const auto& l = reinterpret_cast<const Curved&>(layer);
+        const auto& eye = l.eye[0];
+        const auto& m = eye.rays.m;
+        if (const float size = m[3][3]; size > 0 && std::hypot(m[0][3], m[1][3], m[2][3]) > size) return once("a ball seen from outside, of type", layer.type);
+        const Sphere around{l.layer, l.head, eye.rays, {{eye.chain, eye.index, eye.rect, eye.place}, {}}};
+        return add_sphere(around);
+      }
       case kIcon: return add_icon(reinterpret_cast<const Icon&>(layer));
       default: once("a layer that is not shown, of type", layer.type);
     }
@@ -1071,6 +1079,7 @@ VRAPI(int) vrapi_GetInputTrackingState(Mobile* mobile, std::uint32_t id, double 
 VRAPI(void) vrapi_RecenterInputPose(Mobile*, std::uint32_t) {}
 VRAPI(int) vrapi_SetRemoteEmulation(Mobile*, bool on) {
   Lock lock(g_lock);
+  if (vr().passes_on != on) PHONE_LOG("VrApi: the game wants presses %sas Android's touches", on ? "" : "no longer ");
   vr().passes_on = on;
   return kSuccess;
 }

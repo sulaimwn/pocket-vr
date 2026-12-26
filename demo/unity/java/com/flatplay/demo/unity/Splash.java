@@ -10,6 +10,7 @@ import com.unity3d.player.UnityPlayerActivity;
 public final class Splash extends Activity {
     @Override protected final void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Start.told().equals("leave")) System.exit(1);
         getWindow().getDecorView().postDelayed(() -> {
             startActivity(new Intent(this, UnityPlayerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("from", getLocalClassName())
                     .putExtra("command", getIntent().getStringExtra("command")));

@@ -337,12 +337,14 @@ def unity(apk):
     sh("setprop debug.flatdemo.do restart"); orders(open="com.flatplay.demo.unity")
     if not until(r"FlatDemo *: started anew with a word for the next time", 90): bad.append("unity-anew: it did not start itself anew"); shot("unity-anew")
     keep("unity-anew")
-    sh("setprop debug.flatdemo.do quit"); sh(f"am force-stop {APP}"); time.sleep(5)
-    orders(open="com.flatplay.demo.unity"); time.sleep(12)
-    count = len(re.findall(rf"Start proc \d+:{re.escape(APP)}:game", log()))
-    if count > 2: bad.append(f"unity-quit: Android opened it {count} times")
-    if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append("unity-quit: the library does not say why it is back")
-    shot("unity-quit"); keep("unity-quit"); sh("setprop debug.flatdemo.do ''")
+    for how in ("quit", "leave"):  # before there is a screen, and with the first one
+        sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
+        orders(open="com.flatplay.demo.unity"); time.sleep(12)
+        count = len(re.findall(rf"Start proc \d+:{re.escape(APP)}:game", log()))
+        if count > 2: bad.append(f"unity-{how}: Android opened it {count} times")
+        if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append(f"unity-{how}: the library does not say why it is back")
+        shot(f"unity-{how}"); keep(f"unity-{how}")
+    sh("setprop debug.flatdemo.do ''")
 
 
 def parts(apks):

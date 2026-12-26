@@ -37,8 +37,9 @@ class GameLibrary {
 // Call it once they are loaded and before they run. `folder` holds them;
 // without one it is the one given before, for those that were loaded since.
 void adapt_game(const char* folder = nullptr);
-// The Java half of the same process, once the game's folders are known.
-void adapt_java();
+// Android's own half of the same process, once the game's folders are known: the libraries behind Java's files, and the one that loads
+// what the game's Java code or a native activity asks for. What that loads is made fit before it runs its first function.
+void adapt_android();
 
 // Whether this is an emulator that runs ARM programs through a layer.
 bool through_a_layer();

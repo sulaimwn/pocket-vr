@@ -666,9 +666,7 @@ public final class MainActivity extends Activity {
 
     // Its first screen may be gone by now: whichever is there comes back.
     private void resume() {
-        for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) try {
-            Intent first = task.getTaskInfo().baseIntent;
-            if (first.getComponent() == null || !first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) continue;
+        for (ActivityManager.AppTask task : tasks(this)) try {
             task.moveToFront();
             return;
         } catch (IllegalArgumentException gone) {
@@ -684,6 +682,34 @@ public final class MainActivity extends Activity {
         handed = null;
         Running.ask(getDataDir());
         startActivity(game);
+        watch(getApplicationContext(), System.currentTimeMillis(), 15, 0);
+    }
+
+    /** A game whose process ends before Android has made a screen in it leaves an empty one, which stays. This screen is behind that. */
+    private static void watch(Context app, long since, int left, int gone) {
+        MAIN.postDelayed(() -> {
+            File data = app.getDataDir();
+            int last = Running.since(data) >= since ? Running.last(data) : 0;
+            if (last != 0 && Running.process(data) == 0) {  // twice the same: some start themselves anew
+                if (last == gone) {
+                    for (ActivityManager.AppTask task : tasks(app)) task.finishAndRemoveTask();
+                    return;
+                }
+            } else last = 0;
+            if (left > 0) watch(app, since, left - 1, last);
+        }, 1000);
+    }
+
+    /** The game's own, in the list of what is open. */
+    private static List<ActivityManager.AppTask> tasks(Context app) {
+        List<ActivityManager.AppTask> own = new ArrayList<>();
+        for (ActivityManager.AppTask task : app.getSystemService(ActivityManager.class).getAppTasks()) try {
+            Intent first = task.getTaskInfo().baseIntent;
+            if (first.getComponent() != null && first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) own.add(task);
+        } catch (IllegalArgumentException gone) {
+            // It ended just now.
+        }
+        return own;
     }
 
     // --- What a game needs and this app was not allowed yet --------------------------------
@@ -758,8 +784,10 @@ public final class MainActivity extends Activity {
         List<String> asks = Arrays.asList(about.requestedPermissions);
         if (asks.contains(Manifest.permission.RECORD_AUDIO) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             wanted.add(Manifest.permission.RECORD_AUDIO);
-        // Vests and straps that a game shakes. It would ask as soon as it starts, and stand still for the question.
-        if (Build.VERSION.SDK_INT >= 31 && asks.contains(Manifest.permission.BLUETOOTH_CONNECT) && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+        // Vests and straps that a game shakes. It would ask as soon as it starts, and stand still for the question. One that is older than
+        // the question counts on it (voice chat looks for headphones).
+        boolean speaks = asks.contains(Manifest.permission.BLUETOOTH_CONNECT) || asks.contains(Manifest.permission.BLUETOOTH) && about.applicationInfo.targetSdkVersion < 31;
+        if (Build.VERSION.SDK_INT >= 31 && speaks && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
             wanted.add(Manifest.permission.BLUETOOTH_CONNECT);
         // Players in one room who find each other without a network.
         if (Build.VERSION.SDK_INT >= 33 && asks.contains(Manifest.permission.NEARBY_WIFI_DEVICES) && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED)
@@ -799,6 +827,7 @@ public final class MainActivity extends Activity {
         if (listed != 0 && listed != noted) Process.killProcess(listed);
         // Its name goes first, its last ties to Android go last: wait for both to be gone.
         for (int i = 0; i < 100 && (listed() != 0 || Running.process(getDataDir()) != 0); i++) SystemClock.sleep(50);
+        Trouble.dismiss(this);  // that was us
     }
 
     private int listed() {

@@ -161,6 +161,19 @@ public class UnityPlayerActivity extends Activity {
                         && Arrays.asList(new File("/storage/emulated/0/Android/data/" + name + "/files").list()).contains("saved");
             }
         });
+        // Firebase, which many games have, writes a part of itself into a file and loads that, twice in this order.
+        if (Build.SUPPORTED_ABIS[0].startsWith("arm") || Build.VERSION.SDK_INT < 34) check("code that it writes itself", () -> {
+            File code = new File(getCacheDir(), "resources_lib.jar");
+            for (int i = 0; i < 2; i++) {
+                try (FileOutputStream out = new FileOutputStream(code); java.io.FileInputStream in = new java.io.FileInputStream(getPackageCodePath())) {
+                    byte[] block = new byte[1 << 16];
+                    for (int n = in.read(block); n > 0; n = in.read(block)) out.write(block, 0, n);
+                }
+                Class<?> loaded = new dalvik.system.DexClassLoader(code.getPath(), getCacheDir().getPath(), null, ClassLoader.getSystemClassLoader().getParent()).loadClass(Answer.class.getName());
+                if (loaded == Answer.class || !loaded.getName().equals(Answer.class.getName())) return false;
+            }
+            return true;
+        });
         check("the headset's own library", () -> {
             System.loadLibrary("nsdk");
             return sound() == -1;

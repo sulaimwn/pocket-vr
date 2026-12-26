@@ -299,8 +299,11 @@ final class GameContext extends ContextWrapper {
         return out;
     }
 
-    @Override public void startActivity(Intent intent) { super.startActivity(toScreen(intent)); }
-    @Override public void startActivity(Intent intent, Bundle options) { super.startActivity(toScreen(intent), options); }
+    // From the application or a service a screen needs a task to begin in. Android 7 and 8, which many games were made for, took one for
+    // granted; a program as new as this one has to say so.
+    private static Intent begun(Intent intent) { return intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0 ? intent : new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
+    @Override public void startActivity(Intent intent) { super.startActivity(begun(toScreen(intent))); }
+    @Override public void startActivity(Intent intent, Bundle options) { super.startActivity(begun(toScreen(intent)), options); }
     @Override public void startActivities(Intent[] intents) { startActivities(intents, null); }
     @Override public void startActivities(Intent[] intents, Bundle options) {
         Intent[] all = new Intent[intents.length];

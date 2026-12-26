@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/imports.h"
 
+#include <android/dlext.h>
 #include <sys/mman.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
@@ -152,11 +153,22 @@ void adapt_game(const char* folder) {
 #endif
 }
 
-void adapt_java() {
+#if defined(__LP64__) && FLAT_LAB
+namespace {
+void* load_and_adapt(const char* name, int flags, const android_dlextinfo* how) {
+  auto* const library = android_dlopen_ext(name, flags, how);  // it says itself for whom that is
+  if (library) adapt_game();
+  return library;
+}
+}  // namespace
+#endif
+
+void adapt_android() {
 #if defined(__LP64__) && FLAT_LAB
   dl_iterate_phdr([](dl_phdr_info* info, std::size_t, void*) {
-    const std::string_view path = info->dlpi_name ? info->dlpi_name : "";
-    if (path.ends_with("/libjavacore.so") || path.ends_with("/libopenjdk.so")) adapt_java_paths(GameLibrary::read(*info, path.substr(path.rfind('/') + 1)));
+    const std::string_view path = info->dlpi_name ? info->dlpi_name : "", name = path.substr(path.rfind('/') + 1);
+    if (name == "libjavacore.so" || name == "libopenjdk.so") adapt_java_paths(GameLibrary::read(*info, name));
+    if (name == "libnativeloader.so") GameLibrary::read(*info, name).replace("android_dlopen_ext", reinterpret_cast<void*>(&android_dlopen_ext), reinterpret_cast<void*>(&load_and_adapt));
     return 0;
   }, nullptr);
 #endif

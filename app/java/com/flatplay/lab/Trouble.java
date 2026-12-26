@@ -62,8 +62,9 @@ final class Trouble {
         if (itself && report.contains(PhoneRuntime.ASKED_IF_BOUGHT) && !report.contains(PhoneScreen.LEFT) && (end == null || end.getTimestamp() - Running.since(data) < SOON))
             return game.label + " asks Meta whether you bought it, and closes when it gets no answer. There is no Meta on a phone, and Pocket VR doesn't answer in its place.";
         // Its own code may end the process without a word to Android.
-        if (!game.isFlat() && (report.contains("closed itself before") || why == ApplicationExitInfo.REASON_EXIT_SELF && !report.contains("picture is on the screen")))
-            return game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
+        if (!game.isFlat() && !report.contains(PhoneScreen.LEFT) && (report.contains("closed itself before") || itself && !report.contains("picture is on the screen")))
+            return game.isChinasUnity() ? game.label + " closed itself at once. It is made with the edition of Unity for China, whose games don't let another app open them. Pocket VR leaves that as it is."
+                    : game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
         if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
                 || why == ApplicationExitInfo.REASON_CRASH_NATIVE || why == ApplicationExitInfo.REASON_SIGNALED && CRASHES.contains(end.getStatus()))
             return game.label + " crashed." + (game.carriesFrida() ? " Somebody changed this copy of it: it carries a tool called Frida, which often breaks on newer Androids. The game as its maker published it may work." : "");

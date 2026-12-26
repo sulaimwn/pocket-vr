@@ -293,6 +293,7 @@ final class Importer {
             boolean wants = head.getAttributeBooleanValue(ANDROID, "isSplitRequired", false) || head.getAttributeValue(ANDROID, "requiredSplitTypes") != null;
             int least = 0;
             for (int at = head.next(); at != XmlPullParser.END_DOCUMENT; at = head.next()) {
+                if (at == XmlPullParser.END_TAG && head.getName().equals("manifest")) break;
                 if (at != XmlPullParser.START_TAG) continue;
                 if (head.getName().equals("uses-sdk")) least = head.getAttributeIntValue(ANDROID, "minSdkVersion", 0);
                 else if (head.getName().equals("meta-data") && "com.android.vending.splits.required".equals(head.getAttributeValue(ANDROID, "name")))
@@ -780,6 +781,8 @@ final class Importer {
                         default:
                             break;
                     }
+                } else if (event == XmlPullParser.END_TAG && tag.equals("manifest")) {
+                    break;  // some tools leave the file too short after that, and Android does not look there
                 } else if (event == XmlPullParser.END_TAG && activity != null) {
                     if (tag.equals("intent-filter") && main) {
                         if (launcher && screen == null) screen = activity;

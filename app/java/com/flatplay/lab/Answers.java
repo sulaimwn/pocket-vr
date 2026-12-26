@@ -83,6 +83,7 @@ final class Answers {
         One one = null;
         for (int event = xml.getEventType(); event != XmlPullParser.END_DOCUMENT; event = xml.next()) {
             String tag = xml.getName();
+            if (event == XmlPullParser.END_TAG && tag.equals("manifest")) break;
             if (event == XmlPullParser.END_TAG && tag.equals("intent-filter")) one = null;
             if (event != XmlPullParser.START_TAG) continue;
             switch (tag) {

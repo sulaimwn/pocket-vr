@@ -24,6 +24,12 @@ bool homes_known();
 // Writes the path that `path` leads to; false when it is to be used as it is.
 bool moved_path(const GameHomes&, const char* path, char* out, std::size_t room);
 
+// Android 14 loads no code from a file that can still be written to, into a program as new as this one. Older games write some into their
+// own folder and load it: Google's Firebase does in every Unity game that has it from before the end of 2023. Such a file is closed to
+// writing as soon as it is open, which whoever opened it does not notice, and opened again to whoever writes it anew.
+void seal_code(bool);
+bool is_code(const GameHomes&, const char* path);
+
 // Has the library's calls for files go through that. A font that the phone does not have leads to its plain one.
 void adapt_paths(const GameLibrary&);
 // The same for the two libraries behind Java's own files: a game's Java half writes such places by hand as well.

@@ -153,11 +153,15 @@ bool older_rules() {
 }
 
 bool play(ANativeActivity* activity) {
-  older_rules();
   Java java{activity->vm, nullptr, activity->clazz};
   activity->vm->AttachCurrentThread(&java.env, nullptr);
   const Init init{1, 1, 1, 35, 0, 0x10300, java};
+  // An emulator's ARM layer loads the game's library by a way of its own: there it is made fit only with this (imports.h).
+  char layer[PROP_VALUE_MAX]{};
+  const bool late = __system_property_get("ro.dalvik.vm.native.bridge", layer) > 0 && *layer != '0';
+  if (!late) older_rules();
   CHECK(vrapi_Initialize(&init) == 0);
+  if (late) older_rules();
 
   const auto display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
   CHECK(eglInitialize(display, nullptr, nullptr));

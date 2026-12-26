@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -13,6 +15,9 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * One imported game: an unchanged copy of its APK, its libraries unpacked, and
@@ -93,6 +98,24 @@ final class Game {
     // A 32-bit game's are not unpacked: their names are kept.
     boolean has(String library) { return names.containsKey(library) || new File(libraries(), library).exists(); }
     boolean isUnreal() { return has("libUE4.so") || has("libUnreal.so"); }
+    /** Made with the edition of Unity for China (2022.3.17f1c1). Its games look at where they lie, and end themselves inside another app. */
+    boolean isChinasUnity() {
+        try (ZipFile zip = new ZipFile(apk())) {
+            for (String name : new String[] {"assets/bin/Data/data.unity3d", "assets/bin/Data/globalgamemanagers"}) {
+                ZipEntry entry = zip.getEntry(name);
+                if (entry == null) continue;
+                byte[] head = new byte[96];
+                try (InputStream in = zip.getInputStream(entry)) {
+                    for (int at = 0, n; at < head.length && (n = in.read(head, at, head.length - at)) > 0; ) at += n;
+                }
+                return Pattern.compile("\\d+\\.\\d+\\.\\d+[abfp]\\d+c\\d").matcher(new String(head, StandardCharsets.ISO_8859_1)).find();
+            }
+        } catch (IOException damaged) {
+            // Then something else is wrong with it.
+        }
+        return false;
+    }
+
     /** Without a library of its own there is no VR in it. */
     boolean isFlat() {
         String[] all = libraries().list();

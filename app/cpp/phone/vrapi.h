@@ -51,7 +51,7 @@ struct Sampler { std::int32_t min, mag, wrap_s, wrap_t; float border[4], anisotr
 
 // --- Layers. A ray of the eye, by the tangents of its angles (x, y, -1, 1), times
 // `rays` is a point of the layer.
-enum LayerType { kPicture = 1, kCylinder = 3, kCube = 4, kSphere = 5, kIcon = 6, kFlat = 17 };
+enum LayerType { kPicture = 1, kCylinder = 3, kCube = 4, kSphere = 5, kIcon = 6, kPlacedSphere = 10, kFlat = 17 };
 inline constexpr std::uint32_t kWithHead = 4;  // it does not stay behind when the head turns
 enum Blend { kZero, kOne, kAlpha, kOneMinusAlpha = 5 };
 struct Layer {

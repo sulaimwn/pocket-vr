@@ -19,6 +19,7 @@
 #include <utime.h>
 
 #include <atomic>
+#include <cerrno>
 #include <climits>
 #include <cstdarg>
 #include <cstdio>
@@ -81,9 +82,20 @@ bool moved_path(const GameHomes& homes, const char* path, char* out, std::size_t
   return true;
 }
 
+bool is_code(const GameHomes& homes, const char* path) {
+  const auto below = [](std::string_view name) {  // one place with two names
+    for (const std::string_view root : {"/data/user/0/", "/data/data/"})
+      if (name.starts_with(root)) return name.substr(root.size());
+    return name;
+  };
+  const std::string_view name(path ? path : ""), home = below(homes.data), inside = below(name);
+  return !home.empty() && inside.starts_with(home) && inside.substr(home.size()).starts_with('/') && (name.ends_with(".jar") || name.ends_with(".dex") || name.ends_with(".apk"));
+}
+
 #if defined(__ANDROID__) && defined(__LP64__) && FLAT_LAB
 namespace {
 [[clang::no_destroy]] GameHomes g_homes;  // set before the game runs
+bool g_seals = false;
 
 // Earlier Androids, a headset's among them, had a file for each cut of their letters. Today's have fewer.
 const char* missing_font(const char* path) {
@@ -118,6 +130,14 @@ template <class To, class R, class... A, R (*F)(int, const char*, A...)> struct 
   static R call(int folder, const char* path, A... rest) { return F(folder, To(path), rest...); }
 };
 
+template <class Open> int open_sealed(const char* path, int flags, Open&& open) {
+  const bool written = g_seals && (flags & O_ACCMODE) != O_RDONLY && is_code(g_homes, path);
+  int file = open();
+  if (file < 0 && written && errno == EACCES && !::chmod(path, 0600)) file = open();
+  if (file >= 0 && written) ::fchmod(file, 0400);
+  return file;
+}
+
 // A file that is made comes with its rights, as one more argument.
 template <class Call> int open_file(int flags, va_list rest, Call&& call) {
   return call((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(rest, int) : 0);
@@ -125,7 +145,10 @@ template <class Call> int open_file(int flags, va_list rest, Call&& call) {
 template <class To> int led_open(const char* path, int flags, ...) {
   va_list rest;
   va_start(rest, flags);
-  const int out = open_file(flags, rest, [&](int rights) { return ::open(To(path), flags, rights); });
+  const int out = open_file(flags, rest, [&](int rights) {
+    const To to(path);
+    return open_sealed(to, flags, [&] { return ::open(to, flags, rights); });
+  });
   va_end(rest);
   return out;
 }
@@ -169,6 +192,7 @@ template <class To> const Call kCalls[]{
 }  // namespace
 
 void set_homes(GameHomes homes) { g_homes = std::move(homes); }
+void seal_code(bool on) { g_seals = on; }
 bool homes_known() { return !g_homes.package.empty(); }
 void adapt_paths(const GameLibrary& library) {
   if (!homes_known()) return;
@@ -181,6 +205,7 @@ void adapt_java_paths(const GameLibrary& library) {
   if (const int count = library.replace(calls)) PHONE_LOG("Android's %s: %d calls for files adapted", library.name.data(), count);
 }
 #else
+void seal_code(bool) {}
 void set_homes(GameHomes) {}
 bool homes_known() { return false; }
 void adapt_paths(const GameLibrary&) {}

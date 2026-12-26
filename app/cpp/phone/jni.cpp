@@ -7,6 +7,7 @@
 #include "phone/platform.h"
 #include "phone/runtime.h"
 
+#include <android/api-level.h>
 #include <android/native_window_jni.h>
 #include <media/NdkImageReader.h>
 #include <unistd.h>
@@ -128,8 +129,9 @@ NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstri
   set_save_folder(text(data) + "/files/meta_saves");
   set_homes({text(package), text(outside), text(data), text(libraries), bool(unreal)});
   set_age(age);
+  seal_code(android_get_device_api_level() >= 34 && age < 34);
   spare_openssl();
-  adapt_java();
+  adapt_android();
 }
 NATIVE(void, keep)(JNIEnv* env, jclass, jstring file) {
   const char* text = env->GetStringUTFChars(file, nullptr);

@@ -1804,3 +1804,13 @@ TEST_CASE("a place on a headset written by hand leads to the game's own folder")
   for (const char* other : {"/sdcard/UE4Games/x", "/sdcard/other/UE4Game/x", "/data/local/UE4Game", "/out/games/com.maker.game/files/UE4Game/x"}) CHECK(led(other).empty());
   CHECK(led(("/sdcard/Android/obb/com.maker.game/" + std::string(120, 'x')).c_str()).empty());  // too long for its new place
 }
+
+TEST_CASE("code that a game writes into its own folder is told from its other files") {
+  const GameHomes homes{"com.maker.game", "/out/games/com.maker.game", "/data/user/0/app/games/com.maker.game/data", "/data/user/0/app/games/com.maker.game/lib"};
+  for (const char* code : {"/data/user/0/app/games/com.maker.game/data/cache/app_resources_lib.jar", "/data/data/app/games/com.maker.game/data/files/x.dex"}) CHECK(is_code(homes, code));
+  for (const char* other : {"/data/user/0/app/games/com.maker.game/data/files/save.dat", "/data/user/0/app/games/com.maker.game/game.apk", "/data/user/0/app/games/com.maker.game/database/x.jar",
+                            "/out/games/com.maker.game/files/x.jar", "x.jar", ""})
+    CHECK_FALSE(is_code(homes, other));
+  CHECK_FALSE(is_code(homes, nullptr));
+  CHECK_FALSE(is_code({}, "/x.jar"));
+}

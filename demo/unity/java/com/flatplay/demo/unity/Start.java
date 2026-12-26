@@ -20,7 +20,7 @@ public final class Start extends Application {
         if (told().equals("quit")) System.exit(1);  // before anybody saw it
     }
 
-    /** What the test wants: setprop debug.flatdemo.do restart, or quit. */
+    /** What the test wants: setprop debug.flatdemo.do restart, or quit, or leave (Splash). */
     public static String told() {
         try (java.util.Scanner in = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.flatdemo.do"}).getInputStream())) {
             return in.hasNextLine() ? in.nextLine().trim() : "";
