@@ -88,10 +88,14 @@ jobs:
         run: |
           sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q adb python3-pil > /dev/null
+          # A phone's storage takes "Main" and "main" for the same; games count on it.
+          truncate -s 40G ~/storage.img; mkfs.ext4 -q -O casefold -E encoding=utf8 ~/storage.img; mkdir -p ~/data/media
+          sudo mount -o loop ~/storage.img ~/data/media; sudo rmdir ~/data/media/lost+found; sudo chattr +F ~/data/media
           docker run -d --name phone --privileged -v ~/data:/data -p 15555:5555 "redroid/redroid:${ANDROID#arm-}.0.0_64only-latest" \
             androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.redroid_fps=60 androidboot.redroid_gpu_mode=guest
           for i in $(seq 60); do adb connect localhost:15555 > /dev/null; [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && break; sleep 2; done
-          adb shell 'getprop ro.build.version.release; getprop ro.product.cpu.abilist; dumpsys SurfaceFlinger | grep -E "^GLES" | cut -c1-200'
+          adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 0; mkdir -p /sdcard/Try && echo it > /sdcard/Try/a && cat /sdcard/try/A
+            getprop ro.build.version.release; getprop ro.product.cpu.abilist; dumpsys SurfaceFlinger | grep -E "^GLES" | cut -c1-200'
           docker images --digests | tail -1
       - env: { TRACE: "${{ inputs.trace }}", GAMES: "${{ matrix.games }}", AGAIN: "${{ inputs.again }}", LIST: "${{ inputs.list }}" }
         run: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games "$GAMES" --list "$LIST" --trace "$TRACE" --again "$AGAIN" --arm
