@@ -2,6 +2,7 @@ package com.flatplay.lab;
 
 import android.app.Activity;
 import android.app.Application;
+import android.app.Service;
 import android.content.ContentProvider;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,7 @@ import android.os.Looper;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
@@ -63,6 +65,8 @@ public final class Shell {
     private static boolean isOfThePlace(Throwable cause) {
         String why = String.valueOf(cause.getMessage()), game = GameContext.about() == null ? null : GameContext.about().packageName;
         if (cause instanceof IllegalArgumentException) return why.contains("one of FLAG_IMMUTABLE or FLAG_MUTABLE");
+        if (cause instanceof SecurityException && game != null && GameContext.about().applicationInfo.targetSdkVersion < 31
+                && (why.contains("permission.BLUETOOTH_") || why.contains("_EXACT_ALARM") || why.contains("Settings key"))) return true;
         return cause instanceof SecurityException && game != null && why.contains(game) && (why.contains("calling package") || why.contains("not belong") || why.contains("does not match"));
     }
 
@@ -185,6 +189,30 @@ public final class Shell {
     }
 
     public static Context wrap(Context base) { return GameContext.wrap(base); }
+
+    /** A service that cannot begin here, for a reason that no headset has, is done; the game goes on without it. */
+    public static void created(Service service) {
+        if (!calls(service, ClassMaker.CREATE, new Class<?>[0])) service.stopSelf();
+    }
+    public static void begun(Service service, Intent intent, int flags, int id) {
+        if (!calls(service, ClassMaker.START, new Class<?>[] {Intent.class, int.class, int.class}, intent, flags, id)) service.stopSelf(id);
+    }
+    private static boolean calls(Service service, String own, Class<?>[] takes, Object... with) {
+        try {
+            service.getClass().getMethod(own, takes).invoke(service, with);
+            return true;
+        } catch (InvocationTargetException e) {
+            Throwable first = e.getCause(), cause = first;
+            while (cause.getCause() != null) cause = cause.getCause();
+            if (!isOfThePlace(cause)) throw Shell.<RuntimeException>any(first);
+            Report.failure("a helper of the game's gave up: " + ClassMaker.parent(service.getClass().getName()), first);
+            return false;
+        } catch (ReflectiveOperationException never) {
+            throw new IllegalStateException(never);
+        }
+    }
+    // As it came, also where Java wants it to be declared.
+    @SuppressWarnings("unchecked") private static <E extends Throwable> E any(Throwable error) throws E { throw (E) error; }
 
     public static void before(Activity screen) {
         String type = ClassMaker.parent(name(screen));

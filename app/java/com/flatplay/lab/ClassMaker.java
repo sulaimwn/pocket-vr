@@ -34,7 +34,9 @@ import java.util.zip.Adler32;
 final class ClassMaker {
     static final String CHILD = "$FlatPlay";
     private static final String NUMBERS = "[I", WORDS = "[Ljava/lang/String;", INTENTS = "[Landroid/content/Intent;", SHELL = "Lcom/flatplay/lab/Shell;", CONTEXT = "Landroid/content/Context;", BUNDLE = "Landroid/os/Bundle;",
-            INTENT = "Landroid/content/Intent;", ACTIVITY = "Landroid/app/Activity;", APPLICATION = "Landroid/app/Application;";
+            INTENT = "Landroid/content/Intent;", ACTIVITY = "Landroid/app/Activity;", APPLICATION = "Landroid/app/Application;", SERVICE = "Landroid/app/Service;";
+    /** By these names a service's child calls the game's own methods, for Shell. */
+    static final String CREATE = "flat$onCreate", START = "flat$onStartCommand";
 
     private final List<Made> made = new ArrayList<>();
     private final Map<String, Method> methods = new TreeMap<>();
@@ -78,10 +80,14 @@ final class ClassMaker {
     void service(String type, Collection<String> locked, boolean halved) {
         Made c = begin(type, halved);
         c.passes("attachBaseContext", CONTEXT, "wrap", locked);
+        // Shell calls the game's own by another name: void flat$onCreate() { super.onCreate(); }
+        c.says("onCreate", "V", new String[0], locked, 0x1071, shell("created", "V", SERVICE), 0x0000, 0x000e);
+        if (!locked.contains("onCreate")) c.says(CREATE, "V", new String[0], locked, 0x106f, c.parents("onCreate", "V"), 0x0000, 0x000e);
         // Whatever the game answers: its own process may not come back for a service alone, without its screen
-        // (super.onStartCommand(i, a, b); return START_NOT_STICKY;).
-        c.says("onStartCommand", "I", new String[] {INTENT, "I", "I"}, locked,
-                0x406f, c.parents("onStartCommand", "I", INTENT, "I", "I"), 0x3210, 0x2012, 0x000f);
+        // (Shell.begun(this, i, a, b); return START_NOT_STICKY;).
+        c.says("onStartCommand", "I", new String[] {INTENT, "I", "I"}, locked, 0x4071, shell("begun", "V", SERVICE, INTENT, "I", "I"), 0x3210, 0x2012, 0x000f);
+        if (!locked.contains("onStartCommand"))
+            c.says(START, "I", new String[] {INTENT, "I", "I"}, locked, 0x406f, c.parents("onStartCommand", "I", INTENT, "I", "I"), 0x3210, 0x000a, 0x000f);
     }
 
     void application(String type, Collection<String> locked) {

@@ -312,7 +312,15 @@ final class GameContext extends ContextWrapper {
     }
     private static ComponentName started(Intent asked, ComponentName place) { return place == null || !isGame(asked.getComponent()) ? place : asked.getComponent(); }
     @Override public ComponentName startService(Intent service) { return started(service, super.startService(toService(service))); }
-    @Override public ComponentName startForegroundService(Intent service) { return started(service, super.startForegroundService(toService(service))); }
+    // Android ends an app that promises such a service and does not keep it, for whatever reason. In front of the player none has to be promised.
+    @Override public ComponentName startForegroundService(Intent service) {
+        Intent to = toService(service);
+        try {
+            return started(service, super.startService(to));
+        } catch (IllegalStateException inTheBackground) {
+            return started(service, super.startForegroundService(to));
+        }
+    }
     @Override public boolean stopService(Intent service) { return super.stopService(toService(service)); }
     @Override public boolean bindService(Intent service, ServiceConnection to, int flags) { return super.bindService(toService(service), line(to), flags); }
     @Override public boolean bindService(Intent service, int flags, Executor executor, ServiceConnection to) {

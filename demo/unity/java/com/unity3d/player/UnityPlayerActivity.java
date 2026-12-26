@@ -31,6 +31,7 @@ import android.view.View;
 import android.widget.TextView;
 
 import com.flatplay.demo.unity.Answer;
+import com.flatplay.demo.unity.Careless;
 import com.flatplay.demo.unity.Helper;
 import com.flatplay.demo.unity.Panel;
 import com.flatplay.demo.unity.Phoenix;
@@ -183,6 +184,7 @@ public class UnityPlayerActivity extends Activity {
             return startActivityIfNeeded(new Intent(this, Answer.class), 78);
         });
         check("work with a process of its own", () -> startForegroundService(new Intent(this, Setup.class)) != null);
+        check("a helper that Android turns away", () -> startForegroundService(new Intent(this, Careless.class)) != null);
         read = packages.hasSystemFeature(PackageManager.FEATURE_WEBVIEW) ? null : "no web pages here";
         if (read == null) check("a web page", () -> {
             web = new android.webkit.WebView(this);
@@ -255,12 +257,13 @@ public class UnityPlayerActivity extends Activity {
     private void done(boolean microphone) {
         if (!away) visit();
         // Android delivers these when it has time, which just after its start can take a while.
-        if (!(heard && Helper.stopped && answer == 7 && back && Setup.done && read != null) && ++waits < 160) {
+        if (!(heard && Helper.stopped && answer == 7 && back && Setup.done && Careless.tried && read != null) && ++waits < 160) {
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> done(microphone), 250);
             return;
         }
         check("its flat screen, and the way back to VR", () -> back);
         check("the work with a process of its own", () -> Setup.done);
+        check("the helper that was turned away", () -> Careless.tried);
         check("a web page, which says " + read, () -> read != null && !read.startsWith("\"a page0"));
         check("its service at work, which says " + helper, () -> "com.flatplay.demo.unity.Helper: from the game, 3, true".equals(helper));
         check("its service stopped by itself", () -> Helper.stopped);

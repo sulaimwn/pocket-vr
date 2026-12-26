@@ -159,7 +159,12 @@ template <class To> int led_openat(int folder, const char* path, int flags, ...)
   va_end(rest);
   return out;
 }
-template <class To> int led_rename(const char* from, const char* to) { return ::rename(To(from), To(to)); }
+template <class To> int led_rename(const char* from, const char* to) {
+  const To there(to);
+  const int out = ::rename(To(from), there);
+  if (!out && g_seals && is_code(g_homes, there)) ::chmod(there, 0400);  // written by another name first
+  return out;
+}
 template <class To> int led_symlink(const char* to, const char* name) { return ::symlink(To(to), To(name)); }
 template <class To> int led_link(const char* to, const char* name) { return ::link(To(to), To(name)); }
 
