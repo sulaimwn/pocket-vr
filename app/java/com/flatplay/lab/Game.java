@@ -70,6 +70,22 @@ final class Game {
     }
 
     File apk() { return new File(home, "game.apk"); }
+    /** What a store cut off it for this phone, for a game that comes in several APKs: libraries, pictures, big data. */
+    static File parts(File home) { return new File(home, "parts"); }
+    List<File> parts() { return within(parts(home)); }
+    static List<File> within(File parts) {
+        File[] all = parts.listFiles((folder, name) -> name.endsWith(".apk"));
+        if (all == null) return Collections.emptyList();
+        Arrays.sort(all);
+        return Arrays.asList(all);
+    }
+    /** All that it came as, the base first. */
+    List<File> apks() {
+        List<File> all = new ArrayList<>();
+        all.add(apk());
+        all.addAll(parts());
+        return all;
+    }
     File libraries() { return new File(home, "lib"); }
 
     // A 32-bit game's are not unpacked: their names are kept.
@@ -138,7 +154,8 @@ final class Game {
 
     /** What its copy here takes, without what it saved. */
     long size() {
-        long sum = apk().length();
+        long sum = 0;
+        for (File apk : apks()) sum += apk.length();
         File[] all = libraries().listFiles();
         if (all != null) for (File library : all) sum += library.length();
         return sum;

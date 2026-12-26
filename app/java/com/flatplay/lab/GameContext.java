@@ -72,7 +72,8 @@ final class GameContext extends ContextWrapper {
         if (info == null || info.applicationInfo == null)
             throw new PackageManager.NameNotFoundException("the game's manifest cannot be read");
         ApplicationInfo app = info.applicationInfo;
-        app.sourceDir = app.publicSourceDir = opened.apk().getPath();
+        Importer.name(app, opened.apk(), opened.parts());
+        info.splitNames = app.splitNames;
         app.nativeLibraryDir = opened.libraries().getPath();
         app.dataDir = opened.data().getPath();
         app.uid = base.getApplicationInfo().uid;

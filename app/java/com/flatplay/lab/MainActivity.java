@@ -354,42 +354,46 @@ public final class MainActivity extends Activity {
             StringBuilder troubles = new StringBuilder();
             List<Item> strange = new ArrayList<>();
             Game added = null;
-            for (int i = 0; i < items.size(); i++) {
-                Item item = items.get(i);
-                Extra extra = item.extra;
-                try {
-                    if (item.isStrange()) {
-                        extra = item.name == null ? null : Extra.naming(app.getApplicationContext(), item.name);
-                        if (extra == null && !item.ends(".apk")) {  // a damaged one is refused below, as a game
-                            strange.add(item);
-                            continue;
+            try (Importer.Batch batch = new Importer.Batch(app.getApplicationContext(), app::stopGame)) {
+                for (int i = 0; i < items.size(); i++) {
+                    Item item = items.get(i);
+                    Extra extra = item.extra;
+                    try {
+                        if (item.isStrange()) {
+                            extra = item.name == null ? null : Extra.naming(app.getApplicationContext(), item.name);
+                            if (extra == null && !item.ends(".apk")) {  // a damaged one is refused below, as a game
+                                strange.add(item);
+                                continue;
+                            }
                         }
+                    } catch (IOException | RuntimeException e) {
+                        // It is told when the file is opened again.
                     }
-                } catch (IOException | RuntimeException e) {
-                    // It is told when the file is opened again.
+                    final Extra data = extra;
+                    String what = (data != null ? "Adding the game's data" : "Adding the game") + (items.size() > 1 ? " (" + (i + 1) + " of " + items.size() + ")" : "") + "... ";
+                    Importer.Progress progress = bytes -> MAIN.post(() -> {
+                        if (busy && shown != null) shown.view.progress(what + (bytes >> 20) + (item.size > 0 ? " of " + (item.size >> 20) : "") + " MB",
+                                (int) (bytes >> 20), (int) (item.size >> 20));
+                    });
+                    Game whole = data != null ? join(batch, troubles) : null;  // its game may be among the parts that came before
+                    if (whole != null) added = whole;
+                    String result, trouble = null;
+                    try (InputStream in = item.source.open()) {
+                        Game game = item.isArchive() ? batch.add(in, progress, item.home, data) : data != null ? batch.add(data, in, progress) : batch.add(in, progress);
+                        if (game != null) added = game;
+                        result = game == null ? "one file of several is here." : game.label + " is ready.";
+                        if (data != null && game != null) trouble = data.mismatch(app.getApplicationContext(), game);
+                    } catch (Importer.Refused e) {
+                        trouble = result = e.getMessage();
+                    } catch (IOException | RuntimeException e) {
+                        Log.w("FlatPlay", "adding a game", e);
+                        trouble = result = "The game could not be added: " + e.getMessage();
+                    }
+                    Log.i("FlatPlay", "add: " + result);
+                    tellOnce(troubles, trouble);
                 }
-                final Extra data = extra;
-                String what = (data != null ? "Adding the game's data" : "Adding the game") + (items.size() > 1 ? " (" + (i + 1) + " of " + items.size() + ")" : "") + "... ";
-                Importer.Progress progress = bytes -> MAIN.post(() -> {
-                    if (busy && shown != null) shown.view.progress(what + (bytes >> 20) + (item.size > 0 ? " of " + (item.size >> 20) : "") + " MB",
-                            (int) (bytes >> 20), (int) (item.size >> 20));
-                });
-                String result, trouble = null;
-                try (InputStream in = item.source.open()) {
-                    Game game = item.isArchive() ? Importer.add(app.getApplicationContext(), in, progress, app::stopGame, item.home, data)
-                            : data != null ? Importer.add(app.getApplicationContext(), data, in, progress)
-                            : Importer.add(app.getApplicationContext(), in, progress, app::stopGame);
-                    added = game;
-                    result = game.label + " is ready.";
-                    if (data != null) trouble = data.mismatch(app.getApplicationContext(), game);
-                } catch (Importer.Refused e) {
-                    trouble = result = e.getMessage();
-                } catch (IOException | RuntimeException e) {
-                    Log.w("FlatPlay", "adding a game", e);
-                    trouble = result = "The game could not be added: " + e.getMessage();
-                }
-                Log.i("FlatPlay", "add: " + result);
-                if (trouble != null && troubles.indexOf(trouble) < 0) troubles.append(troubles.length() == 0 ? "" : "\n\n").append(trouble);
+                Game whole = join(batch, troubles);
+                if (whole != null) added = whole;
             }
             final Game game = added;
             MAIN.post(() -> {
@@ -404,6 +408,28 @@ public final class MainActivity extends Activity {
                 else if (game != null && thenOpen && shown != null) shown.open(game, false);
             });
         }, "add").start();
+    }
+
+    private static void tellOnce(StringBuilder troubles, String trouble) {
+        if (trouble != null && troubles.indexOf(trouble) < 0) troubles.append(troubles.length() == 0 ? "" : "\n\n").append(trouble);
+    }
+
+    /** Makes one game of the files that belong together; null when none waited. */
+    private static Game join(Importer.Batch batch, StringBuilder troubles) {
+        if (!batch.waits()) return null;
+        String result;
+        Game game = null;
+        try {
+            game = batch.join();
+            result = game == null ? "nothing waited." : game.label + " is ready, from " + game.apks().size() + (game.apks().size() == 1 ? " file." : " files.");
+        } catch (Importer.Refused e) {
+            tellOnce(troubles, result = e.getMessage());
+        } catch (IOException | RuntimeException e) {
+            Log.w("FlatPlay", "adding a game", e);
+            tellOnce(troubles, result = "The game could not be added: " + e.getMessage());
+        }
+        Log.i("FlatPlay", "add: " + result);
+        return game;
     }
 
     /** Some games' data files have names that say nothing about them. */

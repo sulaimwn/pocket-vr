@@ -40,7 +40,9 @@ final class Children {
         String version = game.complete ? VERSION : VERSION + " without its details";
         if (version.equals(load(game).getProperty("version"))) return;
         for (File old : game.home.listFiles((folder, name) -> name.equals(LIST) || name.equals(CLASSES) || name.startsWith(OPENED))) old.delete();
-        ClassLoader loader = new PathClassLoader(game.apk().getPath(), ClassLoader.getSystemClassLoader().getParent());
+        StringBuilder all = new StringBuilder();
+        for (File apk : game.apks()) all.append(all.length() == 0 ? "" : File.pathSeparator).append(apk.getPath());
+        ClassLoader loader = new PathClassLoader(all.toString(), ClassLoader.getSystemClassLoader().getParent());
         ClassMaker maker = new ClassMaker();
         Map<String, Set<String>> locked = new HashMap<>();
         Map<String, String> halves = new HashMap<>(), names = new HashMap<>();  // which of .NET's classes each part is, and .NET's names of those
@@ -66,16 +68,18 @@ final class Children {
 
         StringBuilder files = new StringBuilder(CLASSES);
         store(new File(game.home, CLASSES), maker.write());
-        if (!locked.isEmpty() || !names.isEmpty()) {
-            try (ZipFile apk = new ZipFile(game.apk())) {
+        List<File> apks = game.apks();
+        for (int i = 0; i < apks.size() && !(locked.isEmpty() && names.isEmpty()); i++) {
+            try (ZipFile apk = new ZipFile(apks.get(i))) {
                 for (ZipEntry entry : Collections.list(apk.entries())) {
                     if (!entry.getName().matches("classes\\d*\\.dex")) continue;
                     byte[] content = read(apk.getInputStream(entry), (int) entry.getSize());
                     if (!names.isEmpty()) Unlocker.readNames(content, names);
                     byte[] opened = locked.isEmpty() ? null : Unlocker.unlock(content, locked);
                     if (opened == null) continue;
-                    store(new File(game.home, OPENED + entry.getName()), opened);
-                    files.append(File.pathSeparator).append(OPENED).append(entry.getName());
+                    String as = OPENED + (i == 0 ? "" : i + "-") + entry.getName();
+                    store(new File(game.home, as), opened);
+                    files.append(File.pathSeparator).append(as);
                 }
             }
         }

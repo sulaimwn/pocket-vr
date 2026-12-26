@@ -41,7 +41,7 @@ final class Icons {
             PackageManager packages = context.getPackageManager();
             PackageInfo about = packages.getPackageArchiveInfo(game.apk().getPath(), 0);
             if (about == null || about.applicationInfo == null) return null;
-            about.applicationInfo.sourceDir = about.applicationInfo.publicSourceDir = game.apk().getPath();
+            Importer.name(about.applicationInfo, game.apk(), game.parts());
             keep(packages, about.applicationInfo, game.home);
         }
         return BitmapFactory.decodeFile(file.getPath());

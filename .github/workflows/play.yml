@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run: { description: "The build's run", required: true }
-      games: { description: "Names from the list, or all; or one of: demos, screens, starts", required: true }
+      games: { description: "Names from the list, or all; or one of: demos, screens, starts, parts", required: true }
       android: { description: "Which Android: 30, 34, 36, 37.0 in an emulator; arm-14, arm-15, arm-16 on a real ARM processor", default: "36" }
       list: { description: "The list of games in tests/", default: "games.json" }
       each: { description: "How many games to a machine", default: "5" }

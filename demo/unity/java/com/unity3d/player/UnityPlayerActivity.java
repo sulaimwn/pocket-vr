@@ -80,6 +80,16 @@ public class UnityPlayerActivity extends Activity {
         check("no claim to be installed by a store", () -> packages.getInstallerPackageName(name) == null);
         check("its APK", () -> new File(getPackageCodePath()).canRead() && getPackageCodePath().equals(getApplicationInfo().sourceDir));
         check("its libraries", () -> new File(getApplicationInfo().nativeLibraryDir, "libphonegame.so").canRead());
+        String[] parts = getApplicationInfo().splitSourceDirs;
+        if (parts != null) {  // demo-parts.apks: a store cut it up (tools/build.sh)
+            check("its two parts and no other phone's", () -> parts.length == 2 && !Arrays.toString(parts).contains("mips"));
+            check("big data in one of them", () -> {
+                try (java.io.InputStream in = getAssets().open("bin/Data/level")) {
+                    byte[] all = new byte[64];
+                    return new String(all, 0, in.read(all), "UTF-8").equals("from a part");
+                }
+            });
+        }
         check("its words", () -> getString(getResources().getIdentifier("word", "string", getPackageName())).equals("from the game"));
         check("its theme", () -> {
             TypedValue value = new TypedValue();

@@ -14,7 +14,7 @@ known = [g["name"] for g in about]
 message = os.environ.get("MESSAGE", "")
 asked = os.environ.get("ASKED") or " ".join(m or "all" for m in re.findall(r"\[games(?:: *([^\]]*))?\]", message)) or ("" if "[build only]" in message else "rtcw")
 names = [name for word in asked.split() for name in ([g["name"] for g in about if "cts" not in g and "beyond" not in g] if word == "all" else [word])]
-if asked in ("demos", "screens", "starts"): raise SystemExit(print(f'batches=["{asked}"]'))  # no games, but tests of our own
+if asked in ("demos", "screens", "starts", "parts"): raise SystemExit(print(f'batches=["{asked}"]'))  # no games, but tests of our own
 unknown = [n for n in names if n not in known]
 if unknown: raise SystemExit(f"not in the list: {unknown}")
 machines, last = -(-len(names) // int(os.environ.get("EACH") or 5)), {g["name"] for g in about if g.get("last")}

@@ -34,6 +34,17 @@ javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find de
 "$STRIP" -o "$W/lib/$ABI/libphonegame.so" "$OUT/native/demo-gles/libphonegame.so"
 (cd "$W/dex" && zip -q ../u.apk classes.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-unity.apk"
 
+# The same as a store hands it out: cut into a base without code for any processor, this one's, big data, and what is another phone's.
+P=$OUT/demo-parts; rm -rf "$P" "$OUT/demo-parts.apks"; mkdir -p "$P"/{apks,in/lib/$ABI,in/lib/mips,in/assets/bin/Data}
+sed 's/android:versionCode/android:isSplitRequired="true" android:versionCode/' demo/unity/AndroidManifest.xml > "$P/base.xml"
+"$BT/aapt2" link -I "$JAR" --manifest "$P/base.xml" -o "$P/u.apk" "$W/res.zip"; (cd "$W/dex" && zip -q "$P/u.apk" classes.dex); finish "$P/u.apk" "$P/apks/base.apk"
+cp "$W/lib/$ABI/libphonegame.so" "$P/in/lib/$ABI/"; echo "not for this phone" > "$P/in/lib/mips/libphonegame.so"; printf 'from a part' > "$P/in/assets/bin/Data/level"
+part() { # its name, what is in it
+  echo "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"com.flatplay.demo.unity\" android:versionCode=\"7\" split=\"$1\"><application android:hasCode=\"false\" /></manifest>" > "$P/part.xml"
+  "$BT/aapt2" link -I "$JAR" --manifest "$P/part.xml" -o "$P/apks/split_$1.apk"; (cd "$P/in" && zip -q -r "$P/apks/split_$1.apk" "$2"); }
+part "config.${ABI//-/_}" "lib/$ABI"; part config.mips lib/mips; part levels assets
+(cd "$P/apks" && zip -q -0 "$OUT/demo-parts.apks" *.apk)
+
 W=$OUT/app; rm -rf "$W"; mkdir -p "$W"/{classes,dex,made,assets,lib/$ABI}
 "$BT/aapt2" compile --dir app/res -o "$W/res.zip"
 java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"

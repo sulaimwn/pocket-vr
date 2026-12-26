@@ -42,7 +42,8 @@ public final class GameFactory extends AppComponentFactory {
         } catch (IOException | RuntimeException e) {
             Report.failure("the game's parts cannot be prepared", e);
         }
-        classes.append(game.apk().getPath()).append(File.pathSeparator).append(app.sourceDir);
+        for (File apk : game.apks()) classes.append(apk.getPath()).append(File.pathSeparator);
+        classes.append(app.sourceDir);
         if (app.splitSourceDirs != null)
             for (String split : app.splitSourceDirs) classes.append(File.pathSeparator).append(split);
         // Libraries that Android has only for apps that name them, as this one's manifest does.

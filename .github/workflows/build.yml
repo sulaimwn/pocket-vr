@@ -57,7 +57,7 @@ jobs:
       - name: Fingers on the touch controls, and what the head and hands do then
         run: bash tests/touch/run.sh
       - uses: actions/upload-artifact@v4
-        with: { name: apks, path: out/*.apk, retention-days: 30 }
+        with: { name: apks, path: "out/*.apk*", retention-days: 30 }
   # What a store may take leaves a few things out (docs/how-it-works.md). Nobody gets it yet, but it has to keep building.
   store:
     needs: build
@@ -112,7 +112,7 @@ jobs:
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --before before/pocket-vr.apk apks/demo-unity.apk --quake quake.apk
+          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --parts apks/demo-parts.apks --before before/pocket-vr.apk apks/demo-unity.apk --quake quake.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "seen-${{ matrix.android }}", path: seen, retention-days: 14 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opens games inside the test app on a running emulator and looks at the screen.
 
-  open_test.py pocket-vr.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-pocket-vr.apk]] [--quake quakequest.apk]
+  open_test.py pocket-vr.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-pocket-vr.apk]] [--parts demo-parts.apks] [--quake quakequest.apk]
   open_test.py pocket-vr.apk out/ --game any.apk [--data its-data.obb]
   open_test.py pocket-vr.apk out/ --games "bugdom vip"    free games by their names in games.json
   open_test.py pocket-vr.apk out/ --games screens         the app's own settings and the button maker
@@ -15,7 +15,7 @@ A demo passes when its coloured squares are where the player should see them,
 its picture is back after leaving, and nothing the app's own code did used a
 hidden Android call. QuakeQuest is played with touches, with a picture of each step.
 """
-import argparse, hashlib, json, math, re, struct, subprocess, sys, tempfile, time
+import argparse, hashlib, json, math, re, struct, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
 APP = "com.flatplay.lab"
@@ -334,6 +334,24 @@ def unity(apk):
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
 
 
+def parts(apks):
+    """A game that a store cut into several APKs: in one archive, picked one by one with the base last, and one part alone."""
+    folder = Path(tempfile.mkdtemp())
+    with zipfile.ZipFile(apks) as archive: archive.extractall(folder)
+    loose = sorted(folder.glob("split_*.apk"), reverse=True) + [folder / "base.apk"]
+    for name, files in (("parts-archive", [apks]), ("parts-picked", loose)):
+        sh(f"am force-stop {APP}; pm clear {APP}; appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow")
+        orders(add=",".join(push(file) for file in files), open="com.flatplay.demo.unity")
+        tap(DENY)
+        if not until(r"checks held, \d+ failed", 60): bad.append(f"{name}: it did not open"); shot(name)
+        if "is ready, from 3 files" not in log(): bad.append(f"{name}: it was not put together from its base and two parts")
+        for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(name)): bad.append(f"{name}: {line}")
+    sh(f"am force-stop {APP}; pm clear {APP}")
+    orders(add=push(loose[0]), open="com.flatplay.demo.unity")
+    if not until(r"add: This is one part of a game that comes in several", 30): bad.append("parts: one alone is not told as such"); keep("parts-alone")
+    shot("parts-alone")
+
+
 def updated(before, old, apk):
     """Games that an older version of the app added, and what they saved, live through its update.
     That version gets the test game of its own time; it may not know what today's asks for."""
@@ -514,7 +532,7 @@ def games(names):
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
-p.add_argument("--unity", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
+p.add_argument("--unity", type=Path); p.add_argument("--parts", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
 p.add_argument("--angle", action="store_true"); p.add_argument("--arm", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
@@ -526,7 +544,9 @@ elif args.games == "screens": screens()
 elif args.games == "demos":  # what every build's run does with them, on whichever Android this is
     apks = args.app.parent
     args.demo, args.unity = [apks / "demo-gles.apk", apks / "demo-vrapi.apk"], apks / "demo-unity.apk"
+    if (apks / "demo-parts.apks").exists(): args.parts = apks / "demo-parts.apks"
     demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
+elif args.games == "parts": parts(args.app.parent / "demo-parts.apks")
 elif args.games: games(args.games.split())
 elif args.game: game(args.game, args.data)
 else: demo("demo", "com.flatplay.demo.vulkan", "demo-vulkan")
@@ -537,6 +557,7 @@ if args.demo:
     sky(push(args.demo[0]), "com.flatplay.demo.gles", "sky-gles")
     screens()
 if args.unity: unity(args.unity)
+if args.parts: parts(args.parts)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
 if args.quake and android > 30: quake(args.quake)
 if args.before: updated(*args.before, args.unity)
