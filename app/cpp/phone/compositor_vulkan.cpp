@@ -240,8 +240,8 @@ class VulkanImages final : public Images {
   XrResult enumerate(std::uint32_t capacity, XrSwapchainImageBaseHeader* images) const override {
     auto* out = reinterpret_cast<XrSwapchainImageVulkanKHR*>(images);
     for (std::uint32_t i = 0; i < std::min(capacity, count()); ++i) {
-      if (out[i].type != XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) return XR_ERROR_VALIDATION_FAILURE;
       out[i].image = images_[i];
+      if (out[i].type != XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) continue;  // then nothing else in it can be trusted, either
       // There is no map to draw the edge more coarsely by. What a game leaves here for one may hold anything.
       for (auto* more = static_cast<XrBaseOutStructure*>(out[i].next); more; more = more->next)
         if (more->type == XR_TYPE_SWAPCHAIN_IMAGE_FOVEATION_VULKAN_FB) {

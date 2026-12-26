@@ -434,7 +434,6 @@ API view_configuration_views(XrInstance handle, XrSystemId system, XrViewConfigu
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
   if (capacity < 2) return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
-    if (out[i].type != XR_TYPE_VIEW_CONFIGURATION_VIEW) return XR_ERROR_VALIDATION_FAILURE;
     out[i].recommendedImageRectWidth = g_view_width;
     out[i].recommendedImageRectHeight = g_view_height;
     out[i].maxImageRectWidth = out[i].maxImageRectHeight = 4096;
@@ -774,8 +773,8 @@ API locate_views(XrSession handle, const XrViewLocateInfo* info, XrViewState* st
   const auto base = locate(*space, info->displayTime);
   const auto head = rig_at(info->displayTime).head;
   const auto fov = rig().fov();
+  // A headset does not look at the type of what it fills in. OpenArena's is whatever its memory held, and it waits for ever without an answer.
   for (int i = 0; i < 2; ++i) {
-    if (out[i].type != XR_TYPE_VIEW) return XR_ERROR_VALIDATION_FAILURE;
     // The left eye is what the screen shows, so it sits at the head's centre.
     // The right keeps its distance: games measure the player by it.
     out[i].pose = compose(inverse(base.pose), compose(head, {{0, 0, 0, 1}, {i * kEyeDistance, 0, 0}}));

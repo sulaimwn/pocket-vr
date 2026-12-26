@@ -205,7 +205,6 @@ class GlesImages final : public Images {
   XrResult enumerate(std::uint32_t capacity, XrSwapchainImageBaseHeader* images) const override {
     auto* out = reinterpret_cast<XrSwapchainImageOpenGLESKHR*>(images);
     for (std::uint32_t i = 0; i < std::min(capacity, count()); ++i) {
-      if (out[i].type != XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR) return XR_ERROR_VALIDATION_FAILURE;
       out[i].image = names_[i];
     }
     return XR_SUCCESS;
