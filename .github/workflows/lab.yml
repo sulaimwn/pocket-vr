@@ -1,0 +1,28 @@
+# A trial, not part of the app: can Android run on GitHub's own ARM machines, without an emulator?
+name: ARM lab
+on: { push: { branches: [lab-arm] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: The machine
+        run: |
+          uname -a; nproc; free -m | head -2; df -h / | tail -1; getconf PAGESIZE; lscpu | grep -E "Model name|Flags|op-mode"
+          ls -la /dev/kvm /dev/binder* 2>&1 | head; grep -iE "binder|ashmem|CONFIG_COMPAT=|4K_PAGES" /boot/config-$(uname -r) || true
+      - name: Binder
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q linux-modules-extra-$(uname -r) 2>&1 | tail -2
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" || true; lsmod | grep binder || true; ls -la /dev/binder* /dev/hwbinder /dev/vndbinder 2>&1 || true
+          grep binder /proc/filesystems || true
+      - name: Android
+        run: |
+          mkdir -p ~/data; docker run -d --name phone --privileged -v ~/data:/data -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.redroid_fps=30 androidboot.redroid_gpu_mode=guest || true
+          sudo apt-get install -y -q adb > /dev/null
+          for i in $(seq 40); do adb connect localhost:5555 > /dev/null; [ "$(adb -s localhost:5555 shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && break; sleep 3; done
+          docker ps -a; adb devices
+          a() { adb -s localhost:5555 "$@"; }
+          a shell 'getprop ro.build.version.release; getprop ro.product.cpu.abilist; getprop ro.hardware.vulkan; getprop ro.hardware.egl; dumpsys SurfaceFlinger | grep -iE "GLES|vulkan" | head -5; cmd gpu vkjson | grep -E "deviceName|apiVersion|driverVersion" | head' || true
+          docker logs phone 2>&1 | tail -5; sudo dmesg | tail -15
