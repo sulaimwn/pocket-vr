@@ -32,13 +32,26 @@ def play(apk, label, name, done, seconds, prop=""):
     for line in text.splitlines():
         if re.search(r" FlatMod *:| FlatDemo *:|F DEBUG +: +(signal|Abort|#0[0-9]|pid)|Fatal signal|FATAL EXCEPTION|E AndroidRuntime|FlatPlay: |FlatPhone: (session|Vulkan output|a frame|frames)", line): print("  ", line[31:250])
     sh(f"am force-stop {APP}")
-play("apks/demo-unity-x86_64.apk", "as-made", GAME, r"checks held, \d+ failed", 90)
-play("apks/demo-unity-x86_64.apk", "set-up", GAME, r"started anew with after the set-up", 90, "setup")
-play("apks/demo-unity-x86_64.apk", "set-up-exit", GAME, r"started anew with after the set-up", 90, "setup-exit")
-play("apks/demo-gles-x86_64.apk", "gles", "com.flatplay.demo.gles", r"frame 240", 60)
-for gadget in sorted(gadgets.glob("*.so")):
+def outside(apk, label, seconds):
+    """The same, installed by itself."""
+    calm(); adb("uninstall", GAME); print(adb("install", "-g", apk).strip()); adb("logcat", "-c"); sh(f"am start -n {GAME}/.Splash")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        time.sleep(3); text = adb("logcat", "-d", "-v", "threadtime")
+        if re.search(r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", text): break
+    time.sleep(3); text = adb("logcat", "-d", "-v", "threadtime"); (out / f"{label}.txt").write_text(text, encoding="utf-8")
+    print(f"\n===== {label}")
+    for line in text.splitlines():
+        if re.search(r" FlatMod *:| FlatDemo *: its|F DEBUG +: +(signal|Abort|#0[0-9]|pid)|Fatal signal", line): print("  ", line[31:250])
+    adb("uninstall", GAME)
+for gadget in sorted(gadgets.glob("*.so"), reverse=True):
     script = gadget.with_suffix(".js") if gadget.with_suffix(".js").exists() else Path(__file__).with_name("mod.js")
-    for way, more in (("needed", ["--by", "libword.so", "--name", "libmod-gadget.so"]), ("java", ["--by", "none"])):
-        mod = Path(f"{gadget.stem}-{way}.apk")
+    plain = Path("native.js"); plain.write_text(Path(__file__).with_name("mod.js").read_text(encoding="utf-8").replace("typeof Java !==", "typeof NoJava !=="), encoding="utf-8")
+    def build(name, script, *more):
+        mod = Path(f"{gadget.stem}-{name}.apk")
         subprocess.run([sys.executable, Path(__file__).with_name("mod.py"), "apks/demo-unity-x86_64.apk", mod, "--gadget", gadget, "--script", script, *more], check=True)
-        play(mod, f"{gadget.stem}-{way}", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
+        return mod
+    needed = ["--by", "libword.so", "--name", "libmod-gadget.so"]
+    outside(build("java", script, "--by", "none"), f"{gadget.stem}-with-java-OUTSIDE", 40)
+    play(build("native-needed", plain, *needed), f"{gadget.stem}-native-needed", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
+    play(build("native-java", plain, "--by", "none"), f"{gadget.stem}-native-first", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
