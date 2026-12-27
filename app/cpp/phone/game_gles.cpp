@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "phone/game_vulkan.h"
 #include "phone/imports.h"
 #include "phone/runtime.h"
 
@@ -318,6 +319,7 @@ Function get_proc_address(const char* name) {
 void* engine_symbol(void* library, const char* name) {
   const auto ours = name && !std::strcmp(name, "eglGetProcAddress") ? Function(get_proc_address) : chosen(name);
   if (ours) return reinterpret_cast<void*>(ours);
+  if (void* const tried = chosen_vulkan(name)) return tried;
   [[clang::musttail]] return dlsym(library, name);  // which looks at who calls it, for the next of a name after them
 }
 

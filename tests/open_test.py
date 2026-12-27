@@ -519,6 +519,7 @@ def games(names):
     global out, bad
     known = {g["name"]: g for g in json.loads(Path(__file__).with_name(args.list).read_text(encoding="utf-8"))}
     results, top, installed = {}, out, "arm64-v8a"
+    sh("setprop debug.flatplay.vk 1")  # Vulkan is drawn in software here, and engines do not start with that (game_vulkan.h)
     time.sleep(20)  # until Android's sound service knows the app, too
     for name in names:
         print(f"=== {name}", flush=True)

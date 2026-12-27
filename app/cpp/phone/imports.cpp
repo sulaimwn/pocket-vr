@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "phone/game_gles.h"
+#include "phone/game_vulkan.h"
 #include "phone/old_rules.h"
 #include "phone/paths.h"
 #include "phone/runtime.h"
@@ -145,6 +146,7 @@ void adapt_game(const char* folder) {
     if (homes_known()) done.emplace(info->dlpi_addr, path);
     const auto library = GameLibrary::read(*info, path.substr(home.size()));
     adapt_graphics(library);
+    adapt_vulkan(library);
     adapt_paths(library);
     if (homes_known()) adapt_rules(library);
     if (through_a_layer()) library.replace("getenv", reinterpret_cast<void*>(&getenv), reinterpret_cast<void*>(&phones_getenv));
