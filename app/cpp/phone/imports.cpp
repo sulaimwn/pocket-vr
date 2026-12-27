@@ -158,7 +158,8 @@ void adapt_game(const char* folder) {
 #if defined(__LP64__) && FLAT_LAB
 namespace {
 void* load_and_adapt(const char* name, int flags, const android_dlextinfo* how) {
-  auto* const library = android_dlopen_ext(name, flags, how);  // it says itself for whom that is
+  char room[PATH_MAX];  // Java may have looked for the library at its place on a headset, and found it (adapt_java_paths)
+  auto* const library = android_dlopen_ext(own_place(name, room, sizeof(room)), flags, how);  // it says itself for whom that is
   if (library) adapt_game();
   return library;
 }
@@ -169,7 +170,8 @@ void adapt_android() {
 #if defined(__LP64__) && FLAT_LAB
   dl_iterate_phdr([](dl_phdr_info* info, std::size_t, void*) {
     const std::string_view path = info->dlpi_name ? info->dlpi_name : "", name = path.substr(path.rfind('/') + 1);
-    if (name == "libjavacore.so" || name == "libopenjdk.so") adapt_java_paths(GameLibrary::read(*info, name));
+    // Until Android 13 a zip was opened by the last of them.
+    if (name == "libjavacore.so" || name == "libopenjdk.so" || name == "libopenjdkjvm.so") adapt_java_paths(GameLibrary::read(*info, name));
     if (name == "libnativeloader.so") GameLibrary::read(*info, name).replace("android_dlopen_ext", reinterpret_cast<void*>(&android_dlopen_ext), reinterpret_cast<void*>(&load_and_adapt));
     return 0;
   }, nullptr);

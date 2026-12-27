@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <cstddef>
 #include <string>
 
 namespace flat::phone {
@@ -23,6 +24,9 @@ bool homes_known();
 
 // Writes the path that `path` leads to; false when it is to be used as it is.
 bool moved_path(const GameHomes&, const char* path, char* out, std::size_t room);
+
+// The same for one path, once the homes are known: `room` is where it goes if it leads elsewhere.
+const char* own_place(const char* path, char* room, std::size_t size);
 
 // Android 14 loads no code from a file that can still be written to, into a program as new as this one. Older games write some into their
 // own folder and load it: Google's Firebase does in every Unity game that has it from before the end of 2023. Such a file is closed to

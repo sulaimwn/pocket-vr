@@ -407,11 +407,12 @@ std::vector<int> haptic_hands(const Session& session, const XrHapticActionInfo& 
   return out;
 }
 }  // namespace
+static int motor_strength(float amplitude) { return int(std::clamp(amplitude, 0.f, 1.f) * 255); }
 // The hands that the phone's one motor shakes for, a bit each: the one that shook last.
 static std::atomic<unsigned> g_shaken{0};
 void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude) {
   const int milliseconds = nanoseconds <= 0 ? 15 : int(std::clamp<std::int64_t>(nanoseconds / 1'000'000, 10, 2000));
-  const int strength = int(std::clamp(amplitude, 0.f, 1.f) * 255);
+  const int strength = motor_strength(amplitude);
   unsigned all = 0;
   for (const int hand : hands) all |= 1u << hand;
   if (strength <= 0) {  // a vibration takes the place of the last: Meta's newer kits begin one of two seconds, and end it with one of no strength
@@ -464,7 +465,7 @@ API apply_haptics(XrSession handle, const XrHapticActionInfo* info, const XrHapt
       const float rate = vibration.sampleRate > 0 ? vibration.sampleRate : kSampleRate;
       const float strength = strongest(vibration.buffer, vibration.bufferSize);
       // A silent piece that is to follow the one before does not break that one off.
-      if (vibration.bufferSize && !(vibration.append && strength <= 0)) shake(felt, std::int64_t(double(vibration.bufferSize) / rate * 1e9), strength);
+      if (vibration.bufferSize && !(vibration.append && !motor_strength(strength))) shake(felt, std::int64_t(double(vibration.bufferSize) / rate * 1e9), strength);
       break;
     }
     default: break;

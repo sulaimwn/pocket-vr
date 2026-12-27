@@ -227,6 +227,7 @@ template <class To> const Call kCalls[]{
 }  // namespace
 
 void set_homes(GameHomes homes) { g_homes = std::move(homes); }
+const char* own_place(const char* path, char* room, std::size_t size) { return moved_path(g_homes, path, room, size) ? room : path; }
 void seal_code(bool on) { g_seals = on; }
 void show_load(bool on) { g_shows_load = on && ::access("/proc/stat", R_OK); }
 bool homes_known() { return !g_homes.package.empty(); }
@@ -244,6 +245,7 @@ void adapt_java_paths(const GameLibrary& library) {
 void seal_code(bool) {}
 void show_load(bool) {}
 void set_homes(GameHomes) {}
+const char* own_place(const char* path, char*, std::size_t) { return path; }
 bool homes_known() { return false; }
 void adapt_paths(const GameLibrary&) {}
 void adapt_java_paths(const GameLibrary&) {}

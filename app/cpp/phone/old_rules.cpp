@@ -21,14 +21,13 @@ std::string openssl_capabilities(unsigned long has) {
 #include <pthread.h>
 #include <semaphore.h>
 #include <sys/auxv.h>
+#include <sys/uio.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
-#include <memory>
-#include <mutex>
-#include <set>
 #include <type_traits>
 #include <vector>
 
@@ -52,87 +51,36 @@ int wait_through(sem_t* semaphore) {
   return out;
 }
 
-// The threads that the game has made, by the one name it knows. A name is used again: what is known of an older one is forgotten then.
-// Of those that somebody else made nothing is said here, and Android decides.
-struct Threads {
-  std::mutex mutex;
-  std::set<pthread_t> left;   // nobody will wait for these
-  std::set<pthread_t> ended;  // their work is done
-  std::set<pthread_t> gone;   // Android knows them no longer
-
-  // A new one ends, for this list, only after its maker knows its name.
-  int make(pthread_t* thread, const pthread_attr_t* how, void* (*start)(void*), void* with) {
-    int leaves = PTHREAD_CREATE_JOINABLE;
-    if (how) pthread_attr_getdetachstate(how, &leaves);
-    std::lock_guard lock(mutex);
-    if (const int out = pthread_create(thread, how, start, with)) return out;
-    gone.erase(*thread), ended.erase(*thread), left.erase(*thread);
-    if (leaves == PTHREAD_CREATE_DETACHED) left.insert(*thread);
-    return 0;
-  }
-  void leave(pthread_t thread) {
-    std::lock_guard lock(mutex);
-    if (ended.erase(thread)) gone.insert(thread);
-    else left.insert(thread);
-  }
-  void end(pthread_t thread) {
-    std::lock_guard lock(mutex);
-    if (left.erase(thread)) gone.insert(thread);
-    else ended.insert(thread);
-  }
-  void joined(pthread_t thread) {
-    std::lock_guard lock(mutex);
-    ended.erase(thread), left.erase(thread), gone.insert(thread);
-  }
-  bool is_gone(pthread_t thread) {
-    std::lock_guard lock(mutex);
-    if (!gone.contains(thread)) return false;
-    if (!pthread_equal(thread, pthread_self())) return true;
-    gone.erase(thread);  // somebody else made a new one of that name
-    return false;
-  }
+// Whether Android has forgotten a thread. It keeps them in a list, whose links are the first thing in each one's own memory, from Android 5
+// on. That memory may be gone or another's by now, so the kernel reads it, which says no where the program would end. There is no list and no
+// lock of our own on purpose: a game's garbage collector stops its threads wherever they are, and asks about each of them meanwhile.
+struct Links {
+  const Links *next, *before;
 };
-Threads& threads() {
-  static auto* const all = new Threads;  // some end after everything else
-  return *all;
+bool read(const Links* at, Links& out) {
+  const iovec to{&out, sizeof(out)}, from{const_cast<Links*>(at), sizeof(out)};
+  return process_vm_readv(getpid(), &to, 1, &from, 1, 0) == ssize_t(sizeof(out));
 }
-
-struct Begin {
-  void* (*start)(void*);
-  void* with;
-};
-void* begin(void* data) {
-  static const pthread_key_t last = [] {  // its last word is said when the thread ends, also by pthread_exit
-    pthread_key_t made;
-    pthread_key_create(&made, [](void*) { threads().end(pthread_self()); });
-    return made;
-  }();
-  const Begin own = *std::unique_ptr<Begin>(static_cast<Begin*>(data));
-  pthread_setspecific(last, &threads());
-  return own.start(own.with);
+bool is_gone(pthread_t thread) {
+  if (!thread || pthread_equal(thread, pthread_self())) return false;
+  const int error = errno;
+  const auto* const own = reinterpret_cast<const Links*>(thread);
+  bool gone = true;
+  for (int i = 0; gone && i < 3; ++i) {  // the links change while others come and go
+    Links links, other;
+    if (!read(own, links)) {
+      gone = errno == EFAULT;  // there is no such memory; for any other reason Android decides
+      break;
+    }
+    gone = !(links.next && read(links.next, other) && other.before == own) && !(links.before && read(links.before, other) && other.next == own);
+  }
+  errno = error;
+  return gone;
 }
-int create(pthread_t* thread, const pthread_attr_t* how, void* (*start)(void*), void* with) {
-  auto own = std::make_unique<Begin>(start, with);
-  const int out = threads().make(thread, how, begin, own.get());
-  if (!out) static_cast<void>(own.release());
-  return out;
-}
-int join(pthread_t thread, void** result) {
-  if (threads().is_gone(thread)) return ESRCH;
-  const int out = pthread_join(thread, result);
-  if (!out) threads().joined(thread);
-  return out;
-}
-int detach(pthread_t thread) {
-  if (threads().is_gone(thread)) return ESRCH;
-  const int out = pthread_detach(thread);
-  if (!out) threads().leave(thread);
-  return out;
-}
-pid_t number_of(pthread_t thread) { return threads().is_gone(thread) ? -1 : pthread_gettid_np(thread); }
+pid_t number_of(pthread_t thread) { return is_gone(thread) ? -1 : pthread_gettid_np(thread); }
 template <auto F> struct Asked;
 template <class... A, int (*F)(pthread_t, A...)> struct Asked<F> {
-  static int call(pthread_t thread, A... rest) { return threads().is_gone(thread) ? ESRCH : F(thread, rest...); }
+  static int call(pthread_t thread, A... rest) { return is_gone(thread) ? ESRCH : F(thread, rest...); }
 };
 
 template <class F> Call led(const char* name, F* from, std::type_identity_t<F>* to) { return {name, reinterpret_cast<void*>(from), reinterpret_cast<void*>(to)}; }
@@ -145,9 +93,9 @@ void adapt_rules(const GameLibrary& library) {
   if (g_age >= 28) return;
   std::vector<Call> calls{led("pthread_mutex_destroy", &::pthread_mutex_destroy, &keep_mutex)};
   if (g_age < 26)
-    calls.insert(calls.end(), {led("pthread_create", &::pthread_create, &create), led("pthread_join", &::pthread_join, &join), led("pthread_detach", &::pthread_detach, &detach),
-                               led("pthread_gettid_np", &::pthread_gettid_np, &number_of), ASKED(pthread_getcpuclockid), ASKED(pthread_getname_np), ASKED(pthread_getschedparam),
-                               ASKED(pthread_kill), ASKED(pthread_setname_np), ASKED(pthread_setschedparam), ASKED(pthread_setschedprio)});
+    calls.insert(calls.end(), {ASKED(pthread_join), ASKED(pthread_detach), led("pthread_gettid_np", &::pthread_gettid_np, &number_of), ASKED(pthread_getcpuclockid),
+                               ASKED(pthread_getname_np), ASKED(pthread_getschedparam), ASKED(pthread_kill), ASKED(pthread_setname_np), ASKED(pthread_setschedparam),
+                               ASKED(pthread_setschedprio)});
   if (g_age < 24) calls.push_back(led("sem_wait", &::sem_wait, &wait_through));
   std::ranges::sort(calls, {}, &Call::name);
   if (const int count = library.replace(calls)) PHONE_LOG("%s: %d calls go by the rules of Android %s", library.name.data(), count, g_age < 24 ? "6" : g_age < 26 ? "7" : "8");

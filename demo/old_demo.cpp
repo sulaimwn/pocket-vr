@@ -139,6 +139,12 @@ bool older_rules() {
   CHECK(pthread_create(&other, nullptr, nothing, nullptr) == 0 && pthread_detach(other) == 0);
   usleep(200'000);
   CHECK(pthread_setname_np(other, "gone") == ESRCH && pthread_detach(other) == ESRCH);
+  for (int i = 0; i < 20; ++i) {  // a new one mostly gets the name of the last, and is not taken for it
+    static sem_t enough;
+    CHECK(sem_init(&enough, 0, 0) == 0 && pthread_create(&one, nullptr, nothing, nullptr) == 0 && pthread_join(one, nullptr) == 0);
+    CHECK(pthread_create(&other, nullptr, [](void*) -> void* { return sem_wait(&enough), nullptr; }, nullptr) == 0);
+    CHECK(pthread_kill(other, 0) == 0 && sem_post(&enough) == 0 && pthread_join(other, nullptr) == 0);
+  }
   static sem_t bell;
   static std::atomic<int> woken{1};
   struct sigaction wake{};
