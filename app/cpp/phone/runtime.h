@@ -3,6 +3,7 @@
 // as games make them; every entry point holds the one lock, except where it
 // waits for the next frame or draws.
 #pragma once
+#include "phone/chain.h"
 #include "phone/compositor.h"
 #include "phone/rig.h"
 #include "phone/xr.h"
