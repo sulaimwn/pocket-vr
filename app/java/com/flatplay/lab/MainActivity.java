@@ -106,10 +106,11 @@ public final class MainActivity extends Activity {
     // A game that starts itself anew, with what it hands to its next start (GameContext).
     static final String ANEW = "com.flatplay.lab.anew";
     /** The screen of the game's that its new process begins with, when it is not the first one, how that was called, and the place of the one
-     *  that the player comes back to from it. */
+     *  that called: if it stays, the player comes back to it. */
     static final String SCREEN = "com.flatplay.lab.screen", CALL = "com.flatplay.lab.call", BEHIND = "com.flatplay.lab.behind";
     private static Bundle handed;
-    private static String place, behind;
+    private static String place;
+    private static volatile String behind;
     private static Intent call;
     private void anew(Intent intent) {
         Bundle own;
@@ -680,6 +681,8 @@ public final class MainActivity extends Activity {
             // is still being ended, the new start would end with it.
             // One that starts itself anew may still write its last score on the way out.
             for (int i = 0; anew && i < 40 && Running.process(getDataDir()) != 0; i++) SystemClock.sleep(50);
+            // A set-up that is done closes itself. A menu that opens its options stays, and the player comes back to it.
+            if (behind != null && !Running.isLast(getApplicationContext(), behind)) behind = null;
             stopGame();
             String wrong = "";
             Game whole = game;

@@ -142,7 +142,8 @@ void adapt_game(const char* folder) {
     // Each once: a big game's tables are long. The linker's lock guards this list, too.
     [[clang::no_destroy]] static std::set<std::pair<ElfW(Addr), std::string>> done;
     static unsigned long long unloaded = 0;
-    if (std::exchange(unloaded, info->dlpi_subs) != info->dlpi_subs) done.clear();
+    static int went_by = 0;  // of a game with a mod some are loaded before its age is known (Shell.first)
+    if (std::exchange(unloaded, info->dlpi_subs) != info->dlpi_subs || std::exchange(went_by, age()) != age()) done.clear();
     if (done.contains({info->dlpi_addr, std::string(path)})) return 0;
     if (homes_known()) done.emplace(info->dlpi_addr, path);
     const auto library = GameLibrary::read(*info, path.substr(home.size()));

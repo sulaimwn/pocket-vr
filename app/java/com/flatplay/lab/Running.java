@@ -150,6 +150,16 @@ final class Running {
         }
         return own;
     }
+    /** Whether this place is the last one of a game that has not closed itself. */
+    static boolean isLast(Context app, String place) {
+        for (ActivityManager.AppTask task : tasks(app)) try {
+            ActivityManager.RecentTaskInfo about = task.getTaskInfo();
+            if (about != null && about.topActivity != null && about.topActivity.getClassName().equals(place)) return true;
+        } catch (IllegalArgumentException gone) {
+            // It ended just now.
+        }
+        return false;
+    }
     static void closeTasks(Context app) {
         for (ActivityManager.AppTask task : tasks(app)) try {
             task.finishAndRemoveTask();

@@ -18,6 +18,7 @@ struct GameHomes {
   std::string data;       // /data/data/<package>
   std::string libraries;  // /data/data/<package>/lib
   bool unreal = false;    // whether the shared folder leads here, too
+  bool operator==(const GameHomes&) const = default;
 };
 void set_homes(GameHomes);
 bool homes_known();

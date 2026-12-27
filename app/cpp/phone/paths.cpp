@@ -226,7 +226,9 @@ template <class To> const Call kCalls[]{
 };
 }  // namespace
 
-void set_homes(GameHomes homes) { g_homes = std::move(homes); }
+void set_homes(GameHomes homes) {
+  if (homes != g_homes) g_homes = std::move(homes);  // told twice where there is a mod, whose threads already go by them
+}
 const char* own_place(const char* path, char* room, std::size_t size) { return moved_path(g_homes, path, room, size) ? room : path; }
 void allow_own_code(bool on) { g_own_code = on; }
 void adapt_code_loader(const GameLibrary& library) { library.replace("access", reinterpret_cast<void*>(&::access), reinterpret_cast<void*>(&asked_of_code)); }

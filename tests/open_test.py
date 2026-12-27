@@ -372,13 +372,15 @@ def unity(apk):
             if line not in log(): bad.append(f'unity-{how}: nothing says "{line}"')
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(f"unity-{how}")): bad.append(f"unity-{how}: {line}")
     if args.arm:
-        # When the player quits the game long after its set-up closed, that is not the late end of the set-up's process.
-        sh(f"setprop debug.flatdemo.do setup-quit; am force-stop {APP}"); time.sleep(5)
-        orders(open="com.flatplay.demo.unity")
-        if not until(r"FlatDemo *: the player quits", 90): bad.append("unity-setup-quit: the game did not get that far"); shot("unity-setup-quit")
-        time.sleep(8)
-        if "goes on in another" in log() or sh(f"pidof {APP}:game").strip(): bad.append("unity-setup-quit: the game is not over when the player quits it")
-        keep("unity-setup-quit"); woken("unity-wake-later")
+        # When the player quits the game long after its set-up closed, that is not the late end of the set-up's process, and an error never is.
+        for how, last in (("setup-crash", "the game stopped with an error in main"), ("setup-quit", "the player quits")):
+            sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
+            orders(open="com.flatplay.demo.unity")
+            if not until(last, 90): bad.append(f"unity-{how}: the game did not get that far"); shot(f"unity-{how}")
+            time.sleep(8)
+            if "goes on in another" in log() or sh(f"pidof {APP}:game").strip(): bad.append(f"unity-{how}: the game is not over then")
+            keep(f"unity-{how}")
+        woken("unity-wake-later")
         # A menu stays while its options, which end a process of their own each time, are open twice.
         sh(f"setprop debug.flatdemo.do options; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity")
@@ -546,6 +548,18 @@ def game(apk, data, flat=False):
         if ended():
             bad.append(f"it ended after: {what}")
             break
+    else:  # the player leaves it, for a call maybe, and comes back
+        back = "the game's picture is back"
+        sh("input keyevent KEYCODE_HOME"); time.sleep(8)
+        before, end = log().count(back), time.monotonic() + 90
+        orders(); time.sleep(3)
+        if ended(): bad.append("it ended while the player was away")
+        elif not tap_text("Continue"): bad.append("the library does not offer to go back to it")
+        else:
+            while log().count(back) == before and not ended() and time.monotonic() < end: calm(); time.sleep(2)
+            if log().count(back) == before: bad.append("no picture after the player came back"); threads("back-threads")
+            time.sleep(4); shot("10-back")
+            if ended(): bad.append("it ended when the player came back")
     keep("game")
     if not re.search("Showing the game on the screen", log()): bad.append("no picture reached the screen")
 

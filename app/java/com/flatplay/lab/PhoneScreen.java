@@ -128,51 +128,56 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     /** Whether nothing of the game would be left without the screen that goes. */
     static boolean leaves() { return instance == null || instance.quits || instance.alive <= 1 && !awaits(); }
 
+    /** An error ends the game. Android's own way to do that is no part's end that another outlives. */
+    static void crashes() { if (instance != null) instance.quits = true; }
+
     /** Whether the player sees this screen of the game right now. */
     static boolean shows(String type) { return instance != null && instance.front != null && ClassMaker.parent(instance.front.getClass().getName()).equals(type); }
 
     // Its maker may give a screen a process of its own: a set-up, which stays when the game beside it ends its. Here all are in one. So when
     // the game wants to end that, this looks which of its own ones it can mean: one whose last screen went just now, while one of another is
-    // there or on its way. One that went long ago is not meant: then the player quits the game.
+    // there. One that went long ago is not meant: then the player quits the game.
     private final Map<Activity, String> there = new IdentityHashMap<>();  // its screens, each with the process it would have
     private final Map<String, Long> begun = new HashMap<>();  // those processes, and since when none of their screens is there: 0 while one is
     private final Set<String> over = new HashSet<>();  // those that the game ended
     private static final long JUST_NOW = 5000;
     private long passedOver = -JUST_NOW;  // when it was last not let end one
+    private volatile int endedSession;  // the VR of such a one, which goes on although nobody is there for it
 
     /** The game is about to end this process. True when it goes on instead, for a screen of another of the game's. Where it cannot, the
      *  library opens that screen in a new one. */
     static boolean outlives(boolean can) {
         PhoneScreen s = instance;
         if (s == null || s.quits) return false;
-        String next = null;
-        Intent with = null;
+        Activity stays = null;
+        Intent call = awaits() ? wanted : null;
+        if (call != null && call.getComponent() == null) call = null;
         long now = android.os.SystemClock.uptimeMillis();
         synchronized (s.there) {
             Set<String> stay = new HashSet<>(), gone = new HashSet<>();
             for (Map.Entry<Activity, String> one : s.there.entrySet()) if (!one.getKey().isFinishing()) {
                 stay.add(one.getValue());
-                next = place(one.getKey());
-                with = one.getKey().getIntent();
+                if (stays == null || one.getKey() == s.front) stays = one.getKey();
             }
-            Intent call = awaits() ? wanted : null;
-            if (call != null && call.getComponent() != null) {
-                next = call.getComponent().getClassName();
-                with = call;
-                stay.add(GameContext.processOf(Parts.screenAt(GameContext.game(), next)));
-            }
+            // One that was only called for is no reason to go on: Android makes it in the next process, where all is new.
+            String coming = call == null ? null : GameContext.processOf(Parts.screenAt(GameContext.game(), call.getComponent().getClassName()));
             for (Map.Entry<String, Long> one : s.begun.entrySet())
-                if (!stay.contains(one.getKey()) && (one.getValue() == 0 || now - one.getValue() < JUST_NOW)) gone.add(one.getKey());
+                if (!stay.contains(one.getKey()) && !one.getKey().equals(coming) && (one.getValue() == 0 || now - one.getValue() < JUST_NOW)) gone.add(one.getKey());
             // Many end a process in both ways, one right after the other. The first was passed over, and the second does not come back.
             boolean second = !can && now - s.passedOver < JUST_NOW;
             if (stay.isEmpty() || gone.isEmpty() && !second) return false;
             s.over.addAll(gone);
             s.begun.keySet().removeAll(gone);
-            if (can) s.passedOver = now;
+            if (can) {
+                s.passedOver = now;
+                String played = s.player == null ? null : s.there.get(s.player);
+                if (played == null || gone.contains(played)) s.endedSession = PhoneRuntime.playing();
+            }
         }
         Report.step("the game ended one of its processes, and goes on in another");
         if (can) return true;
-        s.context.startActivity(GameContext.anew(with, Parts.screenAt(GameContext.game(), next)));
+        String next = call != null ? call.getComponent().getClassName() : place(stays);
+        s.context.startActivity(GameContext.anew(call != null ? call : stays.getIntent(), Parts.screenAt(GameContext.game(), next)));
         android.os.SystemClock.sleep(300);  // until Android has heard of it
         return true;
     }
@@ -183,12 +188,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (s == null) return false;
         synchronized (s.there) { return s.over.contains(process) || !s.over.isEmpty() && !s.begun.containsKey(process); }
     }
-    /** The screen that calls for one of a process that was there before and ended: the player comes back to it. Null for any other. */
-    static String comesBack(String process) {
-        PhoneScreen s = instance;
-        Activity from = s == null ? null : s.front;
-        if (from == null || from.isFinishing()) return null;
-        synchronized (s.there) { return s.over.contains(process) ? place(from) : null; }
+    /** The screen that the player sees while the game calls for one, null for none. If it stays, the player comes back to it. */
+    static String caller() {
+        Activity from = instance == null ? null : instance.front;
+        return from == null || from.isFinishing() ? null : place(from);
     }
 
     // Android's list of what was open last shows the game under its own name and picture.
@@ -263,6 +266,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private boolean late;  // it only took over from the one that played, which was closing
     private void watch() {
         int now = PhoneRuntime.playing();
+        if (now == endedSession) now = 0;
         if (now == 0 && late) {  // and it is a page of the game's own
             detach();
             player = null;
@@ -415,6 +419,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private final long started = System.nanoTime();
     private long watched, looked, firstAt, touched;
     private int firstCount, noted;
+    private boolean away;  // the player was, after it had shown pictures
     private void note(long time) {
         int count = PhoneRuntime.pictures();
         if (count > 0 && firstAt == 0) {
@@ -422,6 +427,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             firstCount = count;
             Report.step("the game's picture is on the screen");
             if (words != null) words.setVisibility(View.GONE);
+        }
+        if (away && count > firstCount + 1) {
+            away = false;
+            Log.i("FlatPlay", "the game's picture is back");
         }
         double seconds = (time - firstAt) * 1e-9;
         if (firstAt == 0 || seconds < (noted == 0 ? 15 : 60 * noted) || noted > 5) return;
@@ -454,15 +463,18 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (front != a) return;  // another of the game's screens took over
         front = null;
         fresh = 0;
+        away = firstAt != 0;
         Running.inFront(GameContext.current().getBaseContext().getDataDir(), false);
         if (controls != null) controls.letGo(true);
         hats.clear();
         for (int i = 0; i < PhoneRuntime.BUTTONS; i++) PhoneRuntime.button(PhoneRuntime.GAMEPAD, i, 0);
         padX = padY = 0;
-        PhoneRuntime.visible(false);
         feel.stop();
         Choreographer.getInstance().removeFrameCallback(this);
     }
+    // Only now the game itself knows. A session that stops before that is a fault to Meta's samples, which then end.
+    @Override
+    public void onActivityPostPaused(Activity a) { if (front == null) PhoneRuntime.visible(false); }
 
     @Override
     public void onActivityDestroyed(Activity a) {

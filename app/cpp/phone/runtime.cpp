@@ -46,7 +46,8 @@ constexpr Extension kExtensions[]{
 
 [[clang::no_destroy]] std::map<std::uint64_t, std::shared_ptr<Object>> g_objects;
 std::uint64_t g_next_handle = 1;
-bool g_visible = false, g_was_visible = false, g_left = false;
+bool g_visible = false;
+bool g_comes = true;  // one of the game's screens does, and its window may not be there yet
 std::uint32_t g_view_width = 1280, g_view_height = 720;
 void (*g_vibrate)(int, int) = nullptr;
 struct Sample { XrTime time; RigState state; };
@@ -108,9 +109,10 @@ void Session::change(XrSessionState to) {
 void Session::update() {
   // A game that keeps Android's main thread to itself until its session is ready would wait for its window for ever. How long it took for its
   // files before it asked does not count, and neither does a screen that the player has left.
-  if (!g_was_visible && !g_left && state == XR_SESSION_STATE_IDLE && waits && now_ns() - waits > 1'500'000'000) {
+  if (g_comes && state == XR_SESSION_STATE_IDLE && waits && now_ns() - waits > 1'500'000'000) {
     PHONE_LOG("the session is ready although the game has no window yet");
-    g_visible = g_was_visible = true;
+    g_visible = true;
+    g_comes = false;
   }
   if (exiting) {
     if (state == XR_SESSION_STATE_FOCUSED) change(XR_SESSION_STATE_VISIBLE);
@@ -149,15 +151,15 @@ void sleep_until(std::int64_t time) {
 void set_visible(bool visible) {
   Lock lock(g_lock);
   g_visible = visible;
-  g_left = !visible;
-  g_was_visible |= visible;
+  g_comes = false;
   if (!visible) rig().release_all();
   if (g_session) g_session->update();
   vrapi_visible(visible);
 }
 void screen_comes() {
   Lock lock(g_lock);
-  g_left = false;
+  g_comes = true;
+  if (g_session) g_session->waits = 0;
 }
 void set_view_size(std::uint32_t width, std::uint32_t height) {
   Lock lock(g_lock);

@@ -71,6 +71,7 @@ public final class Shell {
                 return;
             }
             Report.failure((helps() ? "a helper of the game's stopped with an error in " : "the game stopped with an error in ") + thread.getName(), error);
+            PhoneScreen.crashes();
             if (android != null) android.uncaughtException(thread, error);
         });
         try {

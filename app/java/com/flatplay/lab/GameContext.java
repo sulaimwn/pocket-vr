@@ -207,7 +207,7 @@ final class GameContext extends ContextWrapper {
         if (info == null) return intent;
         if (!inItsProcess(info) && startsAnew(intent, info)) return anew(intent);
         String type = info.targetActivity != null ? info.targetActivity : info.name;
-        if (PhoneScreen.isOver(processOf(type))) return anew(intent, type).putExtra(MainActivity.BEHIND, PhoneScreen.comesBack(processOf(type)));
+        if (PhoneScreen.isOver(processOf(type))) return anew(intent, type).putExtra(MainActivity.BEHIND, PhoneScreen.caller());
         String place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
         if (place == null || wrong != null) {
             Report.step("screen " + type + " cannot be opened: " + (wrong != null ? wrong : "there are too many"));

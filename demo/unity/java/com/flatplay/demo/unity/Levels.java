@@ -9,9 +9,9 @@ import android.util.Log;
 /** A set-up in a process of its own, as many games have one that want files first. The game's first process ends while it is open; when it is
  *  done it calls for the game again and ends its own. Or the options of a menu, which only go and end their process (Menu). */
 public class Levels extends Activity {
-    /** Ends the process that the screen before was in: "setup" the one way, "setup-exit" the other, "setup-both" both, "setup-quit" not at all. */
+    /** Ends the process that the screen before was in: "setup" the one way, "setup-exit" the other, "setup-both" both, "setup-quit" and "setup-crash" not at all. */
     static void endProcess(String told) {
-        if (told.equals("setup-quit")) return;
+        if (told.equals("setup-quit") || told.equals("setup-crash")) return;
         if (!told.equals("setup-exit")) Process.killProcess(Process.myPid());
         if (!told.equals("setup")) System.exit(0);
     }

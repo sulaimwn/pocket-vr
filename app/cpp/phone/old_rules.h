@@ -12,6 +12,7 @@ class GameLibrary;
 // - For Android 7.1 or older: a thread that is gone may still be named (to wait for it, to send it a signal).
 // - For Android 6 or older: a signal does not wake whoever waits for a semaphore.
 void set_age(int android);  // of the game, before its code runs
+int age();
 void adapt_rules(const GameLibrary&);
 
 // OpenSSL 1.1.1b to 1.1.1h, which is in Unreal's games of 2020 and 2021, checks the signature of a return address a step too early in

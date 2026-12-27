@@ -307,6 +307,8 @@ public class UnityPlayerActivity extends Activity {
                 Log.i("FlatDemo", "the player quits");
                 System.exit(0);
             }, 7000);
+            // Or it stops with an error while the set-up is only just gone. Android ends the process then, as games do that go on in another.
+            if (Start.told().equals("setup-crash")) getWindow().getDecorView().postDelayed(() -> { throw new IllegalStateException("on purpose"); }, 1500);
         }
         else if (Start.told().equals("restart")) {
             java.util.ArrayList<Intent> all = new java.util.ArrayList<>();

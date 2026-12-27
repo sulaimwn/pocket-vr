@@ -88,6 +88,7 @@ template <class F> Call led(const char* name, F* from, std::type_identity_t<F>* 
 }  // namespace
 
 void set_age(int android) { g_age = android > 0 ? android : 10000; }
+int age() { return g_age; }
 
 void adapt_rules(const GameLibrary& library) {
   if (g_age >= 28) return;
@@ -109,6 +110,7 @@ void spare_openssl() {
 #else
 namespace flat::phone {
 void set_age(int) {}
+int age() { return 0; }
 void adapt_rules(const GameLibrary&) {}
 void spare_openssl() {}
 }  // namespace flat::phone

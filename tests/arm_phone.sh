@@ -12,14 +12,21 @@ sudo apt-get update -q > /dev/null; sudo apt-get install -y -q adb python3-pil >
 # A phone's storage takes "Main" and "main" for the same; games count on it.
 truncate -s 40G ~/storage.img; mkfs.ext4 -q -O casefold -E encoding=utf8 ~/storage.img; mkdir -p ~/data/media
 sudo mount -o loop ~/storage.img ~/data/media; sudo rmdir ~/data/media/lost+found; sudo chattr +F ~/data/media
-docker run -d --name phone --privileged -v ~/data:/data -p 15555:5555 "$image" \
-  androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.redroid_fps=60 androidboot.redroid_gpu_mode=guest
 export ANDROID_SERIAL=localhost:15555
-for _ in $(seq 120); do
-  adb connect localhost:15555 > /dev/null || true
-  up=$(adb shell getprop sys.boot_completed 2> /dev/null || true); [ "$up" = 1 ] && break; sleep 2
+# Now and then the service that hands out memory for pictures does not start, and every program that draws ends, Android's own as well.
+for turn in 1 2 3; do
+  docker run -d --name phone --privileged -v ~/data:/data -p 15555:5555 "$image" \
+    androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.redroid_fps=60 androidboot.redroid_gpu_mode=guest
+  for _ in $(seq 120); do
+    adb connect localhost:15555 > /dev/null || true
+    up=$(adb shell getprop sys.boot_completed 2> /dev/null || true); [ "$up" = 1 ] && break; sleep 2
+  done
+  [ "$up" = 1 ] || { docker logs phone 2>&1 | tail -50; echo "::error::Android did not start"; exit 1; }
+  sleep 6
+  [ "$(adb shell logcat -d | grep -c 'Failed to load matching allocator' || true)" = 0 ] && break
+  [ "$turn" = 3 ] && { echo "::error::Android has no memory for pictures"; exit 1; }
+  echo "::warning::Android has no memory for pictures: once more"; adb disconnect > /dev/null; docker rm -f phone > /dev/null
 done
-[ "$up" = 1 ] || { docker logs phone 2>&1 | tail -50; echo "::error::Android did not start"; exit 1; }
 adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 0
   getprop ro.build.version.release; getprop ro.product.cpu.abilist; dumpsys SurfaceFlinger | grep -E "^GLES" | cut -c1-200'
 [ "$(adb shell 'mkdir -p /sdcard/Try && echo it > /sdcard/Try/a && cat /sdcard/try/A' | tr -d '\r')" = it ] || echo "::warning::this phone's storage tells Main from main, as no real one does"
