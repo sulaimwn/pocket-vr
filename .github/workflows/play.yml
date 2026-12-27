@@ -17,102 +17,84 @@ permissions:
   contents: read
   actions: read
 jobs:
-  plan:
-    runs-on: ubuntu-24.04
-    outputs: { batches: "${{ steps.games.outputs.batches }}" }
-    steps:
-      - uses: actions/checkout@v5
-      - id: games
-        env: { ASKED: "${{ inputs.games }}", LIST: "${{ inputs.list }}", EACH: "${{ inputs.each }}", ANDROID: "${{ inputs.android }}" }
-        run: python3 tests/batches.py >> "$GITHUB_OUTPUT" && cat "$GITHUB_OUTPUT"
-  # A translator for 32-bit games that is not published yet: tools/try_translator.sh keeps it in a draft, which only the owner sees.
-  trial:
-    if: inputs.translator != ''
-    runs-on: ubuntu-24.04
-    permissions: { contents: write, actions: read }  # GitHub shows drafts only to those who may write
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: apks, path: apks, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
-      - name: Put it into the app, signed for this trial alone
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TRIAL: "${{ inputs.translator }}" }
-        run: |
-          gh release download "$TRIAL" --dir new; BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          keytool -genkeypair -keystore key -storepass for-this-run -alias key -keyalg RSA -validity 30 -dname CN=trial 2> /dev/null
-          for pair in arm64-v8a:pocket-vr.apk x86_64:pocket-vr-x86_64.apk; do abi=${pair%%:*}; apk=apks/${pair##*:}
-            if [ -f new/translator-$abi.tar.gz ]; then
-              mkdir -p new/$abi/lib/$abi; tar -xzf new/translator-$abi.tar.gz -C new/$abi; cat new/$abi/SOURCE.txt; mv new/$abi/*.so new/$abi/lib/$abi/
-              (cd new/$abi && zip -q "../../$apk" lib/$abi/*.so)
-            fi  # both get the same key in any case: an emulator puts one over the other
-            "$BT/zipalign" -f -P 16 4 $apk aligned.apk
-            "$BT/apksigner" sign --ks key --ks-pass pass:for-this-run --ks-key-alias key --out $apk aligned.apk; done
-      - uses: actions/upload-artifact@v4
-        with: { name: trial, path: "apks/*.apk*", retention-days: 1 }
-
-  play:
-    needs: [plan, trial]
-    if: "!cancelled() && needs.plan.result == 'success' && needs.trial.result != 'failure' && !startsWith(inputs.android, 'arm-')"
-    runs-on: ubuntu-24.04
+  lab:
+    if: inputs.list != 'try17'
+    runs-on: "${{ startsWith(matrix.android, 'arm-') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 8
-      matrix: { games: "${{ fromJson(needs.plan.outputs.batches) }}" }
+      matrix: { android: "${{ fromJson(inputs.games) }}" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
-        with: { name: "${{ inputs.translator && 'trial' || 'apks' }}", path: apks, run-id: "${{ inputs.translator && github.run_id || inputs.run }}", github-token: "${{ github.token }}" }
-      - name: Enable KVM, and make room for the emulator's disk
+        with: { name: apks, path: apks, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - run: sudo apt-get update -q > /dev/null; sudo apt-get install -y -q patchelf > /dev/null; patchelf --version
+      - run: bash tests/mod/gadgets.sh "$([[ $ANDROID == arm-* ]] && echo arm64 || echo x86_64)" gadgets "${{ inputs.trace }}"
+        env: { ANDROID: "${{ matrix.android }}" }
+      - if: startsWith(matrix.android, 'arm-')
+        env: { ANDROID: "${{ matrix.android }}" }
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift "$ANDROID_HOME/ndk"
+          echo "ANDROID_SERIAL=localhost:15555" >> "$GITHUB_ENV"
+          [ -n "${ANDROID_HOME:-}" ] && ls "$ANDROID_HOME/build-tools" || {
+            sudo apt-get install -y -q zipalign apksigner openjdk-21-jdk-headless > /dev/null; mkdir -p ~/sdk/build-tools/1; ln -s "$(command -v zipalign)" "$(command -v apksigner)" ~/sdk/build-tools/1/; echo "ANDROID_HOME=$HOME/sdk" >> "$GITHUB_ENV"; }
+          bash tests/arm_phone.sh "$ANDROID"
+      - if: startsWith(matrix.android, 'arm-') && inputs.list != 'unity'
+        run: python3 -u tests/mod/lab.py apks/pocket-vr.apk apks/demo-unity.apk gadgets seen
+      - if: startsWith(matrix.android, 'arm-') && inputs.list == 'unity'
+        run: |
+          curl -fsSL -o game.apk "https://github.com/igor-lirussi/VR-Boat/releases/download/${{ inputs.gpu }}"
+          (cd bridge && npm install --silent frida-il2cpp-bridge > /dev/null && cp ../tests/mod/unity.js . && npx frida-compile unity.js -o unity.out.js -c > /dev/null) && cp bridge/unity.out.js gadgets/unity.js
+          python3 -u tests/mod/lab2.py apks/pocket-vr.apk game.apk "${{ inputs.translator }}" gadgets seen
+      - if: "!startsWith(matrix.android, 'arm-')"
+        name: Enable KVM
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2> /dev/null | grep -E "system-images;android-(37|36\.|CANARY)" | cut -c1-120 || true
+          strings -n 8 "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless 2> /dev/null | grep -iE "ColorBuffer.?Dma" | head || true
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Tools for the pictures, and Mesa's drivers when they are to draw
-        env: { GPU: "${{ inputs.gpu }}" }
-        run: |
-          sudo apt-get update -q > /dev/null
-          sudo apt-get install -y -q python3-pil $([ "$GPU" != host ] || echo xvfb mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 vulkan-tools) > /dev/null
-          [ "$GPU" != host ] || { Xvfb :7 -screen 0 1600x900x24 > /dev/null 2>&1 & echo "DISPLAY=:7" >> "$GITHUB_ENV"; DISPLAY=:7 vulkaninfo --summary | tail -20; }
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
-        env: { TRACE: "${{ inputs.trace }}", GAMES: "${{ matrix.games }}", AGAIN: "${{ inputs.again }}", LIST: "${{ inputs.list }}" }
+      - if: "!startsWith(matrix.android, 'arm-')"
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         with:
-          api-level: ${{ inputs.android }}
+          api-level: ${{ matrix.android }}
           arch: x86_64
           target: google_apis
           cores: 4
           disable-animations: true
-          disk-size: 7168M
+          disk-size: 5120M
           ram-size: 4096M
           emulator-boot-timeout: 400
-          emulator-options: -no-window -gpu ${{ inputs.gpu }} -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games "$GAMES" --list "$LIST" --trace "$TRACE" --again "$AGAIN"
-      - if: always()
-        run: python3 tests/sheet.py seen || true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ startsWith(matrix.android, '37') && '-feature -ReadColorBufferDma' || '' }}
+          script: python3 -u tests/mod/lab.py apks/pocket-vr-x86_64.apk apks/demo-unity-x86_64.apk gadgets seen
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "games-${{ strategy.job-index }}", path: seen, retention-days: 14 }
+        with: { name: "lab-${{ matrix.android }}", path: seen, retention-days: 7 }
 
-  # The same without an emulator: Android itself in a container, on a processor as phones have it (64-bit ARM alone).
-  # Here the app for phones runs as it is, with the half of the translator that phones use; only the graphics are drawn in software.
-  arm:
-    needs: [plan, trial]
-    if: "!cancelled() && needs.plan.result == 'success' && needs.trial.result != 'failure' && startsWith(inputs.android, 'arm-')"
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix: { games: "${{ fromJson(needs.plan.outputs.batches) }}" }
-    env: { ANDROID_SERIAL: "localhost:15555" }
+  try17:
+    if: inputs.list == 'try17'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
-        with: { name: "${{ inputs.translator && 'trial' || 'apks' }}", path: apks, run-id: "${{ inputs.translator && github.run_id || inputs.run }}", github-token: "${{ github.token }}" }
-      - env: { ANDROID: "${{ inputs.android }}" }
-        run: bash tests/arm_phone.sh "$ANDROID"
-      - env: { TRACE: "${{ inputs.trace }}", GAMES: "${{ matrix.games }}", AGAIN: "${{ inputs.again }}", LIST: "${{ inputs.list }}" }
-        run: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games "$GAMES" --list "$LIST" --trace "$TRACE" --again "$AGAIN" --arm
-      - if: always()
-        run: python3 tests/sheet.py seen || true; docker logs phone > seen/container.txt 2>&1 || true
+        with: { name: apks, path: apks, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - run: sudo apt-get update -q > /dev/null; sudo apt-get install -y -q patchelf > /dev/null; bash tests/mod/gadgets.sh x86_64 gadgets "${{ inputs.trace }}"
+      - name: Enable KVM, and room
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift "$ANDROID_HOME/ndk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: "37.0"
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          disable-animations: true
+          disk-size: 5120M
+          ram-size: 4096M
+          emulator-boot-timeout: 400
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 -u tests/mod/lab17.py gadgets seen
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "games-${{ strategy.job-index }}", path: seen, retention-days: 14 }
+        with: { name: "try17", path: seen, retention-days: 7 }

@@ -44,7 +44,7 @@ jobs:
           mkdir -p ~/.flatplay && echo "$KEY" | base64 -d > ~/.flatplay/dev.keystore
       - run: TRANSLATOR=$PWD/translators/arm64-v8a bash tools/build.sh
       - name: The same for the emulator's own processor, to try 32-bit games
-        run: ABI=x86_64 TRANSLATOR=$PWD/translators/x86_64 bash tools/build.sh out-x86_64 && cp out-x86_64/pocket-vr.apk out/pocket-vr-x86_64.apk
+        run: ABI=x86_64 TRANSLATOR=$PWD/translators/x86_64 bash tools/build.sh out-x86_64 && cp out-x86_64/pocket-vr.apk out/pocket-vr-x86_64.apk && cp out-x86_64/demo-unity.apk out/demo-unity-x86_64.apk && cp out-x86_64/demo-gles.apk out/demo-gles-x86_64.apk
       - name: The head and hands, tested on their own
         run: |
           sudo apt-get install -y doctest-dev > /dev/null
