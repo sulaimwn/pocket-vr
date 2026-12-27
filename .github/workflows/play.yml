@@ -72,9 +72,20 @@ jobs:
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y -q python3-pil $([ "$GPU" != host ] || echo xvfb mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 vulkan-tools) > /dev/null
           [ "$GPU" != host ] || { Xvfb :7 -screen 0 1600x900x24 > /dev/null 2>&1 & echo "DISPLAY=:7" >> "$GITHUB_ENV"; DISPLAY=:7 vulkaninfo --summary | tail -20; }
+      - name: Android 17's virtual phone, with a version that the emulator can read
+        if: inputs.android == '37.0'
+        run: |
+          export PATH="$PATH:$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "system-images;android-37.0;google_apis;x86_64" > /dev/null
+          mkdir -p ~/.android/avd; export ANDROID_AVD_HOME=~/.android/avd
+          echo no | avdmanager create avd --force -n test --package "system-images;android-37.0;google_apis;x86_64" > /dev/null
+          cat ~/.android/avd/test.ini; grep -E "sysdir|target|abi" ~/.android/avd/test.avd/config.ini
+          sed -i 's/android-37\.0$/android-37/' ~/.android/avd/test.ini; cat ~/.android/avd/test.ini
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         env: { TRACE: "${{ inputs.trace }}", GAMES: "${{ matrix.games }}", AGAIN: "${{ inputs.again }}", LIST: "${{ inputs.list }}" }
         with:
+          force-avd-creation: false
           api-level: ${{ inputs.android }}
           arch: x86_64
           target: google_apis
