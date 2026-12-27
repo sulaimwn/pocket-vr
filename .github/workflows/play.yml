@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: games
-        env: { ASKED: "${{ inputs.games }}", LIST: "${{ inputs.list }}", EACH: "${{ inputs.each }}" }
+        env: { ASKED: "${{ inputs.games }}", LIST: "${{ inputs.list }}", EACH: "${{ inputs.each }}", ANDROID: "${{ inputs.android }}" }
         run: python3 tests/batches.py >> "$GITHUB_OUTPUT" && cat "$GITHUB_OUTPUT"
   # A translator for 32-bit games that is not published yet: tools/try_translator.sh keeps it in a draft, which only the owner sees.
   trial:
