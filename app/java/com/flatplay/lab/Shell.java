@@ -35,6 +35,7 @@ public final class Shell {
     public static void first(File data) {
         Game game = Game.selected(data);
         if (game == null || game.prepared) return;
+        Report.step("there is a mod in it, made with Frida " + game.frida());
         try {
             System.loadLibrary("openxr_loader");
             File outside = new File(Environment.getExternalStorageDirectory(), "Android/data/" + data.getName() + "/files/games/" + game.name);

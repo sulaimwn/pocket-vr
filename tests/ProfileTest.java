@@ -3,6 +3,7 @@ package com.flatplay.lab;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -363,8 +364,27 @@ public final class ProfileTest {
         for (int i = 0; i < all.length; i++) {
             for (String library : all[i]) new File(home, "lib/" + library).createNewFile();
             check(game.carriesFrida() == i > 1, "a changed copy: " + String.join(", ", all[i]));
+            check(game.waitsForComputer() == i > 1, "it waits for a computer: " + String.join(", ", all[i]));
+            check(game.headset() == 0, "a game sees the headset it is made for");
+            game.setHeadset(3);
+            check(Game.read(game.home).headset() == 3, "it sees the one the player chose");
+            game.setHeadset(0);
+            check(game.headset() == 0, "and its own again");
             for (String library : all[i]) new File(home, "lib/" + library).delete();
         }
+        // Which one it is, told by a word on its own; there are others like it for other things.
+        File gadget = new File(home, "lib/libodd.so"), settings = new File(home, "lib/libodd.config.so");
+        Files.write(gadget.toPath(), "\0\00014.0.0\0x16.9.9\00016.7.19\0Frida/\00016.7.200\0ends here with nothing more".getBytes(StandardCharsets.ISO_8859_1));
+        Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"script\", \"path\": \"libmod.js.so\"}}".getBytes(StandardCharsets.UTF_8));
+        same(game.frida(), "16.7.19", "the version of the Frida in it");
+        check(!game.waitsForComputer(), "one with a script begins by itself");
+        Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"listen\", \"on_load\": \"wait\"}}".getBytes(StandardCharsets.UTF_8));
+        check(game.waitsForComputer(), "one that listens waits");
+        Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"listen\", \"on_load\": \"resume\"}}".getBytes(StandardCharsets.UTF_8));
+        check(!game.waitsForComputer(), "or not, if it says so");
+        gadget.delete();
+        settings.delete();
+        same(game.frida(), "", "none");
     }
 
     /** Whose a data file is, by its place in an archive or a folder. */

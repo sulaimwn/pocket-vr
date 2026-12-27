@@ -145,10 +145,13 @@ final class GameContext extends ContextWrapper {
     private static final int[] FAVOURITES = {2, 3, 4, 5, 1};
 
     /** Which headset the game is told of, as the headset's own system chooses it: one that the game's manifest lists, the
-     *  Quest 2 where it may be. 1 to 3 are the Quests, 4 is the 3S and 5 the Pro; 6 is the Oculus Go of before. */
+     *  Quest 2 where it may be. 1 to 3 are the Quests, 4 is the 3S and 5 the Pro; 6 is the Oculus Go of before. The player may want another:
+     *  some games list a Quest 2 and turn it away. */
     static int headset() {
         // The player may have chosen two controllers for it all the same (PhoneSettings.hands): then it is a Quest's.
         if (about != null && takesRemote() && current.getSharedPreferences("flat_phone", MODE_PRIVATE).getInt("hands", 2) == 2) return 6;
+        int wanted = game == null ? 0 : game.headset();
+        if (wanted > 0 && wanted <= QUESTS.length) return wanted;
         Bundle notes = about == null ? null : about.applicationInfo.metaData;
         String list = notes == null ? null : notes.getString("com.oculus.supportedDevices");
         if (list == null) return 2;

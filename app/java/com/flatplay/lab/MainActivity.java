@@ -254,6 +254,11 @@ public final class MainActivity extends Activity {
             asked[0].dismiss();
             SettingsActivity.choose(this, game, () -> more(game));
         }), ui.below(14));
+        int sees = Arrays.asList(HEADSETS).indexOf(game.headset());
+        if (!game.prepared && !game.isFlat()) page.addView(ui.line("Headset", HEADSET_NAMES[Math.max(0, sees)], () -> {
+            asked[0].dismiss();
+            headset(game, Math.max(0, sees));
+        }), ui.below(8));
         asked[0] = new AlertDialog.Builder(this).setTitle(game.label).setView(page).setPositiveButton(runs ? "Continue" : "Play", (dialog, which) -> {
                     if (runs) resume();
                     else open(game, true);
@@ -262,6 +267,21 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Remove", (dialog, which) -> new AlertDialog.Builder(this).setTitle("Remove " + game.label + "?")
                         .setMessage("Its copy in Pocket VR and everything it saved here are deleted. Your own file stays.")
                         .setPositiveButton("Remove", (d, w) -> remove(game)).setNegativeButton("Keep", null).show()).show();
+    }
+
+    private static final Integer[] HEADSETS = {0, 2, 3};
+    private static final String[] HEADSET_NAMES = {"By itself", "Quest 2", "Quest 3"};
+    private void headset(Game game, int now) {
+        String[] names = {HEADSET_NAMES[0] + ": as the game says", HEADSET_NAMES[1] + ": every game for a Quest knows it", HEADSET_NAMES[2] + ": for games that turn a Quest 2 away"};
+        new AlertDialog.Builder(this).setTitle("Headset that " + game.label + " sees").setSingleChoiceItems(names, now, (dialog, which) -> {
+            try {
+                game.setHeadset(HEADSETS[which]);
+            } catch (IOException e) {
+                tell("That could not be saved: " + e.getMessage());
+            }
+            dialog.dismiss();
+            more(game);
+        }).setNegativeButton("Cancel", null).show();
     }
 
     private static String dataFor;  // the game whose data files are being picked

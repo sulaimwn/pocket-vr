@@ -5,7 +5,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -127,12 +131,56 @@ final class Game {
     boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
-    /** Whether somebody changed this copy: Frida is in it, a tool that gets between a program and the system. Its settings lie beside it. */
-    boolean carriesFrida() {
+    /** The library of Frida in it, a tool that gets between a program and the system, which mods are made with; null in most games. It may
+     *  have another name, but its settings lie beside it. */
+    private File gadget() {
         String[] all = libraries().list();
-        if (all != null) for (String library : all)
-            if (library.contains("frida") || library.endsWith(".config.so") && has(library.substring(0, library.length() - 10) + ".so")) return true;
-        return false;
+        if (all == null) return null;
+        for (String library : all) if (library.endsWith(".config.so") && has(library.substring(0, library.length() - 10) + ".so"))
+            return new File(libraries(), library.substring(0, library.length() - 10) + ".so");
+        for (String library : all) if (library.contains("frida")) return new File(libraries(), library);
+        return null;
+    }
+    boolean carriesFrida() { return gadget() != null; }
+
+    /** Which Frida that is, as its library says; "" when it does not. A file of up to 40 MB is read for it. */
+    String frida() {
+        File gadget = gadget();
+        if (gadget == null) return "";
+        String best = "";
+        int most = 0;
+        try (RandomAccessFile in = new RandomAccessFile(gadget, "r")) {
+            ByteBuffer all = in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, in.length());
+            // Words like "16.7.19" on their own. There are some for other things, which are lower.
+            for (int at = 0, end = all.limit() - 12; at < end; at++) {
+                if (all.get(at) != 0 || all.get(at + 1) != '1' || all.get(at + 3) != '.') continue;
+                StringBuilder word = new StringBuilder();
+                for (int i = at + 1; i < end + 12 && i < at + 12 && all.get(i) != 0; i++) word.append((char) all.get(i));
+                if (!VERSION.matcher(word).matches()) continue;
+                String[] parts = word.toString().split("\\.");
+                int number = Integer.parseInt(parts[0]) * 10000 + Integer.parseInt(parts[1]) * 100 + Integer.parseInt(parts[2]);
+                if (number <= most) continue;
+                most = number;
+                best = word.toString();
+            }
+        } catch (IOException | RuntimeException unknown) {
+            // Then it is told without.
+        }
+        return best;
+    }
+    private static final Pattern VERSION = Pattern.compile("1[2-9]\\.\\d{1,2}\\.\\d{1,2}");
+
+    /** Whether it holds the game up until a program on a computer has found it, as it does unless its settings say otherwise. */
+    boolean waitsForComputer() {
+        File gadget = gadget();
+        if (gadget == null) return false;
+        String name = gadget.getName();
+        try {
+            String says = new String(Files.readAllBytes(new File(libraries(), name.substring(0, name.length() - 3) + ".config.so").toPath()), StandardCharsets.UTF_8);
+            return !says.contains("\"script") && !says.contains("\"resume\"");
+        } catch (IOException none) {
+            return true;
+        }
     }
 
     /** The library that an entry of an APK is, for a processor whose folder begins like this; null for anything else. */
@@ -178,6 +226,26 @@ final class Game {
         p.setProperty("home", game.home.getName());
         store(selection(appData), p);
         store(new File(game.home, "played"), new Properties());
+    }
+
+    /** The headset that the player wants it to see, by its number in GameContext; 0 for the one that it is made for. It stays with its saves. */
+    int headset() {
+        try {
+            return Integer.parseInt(load(new File(data(), "headset")).getProperty("number", "0"));
+        } catch (NumberFormatException damaged) {
+            return 0;
+        }
+    }
+    void setHeadset(int number) throws IOException {
+        File note = new File(data(), "headset");
+        if (number == 0) {
+            note.delete();
+            return;
+        }
+        data().mkdirs();
+        Properties p = new Properties();
+        p.setProperty("number", Integer.toString(number));
+        store(note, p);
     }
 
     /** When it was last opened, 0 for never. */

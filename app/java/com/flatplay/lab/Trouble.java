@@ -40,6 +40,14 @@ final class Trouble {
         return null;
     }
 
+    // A copy that also asks Meta's shop is mostly one that was changed to get a yes. That is no mod to be helped along.
+    private static String ofFrida(Game game) {
+        if (game.has("libovrplatformloader.so"))
+            return " Somebody changed this copy of it: it carries a tool called Frida, which often breaks on newer Androids. The game as its maker published it may work.";
+        String version = game.frida();
+        return " It has a mod in it that is made with Frida" + (version.isEmpty() ? "" : " " + version) + ". One that is older than the phone's Android often crashes there. The mod may work when it is made again with the newest Frida.";
+    }
+
     /** Null when there is nothing to tell. */
     static String of(Context context) {
         File data = context.getDataDir();
@@ -67,8 +75,9 @@ final class Trouble {
                     : game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
         if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
                 || why == ApplicationExitInfo.REASON_CRASH_NATIVE || why == ApplicationExitInfo.REASON_SIGNALED && CRASHES.contains(end.getStatus()))
-            return game.label + " crashed." + (game.carriesFrida() ? " Somebody changed this copy of it: it carries a tool called Frida, which often breaks on newer Androids. The game as its maker published it may work." : "");
-        if (why == ApplicationExitInfo.REASON_ANR) return game.label + " stopped answering, so Android closed it.";
+            return game.label + " crashed." + (game.carriesFrida() ? ofFrida(game) : "");
+        if (why == ApplicationExitInfo.REASON_ANR)
+            return game.label + " stopped answering, so Android closed it." + (game.waitsForComputer() ? " The Frida in it waits for a program on a computer before the game may begin." : "");
         if (why == ApplicationExitInfo.REASON_LOW_MEMORY) return "Android closed " + game.label + " because it needed the memory.";
         return null;
     }
