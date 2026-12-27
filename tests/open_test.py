@@ -496,7 +496,8 @@ def threads(name):
 
 def again(times):
     """Opens the same game over and over: does it always get to its first picture?"""
-    found = re.search(r"FlatPlay *: opening .* \(([\w.]+)\)", log())
+    kept = out / "game-log.txt"
+    found = re.search(r"FlatPlay *: opening .* \(([\w.]+)\)", kept.read_text(encoding="utf-8")) if times and kept.exists() else None
     took = []
     for i in range(times if found else 0):
         sh(f"am force-stop {APP}"); time.sleep(3)
@@ -548,20 +549,21 @@ def game(apk, data, flat=False):
         if ended():
             bad.append(f"it ended after: {what}")
             break
-    else:  # the player leaves it, for a call maybe, and comes back
-        back = "the game's picture is back"
-        sh("input keyevent KEYCODE_HOME"); time.sleep(8)
-        before, end = log().count(back), time.monotonic() + 90
-        orders(); time.sleep(3)
-        if ended(): bad.append("it ended while the player was away")
-        elif not tap_text("Continue"): bad.append("the library does not offer to go back to it")
-        else:
-            while log().count(back) == before and not ended() and time.monotonic() < end: calm(); time.sleep(2)
-            if log().count(back) == before: bad.append("no picture after the player came back"); threads("back-threads")
-            time.sleep(4); shot("10-back")
-            if ended(): bad.append("it ended when the player came back")
     keep("game")
     if not re.search("Showing the game on the screen", log()): bad.append("no picture reached the screen")
+    if ended() or bad: return
+    # The player leaves it, for a call maybe, and comes back.
+    sh("input keyevent KEYCODE_HOME"); time.sleep(8)
+    orders(); time.sleep(3)
+    if ended(): return bad.append("it ended while the player was away")
+    if not tap_text("Continue"): bad.append("the library does not offer to go back to it")
+    else:
+        end = time.monotonic() + 90
+        while "the game's picture is back" not in log() and not ended() and time.monotonic() < end: calm(); time.sleep(2)
+        time.sleep(4); shot("10-back")
+        if ended(): bad.append("it ended when the player came back")
+        elif "the game's picture is back" not in log(): bad.append("no picture after the player came back"); threads("back-threads")
+    keep("back")
 
 
 def conformance(apk, plugins):
