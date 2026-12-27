@@ -1,5 +1,6 @@
 // Android's calls that take a path, in the order of their names: LED(call), its first path leads to the game's folder; OWN(call), paths.cpp
-// has a way of its own for it; AS(call, other), as that one.
+// has a way of its own for it; AS(call, other), as that one; LATE(call), as OWN, but Android's own as long as the library that calls it is
+// still being loaded: adrenotools, which games with an emulator in them have, reads the machine code of dlopen then, to find what that calls.
 OWN(AMediaExtractor_setDataSource)
 LED(__open_2)
 LED(__openat_2)
@@ -7,7 +8,7 @@ LED(__readlink_chk)
 LED(access)
 LED(chdir)
 LED(chmod)
-OWN(dlopen)
+LATE(dlopen)
 LED(faccessat)
 LED(fchmodat)
 LED(fopen)

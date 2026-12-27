@@ -402,6 +402,8 @@ final class GameContext extends ContextWrapper {
                 continue;
             // Nor is it Android when a method of its class is native: a mod has put one of its own there (Frida), and asks from that.
             if (f.isNativeMethod()) return false;
+            // Its bridge to Java runs a mod's first code inside this method, and from Android 17 on not every version of it looks native there.
+            if (type.equals("android.app.ActivityThread") && f.getMethodName().equals("getPackageInfo")) return false;
             // The game's native code speaks through the first; the others name the game's own parts and files.
             if (type.equals("android.app.NativeActivity") || type.equals("android.content.Intent") || type.startsWith("android.preference.")
                     || type.equals("android.app.Activity") && f.getMethodName().equals("getLocalClassName")) return false;

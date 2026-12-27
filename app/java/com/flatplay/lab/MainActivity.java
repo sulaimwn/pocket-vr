@@ -162,13 +162,15 @@ public final class MainActivity extends Activity {
 
     private final Runnable redraw = () -> { if (!busy) show(); };
 
-    // For the tests: --es add <file, or demo>, --es open <package> and --es controls <profile>. They come by
+    // For the tests: --es add <file, or demo>, --es open <package>, --es controls <profile>, and --es wake <anything> for a process that Android
+    // begins by itself. They come by
     // another name of this screen, which a store build leaves out and only a computer over adb may use.
     private String ordered;  // the profile for the game that is opened next
     private void orders(Intent intent) {
         if (intent.getComponent() == null || !intent.getComponent().getClassName().equals("com.flatplay.lab.Orders")) return;
         String file = intent.getStringExtra("add"), open = intent.getStringExtra("open");
         ordered = intent.getStringExtra("controls");
+        if (intent.hasExtra("wake")) startService(new Intent().setClassName(this, Parts.SERVICE + 0));
         if (file != null) {
             List<Item> items = new ArrayList<>();
             for (String one : file.split(",")) items.add(new Item(() -> one.equals("demo") ? getAssets().open("demo.apk") : new FileInputStream(one), one, 0));
@@ -735,6 +737,7 @@ public final class MainActivity extends Activity {
             if (last != 0 && Running.process(data) == 0) {  // twice the same: some start themselves anew
                 if (last == gone) {
                     Running.closeTasks(app);
+                    if (shown != null) shown.redraw.run();  // it may have taken the game for running
                     return;
                 }
             } else last = 0;

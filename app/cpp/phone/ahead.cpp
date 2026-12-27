@@ -14,6 +14,7 @@
 #define LED(name) CALL(name, __COUNTER__)
 #define OWN(name) CALL(name, __COUNTER__)
 #define AS(name, other) CALL(name, __COUNTER__)
+#define LATE(name)
 #include "phone/led_calls.inc"
 #undef LED
 #undef OWN

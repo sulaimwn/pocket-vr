@@ -1,5 +1,5 @@
-// Writes app/java/com/flatplay/lab/PassingPackages.java: a PackageManager that passes every
-// question on. java tools/PassingPackages.java android.jar out.java
+// Writes PassingPackages.java, a PackageManager that passes every question on; the build puts it
+// beside what else it makes. java tools/PassingPackages.java android.jar out.java
 import java.io.PrintWriter;
 import java.lang.reflect.*;
 import java.net.*;

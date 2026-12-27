@@ -20,6 +20,7 @@ for _ in $(seq 120); do
   up=$(adb shell getprop sys.boot_completed 2> /dev/null || true); [ "$up" = 1 ] && break; sleep 2
 done
 [ "$up" = 1 ] || { docker logs phone 2>&1 | tail -50; echo "::error::Android did not start"; exit 1; }
-adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 0; mkdir -p /sdcard/Try && echo it > /sdcard/Try/a && cat /sdcard/try/A
+adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 0
   getprop ro.build.version.release; getprop ro.product.cpu.abilist; dumpsys SurfaceFlinger | grep -E "^GLES" | cut -c1-200'
+[ "$(adb shell 'mkdir -p /sdcard/Try && echo it > /sdcard/Try/a && cat /sdcard/try/A' | tr -d '\r')" = it ] || echo "::warning::this phone's storage tells Main from main, as no real one does"
 docker images --digests | tail -1
