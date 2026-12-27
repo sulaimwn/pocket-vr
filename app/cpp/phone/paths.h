@@ -30,6 +30,11 @@ bool moved_path(const GameHomes&, const char* path, char* out, std::size_t room)
 void seal_code(bool);
 bool is_code(const GameHomes&, const char* path);
 
+// Since Android 8 no app may read /proc/stat, which says how busy the processors are. Programs from before that did not expect a no: Node's
+// os.cpus() has nothing then, and a WebXR browser stops there. For a game as old as that the name leads to a page of our own.
+void show_load(bool);
+std::string processors_load(long long hundredths, int processors);  // since the phone's start
+
 // Has the library's calls for files go through that. A font that the phone does not have leads to its plain one.
 void adapt_paths(const GameLibrary&);
 // The same for the two libraries behind Java's own files: a game's Java half writes such places by hand as well.

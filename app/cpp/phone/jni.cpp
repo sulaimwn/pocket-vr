@@ -130,6 +130,7 @@ NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstri
   set_homes({text(package), text(outside), text(data), text(libraries), bool(unreal)});
   set_age(age);
   seal_code(android_get_device_api_level() >= 34 && age < 34);
+  show_load(age < 26);
   spare_openssl();
   adapt_android();
 }

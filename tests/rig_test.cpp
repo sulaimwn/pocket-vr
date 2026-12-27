@@ -11,6 +11,8 @@
 #include <doctest/doctest.h>
 
 #include <deque>
+#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace flat::phone;
@@ -1813,4 +1815,19 @@ TEST_CASE("code that a game writes into its own folder is told from its other fi
     CHECK_FALSE(is_code(homes, other));
   CHECK_FALSE(is_code(homes, nullptr));
   CHECK_FALSE(is_code({}, "/x.jar"));
+
+  // How busy the processors are, as the phone's own page says it: the sum first, then each.
+  std::istringstream load(processors_load(12'345, 8));
+  long long sums[9]{}, idle[9]{};
+  std::string line;
+  for (int i = 0; i < 9; ++i) {
+    std::string name;
+    long long part[10];
+    CHECK((load >> name && name == (i ? "cpu" + std::to_string(i - 1) : "cpu")));
+    for (auto& one : part) load >> one, sums[i] += one;
+    idle[i] = part[3];
+  }
+  CHECK(sums[0] == 8 * 12'345LL);
+  CHECK((sums[1] == 12'345 && sums[8] == 12'345 && idle[1] > sums[1] / 2));
+  CHECK((load >> line && line == "intr"));
 }

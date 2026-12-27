@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 #if defined(__ANDROID__) && defined(__LP64__) && FLAT_LAB
@@ -15,6 +16,7 @@
 #include <sys/statvfs.h>
 #include <sys/time.h>
 #include <sys/vfs.h>
+#include <time.h>
 #include <unistd.h>
 #include <utime.h>
 
@@ -92,10 +94,19 @@ bool is_code(const GameHomes& homes, const char* path) {
   return !home.empty() && inside.starts_with(home) && inside.substr(home.size()).starts_with('/') && (name.ends_with(".jar") || name.ends_with(".dex") || name.ends_with(".apk"));
 }
 
+std::string processors_load(long long hundredths, int processors) {
+  std::string out;
+  for (int i = -1; i < processors; ++i) {
+    const long long all = hundredths * (i < 0 ? processors : 1), busy = all / 10;
+    out += "cpu" + (i < 0 ? " " : std::to_string(i)) + " " + std::to_string(busy) + " 0 " + std::to_string(busy) + " " + std::to_string(all - 2 * busy) + " 0 0 0 0 0 0\n";
+  }
+  return out + "intr 0\nctxt 0\nbtime 0\nprocesses 1\nprocs_running 1\nprocs_blocked 0\n";
+}
+
 #if defined(__ANDROID__) && defined(__LP64__) && FLAT_LAB
 namespace {
 [[clang::no_destroy]] GameHomes g_homes;  // set before the game runs
-bool g_seals = false;
+bool g_seals = false, g_shows_load = false;
 
 // Earlier Androids, a headset's among them, had a file for each cut of their letters. Today's have fewer.
 const char* missing_font(const char* path) {
@@ -103,6 +114,23 @@ const char* missing_font(const char* path) {
   for (const char* plain : {"/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/Roboto-Regular.ttf", "/system/fonts/DroidSans.ttf"})
     if (!::access(plain, F_OK)) return plain;
   return nullptr;
+}
+
+// Written anew for each look at it, since a game may compare two.
+bool load_page(const char* path, char* out, std::size_t room) {
+  if (!g_shows_load || !path || std::strcmp(path, "/proc/stat")) return false;
+  timespec now{};
+  clock_gettime(CLOCK_BOOTTIME, &now);
+  const auto text = processors_load(now.tv_sec * 100LL + now.tv_nsec / 10'000'000, int(sysconf(_SC_NPROCESSORS_CONF)));
+  const std::string folder = g_homes.data + "/cache", page = folder + "/load", fresh = page + std::to_string(gettid());
+  if (page.size() >= room) return false;
+  ::mkdir(folder.c_str(), 0700);
+  const int file = ::open(fresh.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
+  const bool whole = file >= 0 && ::write(file, text.data(), text.size()) == ssize_t(text.size());
+  if (file >= 0) ::close(file);
+  if (!whole || ::rename(fresh.c_str(), page.c_str())) return false;
+  *std::ranges::copy(page, out).out = '\0';
+  return true;
 }
 
 class Place {
@@ -117,7 +145,9 @@ class Place {
 };
 struct GamesPlace : Place {
   explicit GamesPlace(const char* path) : Place(path) {
-    if (const char* font = moves_ ? nullptr : missing_font(path)) path_ = font;
+    if (moves_) return;
+    if (const char* font = missing_font(path)) path_ = font;
+    else if (load_page(path, moved_, sizeof(moved_))) path_ = moved_;
   }
 };
 
@@ -198,6 +228,7 @@ template <class To> const Call kCalls[]{
 
 void set_homes(GameHomes homes) { g_homes = std::move(homes); }
 void seal_code(bool on) { g_seals = on; }
+void show_load(bool on) { g_shows_load = on && ::access("/proc/stat", R_OK); }
 bool homes_known() { return !g_homes.package.empty(); }
 void adapt_paths(const GameLibrary& library) {
   if (!homes_known()) return;
@@ -211,6 +242,7 @@ void adapt_java_paths(const GameLibrary& library) {
 }
 #else
 void seal_code(bool) {}
+void show_load(bool) {}
 void set_homes(GameHomes) {}
 bool homes_known() { return false; }
 void adapt_paths(const GameLibrary&) {}
