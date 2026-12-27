@@ -304,6 +304,7 @@ struct Chain {
 };
 
 std::atomic_bool g_stop = false;
+std::atomic<bool> g_window{false};  // Android has made one for the game's screen
 
 // Some games write the place of their files on a headset by hand. It must lead to the folders Android gives them.
 bool by_hand(ANativeActivity* activity, JavaVM* vm) {
@@ -515,6 +516,7 @@ bool play(ANativeActivity* activity, JavaVM* vm) {
         const auto state = reinterpret_cast<const XrEventDataSessionStateChanged&>(event).state;
         LOG("state %d", state);
         if (state == XR_SESSION_STATE_READY) {
+          if (!g_window) LOG("failed: the session is ready before there is a window");  // Meta's samples end there
           XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
           XR(xrBeginSession(session, &begin));
           running = true;
@@ -693,6 +695,8 @@ extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, vo
     vm->DetachCurrentThread();
   });
   activity->instance = worker;
+  activity->callbacks->onNativeWindowCreated = [](ANativeActivity*, ANativeWindow*) { g_window = true; };
+  activity->callbacks->onNativeWindowDestroyed = [](ANativeActivity*, ANativeWindow*) { g_window = false; };
   activity->callbacks->onDestroy = [](ANativeActivity* a) {
     g_stop = true;
     auto* thread = static_cast<std::thread*>(a->instance);

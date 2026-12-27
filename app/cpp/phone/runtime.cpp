@@ -44,7 +44,7 @@ constexpr Extension kExtensions[]{
 
 [[clang::no_destroy]] std::map<std::uint64_t, std::shared_ptr<Object>> g_objects;
 std::uint64_t g_next_handle = 1;
-bool g_visible = true;
+bool g_visible = false, g_was_visible = false;
 std::uint32_t g_view_width = 1280, g_view_height = 720;
 void (*g_vibrate)(int, int) = nullptr;
 struct Sample { XrTime time; RigState state; };
@@ -104,6 +104,11 @@ void Session::change(XrSessionState to) {
   PHONE_LOG("session state %d", int(to));
 }
 void Session::update() {
+  // A game that keeps Android's main thread to itself until its session is ready would wait for its window for ever.
+  if (!g_was_visible && state == XR_SESSION_STATE_IDLE && now_ns() - made > 1'500'000'000) {
+    PHONE_LOG("the session is ready although the game has no window yet");
+    g_visible = g_was_visible = true;
+  }
   if (exiting) {
     if (state == XR_SESSION_STATE_FOCUSED) change(XR_SESSION_STATE_VISIBLE);
     if (state == XR_SESSION_STATE_VISIBLE) change(XR_SESSION_STATE_SYNCHRONIZED);
@@ -141,6 +146,7 @@ void sleep_until(std::int64_t time) {
 void set_visible(bool visible) {
   Lock lock(g_lock);
   g_visible = visible;
+  g_was_visible |= visible;
   if (!visible) rig().release_all();
   if (g_session) g_session->update();
   vrapi_visible(visible);
@@ -574,6 +580,7 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
   if (!session->compositor && !later) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
   if (later) PHONE_LOG("the session gets the game's OpenGL ES context later");
   session->instance = instance;
+  session->made = now_ns();
   session->handle = add_object(session);
   g_session = session;
   set_playing(true);

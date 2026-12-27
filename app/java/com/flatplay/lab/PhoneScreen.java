@@ -198,7 +198,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (!seen) new Handler(Looper.getMainLooper()).post(() -> Report.step(Running.IN_FRONT));
         seen = true;
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);  // some load it on a thread of their own
-        PhoneRuntime.visible(true);
+        fresh = 2;
         wrapInput(a);
         if (firstAt != 0) {  // the time away does not count
             firstAt = System.nanoTime();
@@ -413,6 +413,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onActivityPaused(Activity a) {
         if (front != a) return;  // another of the game's screens took over
         front = null;
+        fresh = 0;
         Running.inFront(GameContext.current().getBaseContext().getDataDir(), false);
         if (controls != null) controls.letGo(true);
         hats.clear();
@@ -622,9 +623,18 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         return true;
     }
 
+    // How many more frames until the window of the screen in front has its surface, and the game was told of it: Android makes it at the end
+    // of the first. A headset's session is ready only then, and Meta's own samples, which many build on, stop when it is before.
+    private int fresh;
+
     @Override
     public void doFrame(long time) {
         Choreographer.getInstance().postFrameCallback(this);
+        if (fresh > 1) fresh--;
+        else if (fresh == 1 && front != null && front.getWindow().getDecorView().isLaidOut()) {
+            fresh = 0;
+            PhoneRuntime.visible(true);
+        }
         float dt = padTime == 0 ? 0 : Math.min((time - padTime) * 1e-9f, 0.05f);
         padTime = time;
         // Slow near the middle, 150 degrees a second at the edge.

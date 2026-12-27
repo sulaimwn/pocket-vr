@@ -118,6 +118,7 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   std::mutex present;  // one frame is drawn at a time
   XrSessionState state = XR_SESSION_STATE_IDLE;
   bool running = false, exiting = false;
+  std::int64_t made = 0;
   // Frame order and pace.
   bool frame_waited = false, frame_begun = false;
   std::string last_drop;  // why the last frame was not shown, logged when it changes
