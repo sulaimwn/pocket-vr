@@ -38,13 +38,16 @@ final class Running {
     // that nobody asked for, soon after one that got no further, is not begun.
     static final String IN_FRONT = "the game's screen is in front";
     private static File asked(File appData) { return new File(appData, "files/game.asked"); }
+    private static File again(File appData) { return new File(appData, "files/game.again"); }
     /** The next process is one that the library wants. */
     static void ask(File appData) {
         turns(appData).delete();
+        again(appData).delete();
         note(asked(appData));
     }
     private static File turns(File appData) { return new File(appData, "files/game.turns"); }
-    /** Or the game itself, which has called for one of its screens: some end their process then. Not for ever, either. */
+    /** The game itself has called for one of its screens: some end their process then, and the next one is no repeating. Not for ever, either.
+     *  Most do not, so this note may lie there for long. */
     static void askAgain(File appData) {
         File turns = turns(appData);
         if (turns.length() >= 3) return;
@@ -53,12 +56,12 @@ final class Running {
         } catch (IOException ignored) {
             // Then it is not counted.
         }
-        note(asked(appData));
+        note(again(appData));
     }
-    /** Whether somebody asked for the process that begins now. Told once. */
+    /** Whether the library asked for the process that begins now. Told once. */
     static boolean isAsked(File appData) { return asked(appData).delete(); }
     static boolean repeats(File appData) {
-        return last(appData) != 0 && System.currentTimeMillis() - since(appData) < 15_000 && !Report.read(appData).contains(IN_FRONT);
+        return !again(appData).delete() && last(appData) != 0 && System.currentTimeMillis() - since(appData) < 15_000 && !Report.read(appData).contains(IN_FRONT);
     }
 
     // Now and then Android begins a process by itself and then has nothing for it to do: its screen was given up meanwhile, or it is for a

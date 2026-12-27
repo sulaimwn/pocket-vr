@@ -282,7 +282,7 @@ API erase_spaces(XrSession session, const XrSpacesEraseInfoMETA* info, XrAsyncRe
 // --- Finding things -----------------------------------------------------------------
 // Whether a thing passes what a game looks for: one filter, or several in a chain.
 bool passes(const Entity& entity, const void* filter) {
-  for (auto* one = static_cast<const XrBaseInStructure*>(filter); one; one = one->next) {
+  for (auto* one = static_cast<const XrBaseInStructure*>(filter); leads_on(one); one = one->next) {
     const auto among = [&](std::uint32_t count, const XrUuid* uuids) {
       return std::ranges::any_of(list<XrUuid>(uuids, count), [&](const XrUuid& u) { return same(u, entity.uuid); });
     };

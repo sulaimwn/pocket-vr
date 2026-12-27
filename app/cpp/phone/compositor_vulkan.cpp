@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/compositor.h"
+#include "phone/chain.h"
 
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
@@ -245,7 +246,7 @@ class VulkanImages final : public Images {
       out[i].image = images_[i];
       if (out[i].type != XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) continue;  // then nothing else in it can be trusted, either
       // There is no map to draw the edge more coarsely by. What a game leaves here for one may hold anything.
-      for (auto* more = static_cast<XrBaseOutStructure*>(out[i].next); more; more = more->next)
+      for (auto* more = static_cast<XrBaseOutStructure*>(out[i].next); leads_on(more); more = more->next)
         if (more->type == XR_TYPE_SWAPCHAIN_IMAGE_FOVEATION_VULKAN_FB) {
           auto* map = reinterpret_cast<XrSwapchainImageFoveationVulkanFB*>(more);
           map->image = VK_NULL_HANDLE, map->width = map->height = 0;

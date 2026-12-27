@@ -46,7 +46,7 @@ constexpr Extension kExtensions[]{
 
 [[clang::no_destroy]] std::map<std::uint64_t, std::shared_ptr<Object>> g_objects;
 std::uint64_t g_next_handle = 1;
-bool g_visible = false, g_was_visible = false;
+bool g_visible = false, g_was_visible = false, g_left = false;
 std::uint32_t g_view_width = 1280, g_view_height = 720;
 void (*g_vibrate)(int, int) = nullptr;
 struct Sample { XrTime time; RigState state; };
@@ -106,8 +106,9 @@ void Session::change(XrSessionState to) {
   PHONE_LOG("session state %d", int(to));
 }
 void Session::update() {
-  // A game that keeps Android's main thread to itself until its session is ready would wait for its window for ever.
-  if (!g_was_visible && state == XR_SESSION_STATE_IDLE && now_ns() - made > 1'500'000'000) {
+  // A game that keeps Android's main thread to itself until its session is ready would wait for its window for ever. How long it took for its
+  // files before it asked does not count, and neither does a screen that the player has left.
+  if (!g_was_visible && !g_left && state == XR_SESSION_STATE_IDLE && waits && now_ns() - waits > 1'500'000'000) {
     PHONE_LOG("the session is ready although the game has no window yet");
     g_visible = g_was_visible = true;
   }
@@ -148,10 +149,15 @@ void sleep_until(std::int64_t time) {
 void set_visible(bool visible) {
   Lock lock(g_lock);
   g_visible = visible;
+  g_left = !visible;
   g_was_visible |= visible;
   if (!visible) rig().release_all();
   if (g_session) g_session->update();
   vrapi_visible(visible);
+}
+void screen_comes() {
+  Lock lock(g_lock);
+  g_left = false;
 }
 void set_view_size(std::uint32_t width, std::uint32_t height) {
   Lock lock(g_lock);
@@ -305,6 +311,7 @@ API poll_event(XrInstance handle, XrEventDataBuffer* out) {
   auto instance = get<Instance>(handle);
   if (!instance) return XR_ERROR_HANDLE_INVALID;
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
+  if (g_session && !g_session->waits && g_session->state == XR_SESSION_STATE_IDLE) g_session->waits = now_ns();
   if (g_session) g_session->update();
   if (instance->events.empty()) return XR_EVENT_UNAVAILABLE;
   *out = instance->events.front();
@@ -391,7 +398,7 @@ API system_properties(XrInstance handle, XrSystemId system, XrSystemProperties* 
   CHECK_SYSTEM(handle, system);
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
   // What is not filled in below says no, whatever the game left in it: these structures begin with their yes or no.
-  for (auto* item = static_cast<XrBaseOutStructure*>(out->next); item; item = item->next)
+  for (auto* item = static_cast<XrBaseOutStructure*>(out->next); leads_on(item); item = item->next)
     if (is_about_the_system(item->type)) std::memset(static_cast<void*>(item + 1), 0, sizeof(void*));
   out->systemId = kSystem;
   out->vendorId = 0x2833;  // of a Quest: some games choose the controllers they draw by it
@@ -591,7 +598,6 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
   if (!session->compositor && !later) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
   if (later) PHONE_LOG("the session gets the game's OpenGL ES context later");
   session->instance = instance;
-  session->made = now_ns();
   session->handle = add_object(session);
   g_session = session;
   set_playing(true);

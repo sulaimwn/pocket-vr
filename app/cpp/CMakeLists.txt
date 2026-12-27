@@ -63,7 +63,9 @@ target_link_libraries(vrapi PRIVATE ${made}/libunwind_shown.a openxr_loader)
 add_library(absent SHARED phone/absent.cpp)
 add_library(ahead SHARED phone/ahead.cpp)
 target_include_directories(ahead PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_options(ahead PRIVATE -Wl,-z,global)
+# It needs all of Android's libraries that a game may use, although it calls none: whoever looks a name up in its place finds them (ahead.cpp).
+target_link_options(ahead PRIVATE -Wl,-z,global -Wl,--no-as-needed)
+target_link_libraries(ahead PRIVATE log android EGL GLESv1_CM GLESv2 GLESv3 vulkan mediandk OpenSLES aaudio nativewindow jnigraphics z)
 # It goes by the headset's own name inside, and by another as a file: games that only look whether that one is there go without.
 add_library(hzos_absent SHARED phone/hzos.cpp)
 target_link_options(hzos_absent PRIVATE -Wl,-soname,libhzos.meta.so -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/phone/hzos.map)

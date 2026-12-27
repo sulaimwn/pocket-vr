@@ -145,7 +145,10 @@ NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstri
   spare_openssl();
   adapt_android();
 }
-NATIVE(void, ahead)(JNIEnv*, jclass) { lead_ahead(); }
+NATIVE(void, ahead)(JNIEnv*, jclass) {
+  lead_ahead();
+  adapt_android();  // once more: Java's files go that way as well
+}
 NATIVE(void, keep)(JNIEnv* env, jclass, jstring file) {
   const char* text = env->GetStringUTFChars(file, nullptr);
   if (text) keep_marks_in(text);
@@ -157,6 +160,7 @@ NATIVE(void, surface)(JNIEnv* env, jclass, jobject surface, jint width, jint hei
   screen().set(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
 }
 NATIVE(void, visible)(JNIEnv*, jclass, jboolean visible) { set_visible(visible); }
+NATIVE(void, comes)(JNIEnv*, jclass) { screen_comes(); }
 NATIVE(void, look)(JNIEnv*, jclass, jfloat yaw, jfloat pitch) { played().look(yaw, pitch); }
 NATIVE(void, button)(JNIEnv*, jclass, jint source, jint button, jfloat value) {
   // A gamepad is the game's own, whatever the figure does meanwhile.

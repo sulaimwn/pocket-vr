@@ -13,18 +13,24 @@ public final class Splash extends Activity {
         super.onCreate(state);
         if (Start.told().equals("leave")) System.exit(1);
         String command = getIntent().getStringExtra("command");
-        if (Start.told().startsWith("setup") && command == null) {  // "setup" or "setup-exit"
-            boolean exit = Start.told().endsWith("exit");
+        String told = Start.told();
+        if (told.equals("options")) {
+            getSharedPreferences("menu", MODE_PRIVATE).edit().clear().commit();
+            startActivity(new Intent(this, Menu.class));
+            finish();
+            return;
+        }
+        if (told.startsWith("setup") && command == null) {
             shown = true;
-            startActivity(new Intent(this, Levels.class).putExtra("exit", exit));
+            startActivity(new Intent(this, Levels.class).putExtra("told", told));
             finish();
             new Thread(() -> {
                 android.os.SystemClock.sleep(700);  // as those do that have work left
-                Levels.endProcess(exit);
+                Levels.endProcess(told);
             }).start();
             return;
         }
-        if (Start.told().startsWith("setup")) android.util.Log.i("FlatDemo", "the game begins in a " + (shown ? "used" : "new") + " process");
+        if (told.startsWith("setup")) android.util.Log.i("FlatDemo", "the game begins in a " + (shown ? "used" : "new") + " process");
         getWindow().getDecorView().postDelayed(() -> {
             startActivity(new Intent(this, UnityPlayerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("from", getLocalClassName())
                     .putExtra("command", command));

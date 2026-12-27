@@ -35,6 +35,7 @@ public final class Shell {
     public static void first(File data) {
         Game game = Game.selected(data);
         if (game == null || game.prepared) return;
+        Report.resume(data);
         Report.step("there is a mod in it, made with Frida " + game.frida());
         try {
             System.loadLibrary("openxr_loader");

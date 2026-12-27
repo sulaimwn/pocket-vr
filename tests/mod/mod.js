@@ -5,6 +5,7 @@ const GAME = 'com.flatplay.demo.unity';
 const libc = Process.getModuleByName('libc.so');
 const write = new NativeFunction(Process.getModuleByName('liblog.so').getExportByName('__android_log_write'), 'int', ['int', 'pointer', 'pointer']);
 const tag = Memory.allocUtf8String('FlatMod');
+const anywhere = name => Module.getGlobalExportByName ? Module.getGlobalExportByName(name) : Module.findExportByName(null, name);  // since Frida 17, before
 let held = 0, failed = 0;
 function say(text) { write(4, tag, Memory.allocUtf8String(String(text).slice(0, 900))); }
 function check(what, test) {
@@ -26,6 +27,8 @@ check('a function of the system', () => {
   watch.detach();
   return file >= 0 && seen > 0;
 });
+check('functions by their names alone', () => ['glGetString', 'eglSwapBuffers', 'vkCreateInstance', 'AAssetManager_open', 'JNI_GetCreatedJavaVMs', 'open']
+  .every(name => { const at = anywhere(name); if (!at || at.isNull()) say(name + ' is nowhere'); return at && !at.isNull(); }));
 function files(when) {
   check('its settings by their place on a headset, ' + when, () => {
     const place = '/storage/emulated/0/Android/data/' + GAME + '/files/mod.json';
@@ -87,6 +90,13 @@ setTimeout(() => {
     const code = Java.openClassFile(place);
     code.load();
     return code.getClassNames().indexOf(GAME + '.Answer') >= 0;
+  }));
+  if (typeof Java !== 'undefined') Java.perform(() => check('a file that Java opens, seen where a mod looks for it', () => {
+    let seen = 0;
+    const watch = Interceptor.attach(anywhere('open'), { onEnter(args) { if (args[0].readUtf8String().endsWith('/' + GAME + '/files/mod.txt')) seen++; } });
+    Java.use('java.io.FileInputStream').$new('/data/data/' + GAME + '/files/mod.txt').close();
+    watch.detach();
+    return seen > 0;
   }));
 }, 4000);
 setTimeout(() => say(held + ' held, ' + failed + ' failed'), 9000);

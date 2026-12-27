@@ -36,6 +36,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -131,10 +132,13 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     static boolean shows(String type) { return instance != null && instance.front != null && ClassMaker.parent(instance.front.getClass().getName()).equals(type); }
 
     // Its maker may give a screen a process of its own: a set-up, which stays when the game beside it ends its. Here all are in one. So when
-    // the game wants to end that, this looks which of its own ones it can mean: one whose screens are all gone, while one of another is
-    // there or on its way.
+    // the game wants to end that, this looks which of its own ones it can mean: one whose last screen went just now, while one of another is
+    // there or on its way. One that went long ago is not meant: then the player quits the game.
     private final Map<Activity, String> there = new IdentityHashMap<>();  // its screens, each with the process it would have
-    private final Set<String> begun = new HashSet<>(), over = new HashSet<>();
+    private final Map<String, Long> begun = new HashMap<>();  // those processes, and since when none of their screens is there: 0 while one is
+    private final Set<String> over = new HashSet<>();  // those that the game ended
+    private static final long JUST_NOW = 5000;
+    private long passedOver = -JUST_NOW;  // when it was last not let end one
 
     /** The game is about to end this process. True when it goes on instead, for a screen of another of the game's. Where it cannot, the
      *  library opens that screen in a new one. */
@@ -143,8 +147,9 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (s == null || s.quits) return false;
         String next = null;
         Intent with = null;
+        long now = android.os.SystemClock.uptimeMillis();
         synchronized (s.there) {
-            Set<String> stay = new HashSet<>(), gone = new HashSet<>(s.begun);
+            Set<String> stay = new HashSet<>(), gone = new HashSet<>();
             for (Map.Entry<Activity, String> one : s.there.entrySet()) if (!one.getKey().isFinishing()) {
                 stay.add(one.getValue());
                 next = place(one.getKey());
@@ -156,10 +161,14 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 with = call;
                 stay.add(GameContext.processOf(Parts.screenAt(GameContext.game(), next)));
             }
-            gone.removeAll(stay);
-            if (stay.isEmpty() || gone.isEmpty()) return false;
+            for (Map.Entry<String, Long> one : s.begun.entrySet())
+                if (!stay.contains(one.getKey()) && (one.getValue() == 0 || now - one.getValue() < JUST_NOW)) gone.add(one.getKey());
+            // Many end a process in both ways, one right after the other. The first was passed over, and the second does not come back.
+            boolean second = !can && now - s.passedOver < JUST_NOW;
+            if (stay.isEmpty() || gone.isEmpty() && !second) return false;
             s.over.addAll(gone);
-            s.begun.removeAll(gone);
+            s.begun.keySet().removeAll(gone);
+            if (can) s.passedOver = now;
         }
         Report.step("the game ended one of its processes, and goes on in another");
         if (can) return true;
@@ -167,11 +176,19 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         android.os.SystemClock.sleep(300);  // until Android has heard of it
         return true;
     }
-    /** Whether the game ended this one of its processes: what it calls for in there next needs a new one. */
+    /** Whether a screen of this one of its processes needs a new one here, because the game ended it. So does one that was not there yet when
+     *  any was ended: what that left is still about, and some native code runs only once. */
     static boolean isOver(String process) {
         PhoneScreen s = instance;
         if (s == null) return false;
-        synchronized (s.there) { return s.over.contains(process); }
+        synchronized (s.there) { return s.over.contains(process) || !s.over.isEmpty() && !s.begun.containsKey(process); }
+    }
+    /** The screen that calls for one of a process that was there before and ended: the player comes back to it. Null for any other. */
+    static String comesBack(String process) {
+        PhoneScreen s = instance;
+        Activity from = s == null ? null : s.front;
+        if (from == null || from.isFinishing()) return null;
+        synchronized (s.there) { return s.over.contains(process) ? place(from) : null; }
     }
 
     // Android's list of what was open last shows the game under its own name and picture.
@@ -184,7 +201,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         }
         Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            Bitmap picture = Icons.of(GameContext.current().getBaseContext(), GameContext.game());
+            Context ours = GameContext.current().getBaseContext();
+            Bitmap its = Icons.of(ours, GameContext.game()), picture = its != null ? its : Icons.drawn(ours.getApplicationInfo().loadIcon(ours.getPackageManager()));
             main.post(() -> {
                 own = new ActivityManager.TaskDescription(GameContext.game().label, picture);
                 if (!a.isFinishing() && !a.isDestroyed()) a.setTaskDescription(own);
@@ -196,10 +214,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onActivityCreated(Activity a, Bundle state) {
         alive++;
         answered();
+        PhoneRuntime.comes();
         synchronized (there) {
             String process = GameContext.processOf(Parts.screenAt(GameContext.game(), place(a)));
             there.put(a, process);
-            begun.add(process);
+            begun.put(process, 0L);
         }
         describe(a);
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
@@ -213,6 +232,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityResumed(Activity a) {
         front = a;
+        PhoneRuntime.comes();
         Running.inFront(GameContext.current().getBaseContext().getDataDir(), true);
         // Later, for until Android has heard of it, it would open the screen of a process that ends once more.
         if (!seen) new Handler(Looper.getMainLooper()).post(() -> Report.step(Running.IN_FRONT));
@@ -449,7 +469,10 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (a == activity) detach();
         if (a == wordsOver) dropWords();
         if (a == player) player = null;
-        synchronized (there) { there.remove(a); }
+        synchronized (there) {
+            String process = there.remove(a);
+            if (process != null && !there.containsValue(process)) begun.computeIfPresent(process, (one, since) -> android.os.SystemClock.uptimeMillis());
+        }
         // A game that leaves for good often keeps its threads. The next one needs a process of its own.
         if (--alive > 0 || !a.isFinishing()) return;
         end(false);

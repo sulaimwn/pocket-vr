@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         shown = this;
+        if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setSplashScreenTheme(getResources().getIdentifier("Start", "style", getPackageName()));  // for the games, too
         if (state != null && dataFor == null) dataFor = state.getString("dataFor");
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -104,17 +105,22 @@ public final class MainActivity extends Activity {
 
     // A game that starts itself anew, with what it hands to its next start (GameContext).
     static final String ANEW = "com.flatplay.lab.anew";
-    /** The screen of the game's that its new process begins with, when it is not the first one. */
-    static final String SCREEN = "com.flatplay.lab.screen";
+    /** The screen of the game's that its new process begins with, when it is not the first one, how that was called, and the place of the one
+     *  that the player comes back to from it. */
+    static final String SCREEN = "com.flatplay.lab.screen", CALL = "com.flatplay.lab.call", BEHIND = "com.flatplay.lab.behind";
     private static Bundle handed;
-    private static String place;
+    private static String place, behind;
+    private static Intent call;
     private void anew(Intent intent) {
         Bundle own;
-        String type;
+        String type, back;
+        Intent how;
         try {
             if (!intent.hasExtra(ANEW)) return;
             own = intent.getBundleExtra(ANEW);
             type = intent.getStringExtra(SCREEN);
+            how = intent.getParcelableExtra(CALL);
+            back = intent.getStringExtra(BEHIND);
         } catch (RuntimeException foreign) {
             return;  // anybody may call this screen, with things in it that this app does not know: until Android 12 one question unpacks them all
         }
@@ -130,6 +136,8 @@ public final class MainActivity extends Activity {
         }
         handed = own;
         place = type == null ? null : Parts.placeOfScreen(game, type);
+        behind = back == null || Parts.screenAt(game, back) == null ? null : back;
+        call = how;
         open(game, false, true);
     }
     private static final List<Long> ANEWS = new ArrayList<>();
@@ -151,6 +159,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         MAIN.removeCallbacks(redraw);
+        MAIN.removeCallbacks(look);
         super.onPause();
     }
 
@@ -161,6 +170,13 @@ public final class MainActivity extends Activity {
     }
 
     private final Runnable redraw = () -> { if (!busy) show(); };
+    // While it says that a game is still running, that may end.
+    private final Runnable look = new Runnable() {
+        @Override public void run() {
+            if (Running.now(getDataDir()) == 0) redraw.run();
+            else MAIN.postDelayed(this, 2000);
+        }
+    };
 
     // For the tests: --es add <file, or demo>, --es open <package>, --es controls <profile>, and --es wake <anything> for a process that Android
     // begins by itself. They come by
@@ -205,6 +221,8 @@ public final class MainActivity extends Activity {
         else {
             Game selected = Game.selected(getDataDir());
             String running = selected != null && Running.now(getDataDir()) != 0 ? selected.name : null;
+            MAIN.removeCallbacks(look);
+            if (running != null) MAIN.postDelayed(look, 2000);
             if (running != null) view.note(selected.label + " is still running.", false, "Continue", (Runnable) this::resume,
                     "Start again", (Runnable) () -> open(selected, true));
             view.games(games, PICTURES, running, new LibraryView.Tiles() {
@@ -645,6 +663,7 @@ public final class MainActivity extends Activity {
     private void open(Game game, boolean ask, boolean anew) {
         if (busy) return;
         starts++;
+        if (!anew) forget();
         if (game == null) {
             Log.w("FlatPlay", "no such game");
             return;
@@ -718,15 +737,23 @@ public final class MainActivity extends Activity {
     }
 
     private void start() {
-        Intent game = new Intent().setClassName(this, place != null ? place : Parts.START).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        int own = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK;
+        Intent game = (call != null ? new Intent(call) : new Intent()).setClassName(this, place != null ? place : Parts.START);
         if (handed != null) game.putExtra(ANEW, handed);
-        handed = null;
-        place = null;
+        // Android makes the one behind only when the player comes back to it, in the same process or in a new one.
+        Intent[] all = behind == null ? new Intent[] {game.addFlags(own)} : new Intent[] {new Intent().setClassName(this, behind).addFlags(own), game};
+        forget();
         Running.ask(getDataDir());
-        startActivity(game);
+        startActivities(all);
         watch(getApplicationContext(), ++starts, System.currentTimeMillis(), 15, 0);
     }
     private static int starts;  // whoever watches an earlier one stops
+    /** What a game that starts itself anew has handed over: not for the next one. */
+    private static void forget() {
+        handed = null;
+        place = behind = null;
+        call = null;
+    }
 
     /** A game whose process ends before Android has made a screen in it leaves an empty one, which stays. This screen is behind that. */
     private static void watch(Context app, int start, long since, int left, int gone) {

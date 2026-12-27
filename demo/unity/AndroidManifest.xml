@@ -29,6 +29,7 @@
             </intent-filter>
         </activity>
         <!-- With a title bar, for which Android looks for the picture of the app. -->
+        <activity android:name=".Menu" />
         <activity android:name=".Levels" android:process=":levels" android:taskAffinity="com.flatplay.demo.unity.levels" android:theme="@android:style/Theme.DeviceDefault" android:label="Levels" />
         <activity android:name=".Phoenix" android:process=":phoenix" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".Helper" />

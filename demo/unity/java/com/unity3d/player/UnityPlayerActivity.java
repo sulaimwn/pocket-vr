@@ -300,7 +300,14 @@ public class UnityPlayerActivity extends Activity {
         Log.i("FlatDemo", told);
         if (words != null) words.setText(told);
         String command = getIntent().getStringExtra("command");
-        if (command != null) Log.i("FlatDemo", "started anew with " + command);
+        if (command != null) {
+            Log.i("FlatDemo", "started anew with " + command);
+            // Long after its set-up closed the player quits the game: by an end of the process, as many do, without closing a screen.
+            if (Start.told().equals("setup-quit")) getWindow().getDecorView().postDelayed(() -> {
+                Log.i("FlatDemo", "the player quits");
+                System.exit(0);
+            }, 7000);
+        }
         else if (Start.told().equals("restart")) {
             java.util.ArrayList<Intent> all = new java.util.ArrayList<>();
             all.add(packages().getLaunchIntentForPackage(getPackageName()).putExtra("command", "a word for the next time"));

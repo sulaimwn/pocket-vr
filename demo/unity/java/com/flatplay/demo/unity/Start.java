@@ -31,7 +31,7 @@ public final class Start extends Application {
     public static String word() { return "as its maker wrote it"; }
     public static native int number();  // demo/word.cpp
 
-    /** What the test wants: setprop debug.flatdemo.do restart, or quit, or leave, setup or setup-exit (Splash). */
+    /** What the test wants: setprop debug.flatdemo.do restart, or quit, or leave, options, setup and what begins with that (Splash, Levels). */
     public static String told() {
         try (java.util.Scanner in = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.flatdemo.do"}).getInputStream())) {
             return in.hasNextLine() ? in.nextLine().trim() : "";

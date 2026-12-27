@@ -47,14 +47,13 @@ def play(name, apk, wanted, does=""):
             time.sleep(3)
             text = adb("logcat", "-d", "-v", "threadtime") or text
             missing = [w for w in wanted if not re.search(w, text)]
-            if not missing or f">>> {APP}:game <<<" in text or "FATAL EXCEPTION IN SYSTEM PROCESS" in text: break
+            if not missing or f">>> {APP}:game <<<" in text or ">>> system_server <<<" in text: break
         (out / f"{name}-{turn}.txt").write_text(text, encoding="utf-8")
         missing = [w for w in wanted if not re.search(w, text)]
         print(f"{name}, try {turn}: " + ("all there" if not missing else f"not there: {missing}"), flush=True)
         for line in re.findall(r" (?:FlatMod|FlatDemo) *: (.*)", text): print("    ", line[:200])
-        # A fault of ours counts in every try. What the system's own end breaks is not the game's doing.
-        for line in re.findall(r" (?:FlatMod|FlatDemo) *: (FAILED .*)", text):
-            if not re.search(r"Dead(System|Object)", line): bad.append(f"{name}, try {turn}: {line}")
+        # A fault of ours counts in every try. What the system's own end breaks is not the game's doing: its process lives a little longer.
+        for line in re.findall(r" (?:FlatMod|FlatDemo) *: (FAILED .*)", re.split(r"Fatal signal \d+ .*\(system_server\)", text)[0]): bad.append(f"{name}, try {turn}: {line}")
         if f">>> {APP}:game <<<" in text: bad.append(f"{name}, try {turn}: the game crashed")
         if not missing: break
     else: bad.append(f"{name}: never there: {missing}")

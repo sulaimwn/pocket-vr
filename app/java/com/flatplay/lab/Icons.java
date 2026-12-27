@@ -24,14 +24,17 @@ final class Icons {
     static void keep(PackageManager packages, ApplicationInfo app, File home) {
         if (app.icon == 0) return;
         try (FileOutputStream out = new FileOutputStream(file(home))) {
-            Drawable icon = packages.getApplicationIcon(app);
-            Bitmap picture = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
-            icon.setBounds(0, 0, SIZE, SIZE);
-            icon.draw(new Canvas(picture));
-            picture.compress(Bitmap.CompressFormat.PNG, 100, out);
+            drawn(packages.getApplicationIcon(app)).compress(Bitmap.CompressFormat.PNG, 100, out);
         } catch (IOException | RuntimeException e) {
             file(home).delete();  // the library shows its first letter
         }
+    }
+
+    static Bitmap drawn(Drawable icon) {
+        Bitmap picture = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
+        icon.setBounds(0, 0, SIZE, SIZE);
+        icon.draw(new Canvas(picture));
+        return picture;
     }
 
     /** Null when the game has none. Reads files: not on the main thread. */

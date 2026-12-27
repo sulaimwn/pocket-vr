@@ -119,7 +119,7 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   std::mutex present;  // one frame is drawn at a time
   XrSessionState state = XR_SESSION_STATE_IDLE;
   bool running = false, exiting = false;
-  std::int64_t made = 0;
+  std::int64_t waits = 0;  // since when the game asks for events and has none but that it is idle
   // Frame order and pace.
   bool frame_waited = false, frame_begun = false;
   std::string last_drop;  // why the last frame was not shown, logged when it changes
@@ -141,6 +141,7 @@ extern std::shared_ptr<Session> g_session;
 
 // The activity shows the game (JNI).
 void set_visible(bool visible);
+void screen_comes();  // one of the game's is made or comes back, and may hold up Android's main thread before its window is there
 bool visible();
 void vrapi_visible(bool visible);  // the same to a game of the older system (vrapi.cpp)
 // What a remote does that such a game may take for the headset's own touchpad: 1 pressed, 2 its Back key, 4 to 32 a

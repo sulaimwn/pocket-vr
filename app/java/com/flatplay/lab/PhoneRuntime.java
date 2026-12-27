@@ -80,6 +80,8 @@ final class PhoneRuntime {
     static native long platform();
     static native void surface(Surface surface, int width, int height);
     static native void visible(boolean visible);
+    /** A screen of the game's is made or comes back: from here on it may wait for its session, with Android's main thread in its hands. */
+    static native void comes();
     static native void look(float yaw, float pitch);
     static native void button(int source, int button, float value);
     static native void stick(int source, int hand, float x, float y);

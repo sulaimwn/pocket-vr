@@ -353,15 +353,37 @@ def unity(apk):
     sh("setprop debug.flatdemo.do restart"); orders(open="com.flatplay.demo.unity")
     if not until(r"FlatDemo *: started anew with a word for the next time", 90): bad.append("unity-anew: it did not start itself anew"); shot("unity-anew")
     keep("unity-anew")
+    def woken(name):
+        """Now and then Android begins the game's process by itself and has no screen for it: that ends again."""
+        # Within 15 seconds after the last start it would count as Android's repeating of that (Running.repeats).
+        sh(f"am force-stop {APP}"); time.sleep(16)
+        orders(wake="1")
+        if not until(r"no screen came: this process ends", 40): bad.append(f"{name}: a process without a screen stays")
+        time.sleep(3)
+        if sh(f"pidof {APP}:game").strip(): bad.append(f"{name}: the process is still there")
+        keep(name)
     # A set-up in a process of its own outlives the end of the game's first one, which begins anew afterwards (PhoneScreen.outlives).
     # An emulator's ARM layer hides the library from us by which Android ends a process.
-    for how, place in (("setup", "used"), ("setup-exit", "new")) if args.arm else ():
+    for how, place in (("setup", "used"), ("setup-exit", "new"), ("setup-both", "new")) if args.arm else ():
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity")
         if not until(r"FlatDemo *: started anew with after the set-up", 90): bad.append(f"unity-{how}: the game did not begin after its set-up"); shot(f"unity-{how}")
         for line in (f"the set-up is still there, in a {place} process", "the game begins in a new process"):
             if line not in log(): bad.append(f'unity-{how}: nothing says "{line}"')
         for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(f"unity-{how}")): bad.append(f"unity-{how}: {line}")
+    if args.arm:
+        # When the player quits the game long after its set-up closed, that is not the late end of the set-up's process.
+        sh(f"setprop debug.flatdemo.do setup-quit; am force-stop {APP}"); time.sleep(5)
+        orders(open="com.flatplay.demo.unity")
+        if not until(r"FlatDemo *: the player quits", 90): bad.append("unity-setup-quit: the game did not get that far"); shot("unity-setup-quit")
+        time.sleep(8)
+        if "goes on in another" in log() or sh(f"pidof {APP}:game").strip(): bad.append("unity-setup-quit: the game is not over when the player quits it")
+        keep("unity-setup-quit"); woken("unity-wake-later")
+        # A menu stays while its options, which end a process of their own each time, are open twice.
+        sh(f"setprop debug.flatdemo.do options; am force-stop {APP}"); time.sleep(5)
+        orders(open="com.flatplay.demo.unity")
+        if not until(r"FlatDemo *: the menu is back after its options were open twice", 60): bad.append("unity-options: the menu is gone"); shot("unity-options")
+        keep("unity-options")
     for how in ("quit", "leave"):  # before there is a screen, and with the first one
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity"); time.sleep(12)
@@ -369,14 +391,8 @@ def unity(apk):
         if count > 2: bad.append(f"unity-{how}: Android opened it {count} times")
         if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append(f"unity-{how}: the library does not say why it is back")
         shot(f"unity-{how}"); keep(f"unity-{how}")
-    # Now and then Android begins the game's process by itself and has no screen for it. The library says afterwards what it said before.
-    # Within 15 seconds after the last start it would count as Android's repeating of that (Running.repeats).
-    sh(f"am force-stop {APP}"); time.sleep(16)
-    orders(wake="1")
-    if not until(r"no screen came: this process ends", 40): bad.append("unity-wake: a process without a screen stays")
-    time.sleep(3)
-    if sh(f"pidof {APP}:game").strip(): bad.append("unity-wake: the process is still there")
-    keep("unity-wake"); orders()
+    # The library says afterwards what it said before.
+    woken("unity-wake"); orders()
     if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append("unity-wake: the library does not say any more why the game closed")
     shot("unity-wake")
     sh("setprop debug.flatdemo.do ''")
@@ -386,10 +402,10 @@ def mod(apk):
     """A mod made with Frida does in here what it does in an installed game (tests/mod/mod.js)."""
     sh(f"am force-stop {APP}; appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
     orders(add=push(apk), open="com.flatplay.demo.unity")
-    until(r"FlatMod *: 12 held, 0 failed|>>> \S*flatplay\S* <<<", 60)
+    until(r"FlatMod *: 14 held, 0 failed|>>> \S*flatplay\S* <<<", 60)
     text = keep(apk.stem)
     if ">>> com.flatplay.lab:game <<<" in text: bad.append(f"{apk.stem}: the game crashed with the mod in it")
-    if not re.search(r"FlatMod *: 12 held, 0 failed", text): bad.append(f"{apk.stem}: not all that the mod tries worked")
+    if not re.search(r"FlatMod *: 14 held, 0 failed", text): bad.append(f"{apk.stem}: not all that the mod tries worked")
     for line in re.findall(r"(?:FlatMod|FlatDemo) *: (FAILED .*)", text): bad.append(f"{apk.stem}: {line}")
     if "its word: changed by a mod, before: as its maker wrote it, its number: 8" not in text: bad.append(f"{apk.stem}: the mod changed nothing in the game")
     if "dlopen is Android's own" not in text: bad.append(f"{apk.stem}: a library of the game's does not find Android's dlopen while it is loaded")

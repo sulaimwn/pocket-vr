@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "phone/layers.h"
+#include "phone/chain.h"
 
 #include <mutex>
 #include <set>
@@ -81,7 +82,7 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
     draw.blend = header->layerFlags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     draw.premultiplied = !(header->layerFlags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT);
     bool flip = false;  // the image's rows run the other way
-    for (auto* item = static_cast<const XrBaseInStructure*>(header->next); item; item = item->next)
+    for (auto* item = static_cast<const XrBaseInStructure*>(header->next); leads_on(item); item = item->next)
       if (item->type == XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR) {
         const auto& color = *reinterpret_cast<const XrCompositionLayerColorScaleBiasKHR*>(item);
         draw.scale = color.colorScale;

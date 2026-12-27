@@ -148,10 +148,10 @@ final class GameContext extends ContextWrapper {
      *  Quest 2 where it may be. 1 to 3 are the Quests, 4 is the 3S and 5 the Pro; 6 is the Oculus Go of before. The player may want another:
      *  some games list a Quest 2 and turn it away. */
     static int headset() {
-        // The player may have chosen two controllers for it all the same (PhoneSettings.hands): then it is a Quest's.
-        if (about != null && takesRemote() && current.getSharedPreferences("flat_phone", MODE_PRIVATE).getInt("hands", 2) == 2) return 6;
         int wanted = game == null ? 0 : game.headset();
         if (wanted > 0 && wanted <= QUESTS.length) return wanted;
+        // The player may have chosen two controllers for it all the same (PhoneSettings.hands): then it is a Quest's.
+        if (about != null && takesRemote() && current.getSharedPreferences("flat_phone", MODE_PRIVATE).getInt("hands", 2) == 2) return 6;
         Bundle notes = about == null ? null : about.applicationInfo.metaData;
         String list = notes == null ? null : notes.getString("com.oculus.supportedDevices");
         if (list == null) return 2;
@@ -207,7 +207,7 @@ final class GameContext extends ContextWrapper {
         if (info == null) return intent;
         if (!inItsProcess(info) && startsAnew(intent, info)) return anew(intent);
         String type = info.targetActivity != null ? info.targetActivity : info.name;
-        if (PhoneScreen.isOver(processOf(type))) return anew(intent, type);
+        if (PhoneScreen.isOver(processOf(type))) return anew(intent, type).putExtra(MainActivity.BEHIND, PhoneScreen.comesBack(processOf(type)));
         String place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
         if (place == null || wrong != null) {
             Report.step("screen " + type + " cannot be opened: " + (wrong != null ? wrong : "there are too many"));
@@ -280,7 +280,9 @@ final class GameContext extends ContextWrapper {
     static Intent anew(Intent intent, String type) {
         Report.step("the game goes on in a new process, with " + type);
         Bundle with = intent.getExtras();
-        return library(with == null ? new Bundle() : with).putExtra(MainActivity.SCREEN, type);
+        Intent call = new Intent(intent.getAction()).setDataAndType(intent.getData(), intent.getType());
+        if (intent.getCategories() != null) for (String one : intent.getCategories()) call.addCategory(one);
+        return library(with == null ? new Bundle() : with).putExtra(MainActivity.SCREEN, type).putExtra(MainActivity.CALL, call);
     }
     private static Intent library(Bundle handed) {
         Running.anew(current.getBaseContext().getDataDir());

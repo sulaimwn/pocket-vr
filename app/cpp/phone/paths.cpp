@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "phone/compositor.h"
 #include "phone/imports.h"
 #include "phone/xr.h"
 
@@ -116,6 +117,8 @@ std::string processors_load(long long hundredths, int processors) {
 namespace {
 [[clang::no_destroy]] GameHomes g_homes;  // set before the game runs
 bool g_own_code = false, g_shows_load = false;
+// Once libahead.so is there: the calls of Java's files, from where adapt_java_paths has led them to that library's own.
+[[clang::no_destroy]] std::vector<Call> g_through_ahead;
 
 // Earlier Androids, a headset's among them, had a file for each cut of their letters. Today's have fewer.
 const char* missing_font(const char* path) {
@@ -241,8 +244,16 @@ void lead_ahead() {
     PHONE_LOG("nothing goes ahead of Android's calls for files");
     return;
   }
+  if (const auto vm = reinterpret_cast<void (*)(JavaVM*)>(::dlsym(library, "flat_ahead_vm"))) {
+    JavaVM* own = nullptr;
+    if (auto* env = java_env(); env && env->GetJavaVM(&own) == JNI_OK) vm(own);
+  }
   int count = 0;
-  for (const char* const* name = names(); *name; ++name, ++count) calls()[count] = std::ranges::find(kCalls<GamesPlace>, std::string_view(*name), &Call::name)->to;
+  g_through_ahead.clear();
+  for (const char* const* name = names(); *name; ++name, ++count) {
+    calls()[count] = std::ranges::find(kCalls<GamesPlace>, std::string_view(*name), &Call::name)->to;
+    g_through_ahead.push_back({*name, std::ranges::find(kCalls<Place>, std::string_view(*name), &Call::name)->to, ::dlsym(library, *name)});
+  }
   PHONE_LOG("%d calls for files are led from a library's first line on", count);
 }
 void adapt_java_paths(const GameLibrary& library) {
@@ -250,6 +261,8 @@ void adapt_java_paths(const GameLibrary& library) {
   for (const auto& call : kCalls<Place>)
     if (call.name != "dlopen" && call.name != "AMediaExtractor_setDataSource") calls.push_back(call);
   if (const int count = library.replace(calls)) PHONE_LOG("Android's %s: %d calls for files adapted", library.name.data(), count);
+  // A mod that watches one of them by its name alone finds the one in libahead.so, and expects Java's files there, too.
+  if (!g_through_ahead.empty()) library.replace(g_through_ahead);
 }
 #else
 void allow_own_code(bool) {}

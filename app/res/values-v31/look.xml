@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What Android shows while a game's process begins (MainActivity). The game's places cannot have this app's picture themselves:
+         a title bar looks for the picture of its place among the game's own resources. -->
+    <style name="Start" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/icon</item>
+    </style>
+</resources>
