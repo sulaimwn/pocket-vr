@@ -46,12 +46,11 @@ def outside(apk, label, seconds):
     adb("uninstall", GAME)
 for gadget in sorted(gadgets.glob("*.so"), reverse=True):
     script = gadget.with_suffix(".js") if gadget.with_suffix(".js").exists() else Path(__file__).with_name("mod.js")
-    plain = Path("native.js"); plain.write_text(Path(__file__).with_name("mod.js").read_text(encoding="utf-8").replace("typeof Java !==", "typeof NoJava !=="), encoding="utf-8")
     def build(name, script, *more):
         mod = Path(f"{gadget.stem}-{name}.apk")
         subprocess.run([sys.executable, Path(__file__).with_name("mod.py"), "apks/demo-unity-x86_64.apk", mod, "--gadget", gadget, "--script", script, *more], check=True)
         return mod
     needed = ["--by", "libword.so", "--name", "libmod-gadget.so"]
-    outside(build("java", script, "--by", "none"), f"{gadget.stem}-with-java-OUTSIDE", 40)
-    play(build("native-needed", plain, *needed), f"{gadget.stem}-native-needed", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
-    play(build("native-java", plain, "--by", "none"), f"{gadget.stem}-native-first", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
+    outside(build("java", script, "--by", "none"), f"{gadget.stem}-OUTSIDE", 40)
+    play(build("needed", script, *needed), f"{gadget.stem}-needed", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
+    play(build("java", script, "--by", "none"), f"{gadget.stem}-java", GAME, r"FlatMod *: \d+ held|>>> \S*flatplay\S* <<<", 60)
