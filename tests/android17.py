@@ -12,6 +12,8 @@ from pathlib import Path
 
 APP, GAME, DROP = "com.flatplay.lab", "com.flatplay.demo.unity", "/data/local/tmp/flat"
 TRIES = 8
+names = sys.argv[1:].pop().split() if "--games" in sys.argv else []
+if names: del sys.argv[-2:]
 app, game, out, *mods = map(Path, sys.argv[1:])
 out.mkdir(exist_ok=True)
 bad: list[str] = []
@@ -62,10 +64,50 @@ def play(name, apk, wanted, does=""):
     sh(f"am force-stop {APP}; setprop debug.flatdemo.do ''")
 
 
+def real(names):
+    """Lab: free games as phones run them, by their logs."""
+    import hashlib, json, urllib.request
+    known = {g["name"]: g for file in ("scout.json", "games.json") for g in json.loads(Path(__file__).with_name(file).read_text(encoding="utf-8"))}
+    print("processors:", sh("getprop ro.product.cpu.abilist").strip(), "bridge:", sh("getprop ro.dalvik.vm.native.bridge").strip(), flush=True)
+    print(adb("uninstall", APP).strip(), adb("install", "-r", app.with_name("pocket-vr.apk")).strip(), flush=True)
+    sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO; setprop debug.flatplay.vk 1")
+    picture = "the game's picture is on the screen"
+    for name in names:
+        about, files = known[name], []
+        for i, f in enumerate([about, *about.get("data", [])]):
+            file = Path(f"/tmp/{name}-{i}" + (".apk" if i == 0 else Path(f["url"]).suffix)); urllib.request.urlretrieve(f["url"], file); files.append(file)
+        said = []
+        for turn in range(1, 5):
+            calm()
+            sh(f"am force-stop {APP}; mkdir -p {DROP}; chmod 755 {DROP}")
+            if turn == 1:
+                if about.get("angle"): sh(f"settings put global angle_gl_driver_selection_pkgs {APP}; settings put global angle_gl_driver_selection_values angle")
+                else: sh("settings delete global angle_gl_driver_selection_pkgs; settings delete global angle_gl_driver_selection_values")
+                sh(f"rm -f {DROP}/*")
+                for file in files: adb("push", file, f"{DROP}/{file.name}")
+                sh(f"chmod 644 {DROP}/*")
+            time.sleep(2); adb("logcat", "-c")
+            sh(f"am start -n {APP}/.Orders --es add {','.join(f'{DROP}/{file.name}' for file in files)} --es open it" if turn == 1 else f"su 0 am start -n {APP}/.GameActivity")
+            end, text = time.monotonic() + (90 if turn == 1 else 200), ""
+            while time.monotonic() < end:
+                time.sleep(4)
+                text = adb("logcat", "-d", "-v", "threadtime") or text
+                if re.search(picture + r"|>>> (com.flatplay.lab:game|system_server) <<<|the game stopped|the game closed itself|could not be added", text): break
+            if picture in text: time.sleep(25); text = adb("logcat", "-d", "-v", "threadtime") or text
+            (out / f"{name}-{turn}.txt").write_text(text, encoding="utf-8")
+            how = "picture" if picture in text else "game crashed" if f">>> {APP}:game <<<" in text else "system fell" if ">>> system_server <<<" in text else "ended" if "the game stopped" in text or "closed itself" in text else "nothing"
+            if how == "picture": how += f" ({', '.join(re.findall(r'([0-9.]+) pictures a second', text)[:2])} a second" + (", then a crash" if f">>> {APP}:game <<<" in text else "") + ")"
+            said.append(how)
+            if how.startswith("picture") or how in ("game crashed", "ended") and turn > 1: break
+        for file in files: file.unlink()
+        print(f"{name:16} {'; '.join(said)}", flush=True)
+
+
 # With bars instead of gestures there is one reader less.
 sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; settings put secure navigation_mode 0"); calm()
 print("Android", *sh("getprop ro.build.version.release; getprop ro.build.version.sdk_full; getprop ro.build.version.security_patch").split())
 sh("settings put system screen_off_timeout 1800000; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put secure immersive_mode_confirmations confirmed")
+if names: real(names); raise SystemExit
 print(adb("install", "-r", app).strip())
 sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
 play("as-made", game, [r"\d+ checks held, 0 failed"])

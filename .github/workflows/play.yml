@@ -127,7 +127,6 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { name: apks, path: apks, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
-      - run: bash tests/android17.sh apks
       - name: Enable KVM, and make room for the emulator's disk
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift "$ANDROID_HOME/ndk"
@@ -144,7 +143,7 @@ jobs:
           ram-size: 4096M
           emulator-boot-timeout: 400
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/android17.py apks/pocket-vr-x86_64.apk apks/demo-unity-x86_64.apk seen apks/mod17-needed.apk apks/mod17-java.apk
+          script: python3 -u tests/android17.py apks/pocket-vr-x86_64.apk apks/demo-unity-x86_64.apk seen --games "${{ inputs.games }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: seen-android17, path: seen, retention-days: 14 }
