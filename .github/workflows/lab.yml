@@ -1,4 +1,4 @@
-# A trial, not part of the app: which Vulkan drivers do the ARM machine's Androids have, and what does each of them know?
+# A trial, not part of the app: does the second Vulkan driver of the ARM machine's Android work, for one program alone?
 name: ARM graphics lab
 on: { push: { branches: [lab-arm] } }
 permissions: { contents: read }
@@ -6,13 +6,28 @@ jobs:
   look:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { image: ["14.0.0_64only-latest", "15.0.0_64only-latest", "16.0.0_64only-latest"] } }
     steps:
       - run: |
           sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q adb > /dev/null
-          docker run -d --name phone --privileged -p 15555:5555 "redroid/redroid:${{ matrix.image }}" androidboot.redroid_gpu_mode=guest || exit 0
+          docker run -d --name phone --privileged -p 15555:5555 "redroid/redroid:14.0.0_64only-latest" androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.redroid_gpu_mode=guest > /dev/null
           for i in $(seq 60); do adb connect localhost:15555 > /dev/null; [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && break; sleep 2; done
-          adb shell 'ls -la /vendor/lib64/hw/ | grep -iE "vulkan|gralloc|mapper"; ls -la /vendor/lib64/egl; ls -la /vendor/lib64 | grep -iE "gallium|LLVM|dri|gbm|mesa|lvp"; getprop | grep -iE "vulkan|egl|gralloc|gpu"; ls /vendor/etc/*.sh /vendor/etc/init/*redroid* 2>/dev/null; cat /vendor/bin/gpu_config.sh 2>/dev/null; cat /vendor/etc/gpu_config.sh 2>/dev/null | head -150'
-          echo "--- what the software driver knows"; adb shell 'cmd gpu vkjson' | grep -iE '"(deviceName|driverName|multiview|geometryShader|tessellationShader|depthStencilResolve|shaderInt16|storageBuffer16|textureCompressionASTC_LDR|textureCompressionETC2|sampleRateShading|multiDrawIndirect|fragmentDensityMap|shaderFloat16|vertexPipelineStoresAndAtomics|fragmentStoresAndAtomics|imageCubeArray|independentBlend|samplerAnisotropy|maxBoundDescriptorSets|maxPerStageDescriptorSamplers|maxImageDimension2D|deviceType|apiVersion)"' | sort | uniq -c | head -60
-          docker images --digests | tail -1
+          echo "--- who am I"; adb shell 'id; which su; ls /system/bin | grep -iE "nsenter|vk|unshare" | tr "\n" " "'
+          echo "--- what it needs"; adb shell '/system/bin/linker64 --list /vendor/lib64/hw/vulkan.lvp.so 2>&1 | head -40; ls -la /vendor/lib64 | grep -iE "llvm|elf|z.so|zstd|expat|drm" ; ls /system/lib64 | grep -iE "llvm"; readlink /proc/self/ns/mnt; readlink /proc/$(pidof zygote64)/ns/mnt; readlink /proc/1/ns/mnt'
+          docker exec phone /system/bin/sh -c 'strings /vendor/lib64/hw/vulkan.lvp.so 2>/dev/null | grep -iE "^lib.*\.so|llvm|Mesa [0-9]" | head -20'
+          curl -fsSL -o pocket-vr.apk https://github.com/sulaimwn/pocket-vr/releases/download/v0.1.62/pocket-vr.apk
+          adb install -r -g pocket-vr.apk
+          mkdir seen
+          for driver in pastel lvp; do
+            echo "=== $driver"; adb shell am force-stop com.flatplay.lab; sleep 2
+            if [ $driver = lvp ]; then
+              adb shell 'Z=$(pidof zygote64); su 0 nsenter -t $Z -m mount -o bind /vendor/lib64/hw/vulkan.lvp.so /vendor/lib64/hw/vulkan.pastel.so; echo "mounted: $?"; su 0 nsenter -t $Z -m ls -la /vendor/lib64/hw/vulkan.pastel.so'
+            fi
+            adb logcat -c; adb shell am start -n com.flatplay.lab/.Orders --es add demo --es open com.flatplay.demo.vulkan > /dev/null; sleep 40
+            adb exec-out screencap -p > seen/$driver.png; ls -la seen/$driver.png
+            adb logcat -d -v threadtime > seen/$driver.txt
+            grep -aE " (FlatPlay|FlatPhone|FlatDemo|vulkan|hwvulkan|libEGL|MESA|linker|DEBUG|libc) *:| lvp|llvmpipe" seen/$driver.txt | cut -c1-230 | tail -50
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: seen, path: seen, retention-days: 3 }
