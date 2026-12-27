@@ -244,17 +244,20 @@ def sky(source, package, name):
 
 
 def tap(what):
-    """Presses a button of Android's own by its name in the layout, or by a pattern for it."""
-    end = time.monotonic() + 40
-    while time.monotonic() < end:
+    """Presses a button of Android's own by its name in the layout, or by a pattern for it, until it is gone: a question that is still
+    on its way in feels nothing."""
+    end, pressed = time.monotonic() + 40, 0
+    while time.monotonic() < end and pressed < 6:
         # Without the last one: what an earlier step saw is no place to press now.
         sh("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1")
-        found = re.search(r'resource-id="[^"]*' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /data/local/tmp/ui.xml"))
+        seen = sh("cat /data/local/tmp/ui.xml")
+        found = re.search(r'resource-id="[^"]*' + what + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', seen)
         if found:
             x0, y0, x1, y1 = map(int, found.groups())
-            return sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}") or True
+            sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}"); pressed += 1
+        elif pressed and "<hierarchy" in seen: return True
         time.sleep(1)
-    return False
+    return pressed > 0
 
 
 def see(what, seconds=30):
