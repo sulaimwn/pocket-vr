@@ -81,8 +81,7 @@ def real(names):
             calm()
             sh(f"am force-stop {APP}; mkdir -p {DROP}; chmod 755 {DROP}")
             if turn == 1:
-                if about.get("angle"): sh(f"settings put global angle_gl_driver_selection_pkgs {APP}; settings put global angle_gl_driver_selection_values angle")
-                else: sh("settings delete global angle_gl_driver_selection_pkgs; settings delete global angle_gl_driver_selection_values")
+                sh("settings delete global angle_gl_driver_selection_pkgs; settings delete global angle_gl_driver_selection_values")
                 sh(f"rm -f {DROP}/*")
                 for file in files: adb("push", file, f"{DROP}/{file.name}")
                 sh(f"chmod 644 {DROP}/*")
