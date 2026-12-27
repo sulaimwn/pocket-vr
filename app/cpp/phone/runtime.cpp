@@ -135,6 +135,7 @@ void Session::update() {
   }
 }
 bool visible() { return g_visible; }
+bool screen_is_coming() { return g_comes; }
 int playing() { return g_playing; }
 void set_playing(bool on) { g_playing = on ? ++g_sessions : 0; }
 std::int64_t Beat::period() { return std::int64_t(1e9 / rig().get(Setting::refresh_rate)); }

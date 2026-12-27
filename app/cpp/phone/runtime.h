@@ -142,6 +142,7 @@ extern std::shared_ptr<Session> g_session;
 // The activity shows the game (JNI).
 void set_visible(bool visible);
 void screen_comes();  // one of the game's is made or comes back, and may hold up Android's main thread before its window is there
+bool screen_is_coming();
 bool visible();
 void vrapi_visible(bool visible);  // the same to a game of the older system (vrapi.cpp)
 // What a remote does that such a game may take for the headset's own touchpad: 1 pressed, 2 its Back key, 4 to 32 a

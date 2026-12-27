@@ -710,7 +710,7 @@ VRAPI(Mobile*) vrapi_EnterVrMode(const Mode* mode) {
   s.events.clear();
   s.asked[0] = s.asked[1] = true;
   set_playing(true);
-  vrapi_visible(visible());
+  vrapi_visible(visible() || screen_is_coming());  // a game does this once its window is there, which may be before we hear of it
   return s.mobile;
 }
 VRAPI(int) vrapi_PollEvent(Event* out) {
