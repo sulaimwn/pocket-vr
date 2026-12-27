@@ -6,6 +6,7 @@
 #include "phone/runtime.h"
 
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 
 #include "phone/game_gles.h"
 #include "phone/imports.h"
@@ -715,6 +716,55 @@ API begin_frame(XrSession handle, const XrFrameBeginInfo*) {
   session->begun.notify_all();
   return dropped ? XR_FRAME_DISCARDED : XR_SUCCESS;
 }
+// setprop debug.flatplay.layers 1: what a frame is made of, every three seconds. 2: and without the room, to see what else there is.
+char layers_wanted() {
+  static const char wanted = [] {
+    char value[PROP_VALUE_MAX]{};
+    return __system_property_get("debug.flatplay.layers", value) > 0 ? *value : '0';
+  }();
+  return wanted;
+}
+void describe(const XrFrameEndInfo& info, const LayerContext& context, const std::vector<Draw>& draws) {
+  static std::int64_t next = 0;
+  if (layers_wanted() == '0' || now_ns() < next) return;
+  next = now_ns() + 3'000'000'000;
+  XrPosef head;
+  context.space(XR_NULL_HANDLE, head);
+  PHONE_LOG("a frame of %u layers, drawn as %zu, the head at %.2f %.2f %.2f, turned %.2f %.2f %.2f %.2f", info.layerCount, draws.size(), head.position.x, head.position.y,
+            head.position.z, head.orientation.x, head.orientation.y, head.orientation.z, head.orientation.w);
+  const auto tell = [&](std::uint32_t i, const char* kind, const XrCompositionLayerBaseHeader& layer, const XrSwapchainSubImage& part, const XrPosef& pose, float width, float height) {
+    XrPosef space = kIdentity;
+    const bool known = context.space(layer.space, space);
+    const auto at = compose(space, pose);
+    const auto chain = get<Swapchain>(part.swapchain);
+    std::string more;
+    for (auto* item = static_cast<const XrBaseInStructure*>(layer.next); leads_on(item); item = item->next) more += " +" + std::to_string(int(item->type));
+    PHONE_LOG("  %u %s, flags %llx%s, at %.2f %.2f %.2f%s turned %.2f %.2f %.2f %.2f, %.2f x %.2f; %d,%d %dx%d of %ux%ux%u, format 0x%llx, picture %u%s", i, kind,
+              static_cast<unsigned long long>(layer.layerFlags), more.c_str(), at.position.x, at.position.y, at.position.z, known ? "" : " (unknown)", at.orientation.x,
+              at.orientation.y, at.orientation.z, at.orientation.w, width, height, part.imageRect.offset.x, part.imageRect.offset.y, part.imageRect.extent.width,
+              part.imageRect.extent.height, chain ? chain->info.width : 0, chain ? chain->info.height : 0, part.imageArrayIndex,
+              static_cast<unsigned long long>(chain ? chain->info.format : 0), chain ? chain->released : 0, chain && chain->any_released ? "" : ", none given back yet");
+  };
+  for (std::uint32_t i = 0; i < info.layerCount; ++i) {
+    if (!info.layers || !info.layers[i]) continue;
+    const auto& header = *info.layers[i];
+    if (header.type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+      const auto& layer = reinterpret_cast<const XrCompositionLayerProjection&>(header);
+      if (layer.viewCount && layer.views) tell(i, "projection", header, layer.views[0].subImage, layer.views[0].pose, layer.views[0].fov.angleRight, layer.views[0].fov.angleUp);
+    } else if (header.type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+      const auto& layer = reinterpret_cast<const XrCompositionLayerQuad&>(header);
+      tell(i, "quad", header, layer.subImage, layer.pose, layer.size.width, layer.size.height);
+    } else if (header.type == XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR) {
+      const auto& layer = reinterpret_cast<const XrCompositionLayerCylinderKHR&>(header);
+      tell(i, "cylinder", header, layer.subImage, layer.pose, layer.radius, layer.centralAngle);
+    } else {
+      PHONE_LOG("  %u type %d, flags %llx", i, int(header.type), static_cast<unsigned long long>(header.layerFlags));
+    }
+  }
+  for (const auto& draw : draws)
+    PHONE_LOG("  drawn: %zu corners, blend %d, premultiplied %d, scale %.2f %.2f, picture %u of layer %u", draw.triangles.size(), draw.blend, draw.premultiplied, draw.scale.r,
+              draw.scale.a, draw.index, draw.layer);
+}
 XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info);
 // A game may not tell anyone that its frames are refused: say each reason once.
 API end_frame(XrSession handle, const XrFrameEndInfo* info) {
@@ -763,7 +813,7 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
   };
   context.room_behind = room_behind;
   context.exact = session->instance->exact;
-  context.room = [&](XrPassthroughLayerFB layer, const XrPosef& eye, std::vector<Draw>& out) { add_room(*session, layer, eye, info->displayTime, out); };
+  if (layers_wanted() != '2') context.room = [&](XrPassthroughLayerFB layer, const XrPosef& eye, std::vector<Draw>& out) { add_room(*session, layer, eye, info->displayTime, out); };
   // Says once why frames stop reaching the screen, and what the game sent.
   const auto dropped = [&](std::string why) {
     if (why == session->last_drop) return;
@@ -778,6 +828,7 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
     dropped("refused with " + std::to_string(int(result)));
     return result;
   }
+  describe(*info, context, draws);
   session->frame_begun = false;
   if (!visible_state(session->state)) return XR_SUCCESS;
   dropped(draws.empty() ? "nothing to draw in " + std::to_string(info->layerCount) + " layers" : "");
