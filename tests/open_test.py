@@ -70,9 +70,10 @@ def calm():
         tap("aerr_wait")
 
 
-def until(pattern, seconds):
+def until(pattern, seconds, meanwhile=lambda: None):
     end, seen, calmed = time.monotonic() + seconds, 0, time.monotonic()
     while time.monotonic() < end:
+        meanwhile()
         text = log()
         if re.search(pattern, text[max(0, seen - 500):]): return True
         seen = len(text)
@@ -452,13 +453,19 @@ def game(apk, data, flat=False):
     orders(add=",".join([push(apk)] + [push(file) for file in data]), open="it", controls="standard")  # where the presses are
     over = r"FATAL EXCEPTION.*\n.*Process: com.flatplay|the game stopped|the game closed itself|Fatal signal|no way to open|could not be added|FlatPlay: add: This"
     ended = lambda: not sh(f"pidof {APP}:game").strip()
+    weighed = []
+    def weigh():
+        """A game that takes memory without end: what do its threads do while it does?"""
+        now = re.search(r"VmRSS:\s+(\d+)", sh(f"cat /proc/$(pidof {APP}:game)/status 2>/dev/null"))
+        if now and int(now[1]) > 2_500_000 and len(weighed) < 3:
+            weighed.append(int(now[1]) >> 10); print(f"it holds {weighed[-1]} MB", flush=True); threads(f"memory-{len(weighed)}")
     if flat:
         if until(over, 60) or ended(): bad.append("it ended")
         shot("1-menu"); keep("game")
         return
     # Unity says so where the graphics are software, as they are here, and goes on when it is told to.
-    if not until(r"the game's picture is on the screen|" + over, 45) and see("Your device does not match the hardware requirements[^\"]*", 0): tap_text("(?:Continue|CONTINUE)")
-    if not until(r"the game's picture is on the screen|" + over, wait) or "picture is on the screen" not in log():
+    if not until(r"the game's picture is on the screen|" + over, 45, weigh) and see("Your device does not match the hardware requirements[^\"]*", 0): tap_text("(?:Continue|CONTINUE)")
+    if not until(r"the game's picture is on the screen|" + over, wait, weigh) or "picture is on the screen" not in log():
         time.sleep(5)  # for what Android tells about a crash
         shot("1-stuck"); keep("game")
         if not ended(): threads("threads")
