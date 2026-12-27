@@ -18,7 +18,6 @@ permissions:
   actions: read
 jobs:
   plan:
-    if: inputs.android != '37.0'
     runs-on: ubuntu-24.04
     outputs: { batches: "${{ steps.games.outputs.batches }}" }
     steps:
@@ -51,7 +50,7 @@ jobs:
 
   play:
     needs: [plan, trial]
-    if: "!cancelled() && needs.plan.result == 'success' && needs.trial.result != 'failure' && !startsWith(inputs.android, 'arm-') && inputs.android != '37.0'"
+    if: "!cancelled() && needs.plan.result == 'success' && needs.trial.result != 'failure' && !startsWith(inputs.android, 'arm-')"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -84,7 +83,7 @@ jobs:
           disk-size: 7168M
           ram-size: 4096M
           emulator-boot-timeout: 400
-          emulator-options: -no-window -gpu ${{ inputs.gpu }} -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu ${{ inputs.gpu }} -no-snapshot -noaudio -no-boot-anim -verbose
           script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games "$GAMES" --list "$LIST" --trace "$TRACE" --again "$AGAIN"
       - if: always()
         run: python3 tests/sheet.py seen || true
@@ -120,7 +119,7 @@ jobs:
 
   # Android 17 shows no picture in an emulator: the test game alone, by its log, as in build.yml.
   android17:
-    if: inputs.android == '37.0'
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
