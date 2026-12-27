@@ -7,6 +7,7 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#include <dlfcn.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <sys/system_properties.h>
@@ -152,6 +153,14 @@ bool older_rules() {
   return true;
 }
 
+// What plug-ins of that time took from the headset's library besides VR (old_names.txt).
+bool old_names() {
+  void* library = dlopen("libvrapi.so", RTLD_NOW);
+  for (const char* name : {"_ZNSt16bad_array_lengthD1Ev", "_ZNSt12length_errorD1Ev", "_ZTVSt13runtime_error", "__cxa_guard_acquire", "_Unwind_Resume"})
+    if (!library || !dlsym(library, name)) return LOG("failed: libvrapi.so lacks %s", name), false;
+  return true;
+}
+
 bool play(ANativeActivity* activity) {
   Java java{activity->vm, nullptr, activity->clazz};
   activity->vm->AttachCurrentThread(&java.env, nullptr);
@@ -162,6 +171,7 @@ bool play(ANativeActivity* activity) {
   if (!late) older_rules();
   CHECK(vrapi_Initialize(&init) == 0);
   if (late) older_rules();
+  CHECK(old_names());
 
   const auto display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
   CHECK(eglInitialize(display, nullptr, nullptr));

@@ -3,7 +3,9 @@
 // libvrapi.so, the name games of the older system look for. Its functions are in
 // the runtime it is linked to (vrapi.cpp). What is left for it: plugins of that
 // time took parts of the C++ library from it, as the headset maker's had them, and
-// Android refuses a whole library for one missing name. CMakeLists.txt lists them.
+// Android refuses a whole library for one missing name. Some got the standard
+// errors and __cxa_guard_ from Android's own, which the maker's was linked to
+// (ALVR for the Go). old_names.txt lists them all.
 // This one is in no C++ library any more.
 #include <new>
 
