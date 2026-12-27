@@ -5,10 +5,10 @@ on:
     inputs:
       run: { description: "The build's run", required: true }
       games: { description: "Names from the list, or all; or one of: demos, screens, starts, parts", required: true }
-      android: { description: "Which Android: 30, 34, 36, 37.0 in an emulator; arm-14, arm-15, arm-16 on a real ARM processor", default: "36" }
+      android: { description: "Which Android: 30, 34, 36 in an emulator, or arm-14 on a real ARM processor (37.0 shows no picture, arm-16 does not start, arm-15 was not tried)", default: "36" }
       list: { description: "The list of games in tests/", default: "games.json" }
       each: { description: "How many games to a machine", default: "5" }
-      gpu: { description: "Who draws: swiftshader_indirect, or host for Mesa's (it knows more of Vulkan); on arm-14 lvp, Mesa's as well", default: "swiftshader_indirect" }
+      gpu: { description: "Who draws: swiftshader_indirect, or host for Mesa's (it knows more of Vulkan)", default: "swiftshader_indirect" }
       trace: { description: "What the translator notes (debug.venture.a32), instead of the list's", default: "" }
       again: { description: "How often to open each once more", default: "0" }
       translator: { description: "A translator on trial instead of the build's own: the draft release it is in", default: "" }
@@ -39,9 +39,11 @@ jobs:
           gh release download "$TRIAL" --dir new; BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           keytool -genkeypair -keystore key -storepass for-this-run -alias key -keyalg RSA -validity 30 -dname CN=trial 2> /dev/null
           for pair in arm64-v8a:pocket-vr.apk x86_64:pocket-vr-x86_64.apk; do abi=${pair%%:*}; apk=apks/${pair##*:}
-            [ -f new/translator-$abi.tar.gz ] || continue
-            mkdir -p new/$abi/lib/$abi; tar -xzf new/translator-$abi.tar.gz -C new/$abi; cat new/$abi/SOURCE.txt; mv new/$abi/*.so new/$abi/lib/$abi/
-            (cd new/$abi && zip -q "../../$apk" lib/$abi/*.so); "$BT/zipalign" -f -P 16 4 $apk aligned.apk
+            if [ -f new/translator-$abi.tar.gz ]; then
+              mkdir -p new/$abi/lib/$abi; tar -xzf new/translator-$abi.tar.gz -C new/$abi; cat new/$abi/SOURCE.txt; mv new/$abi/*.so new/$abi/lib/$abi/
+              (cd new/$abi && zip -q "../../$apk" lib/$abi/*.so)
+            fi  # both get the same key in any case: an emulator puts one over the other
+            "$BT/zipalign" -f -P 16 4 $apk aligned.apk
             "$BT/apksigner" sign --ks key --ks-pass pass:for-this-run --ks-key-alias key --out $apk aligned.apk; done
       - uses: actions/upload-artifact@v4
         with: { name: trial, path: "apks/*.apk*", retention-days: 1 }
@@ -105,28 +107,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { name: "${{ inputs.translator && 'trial' || 'apks' }}", path: apks, run-id: "${{ inputs.translator && github.run_id || inputs.run }}", github-token: "${{ github.token }}" }
-      - name: Android on this machine
-        env: { ANDROID: "${{ inputs.android }}", GPU: "${{ inputs.gpu }}" }
-        run: |
-          image="redroid/redroid:${ANDROID#arm-}.0.0_64only-latest"; other=()
-          if [ "$GPU" = lvp ]; then  # this Android has Mesa's software driver for Vulkan as well, and does not choose it by itself
-            docker create --name asked "$image" > /dev/null; mkdir -p ~/asked
-            for at in vendor/bin vendor/etc; do docker cp "asked:/$at/gpu_config.sh" ~/asked/ 2> /dev/null && break; done
-            sed -i 's/ro.hardware.vulkan pastel/ro.hardware.vulkan lvp/' ~/asked/gpu_config.sh; chmod 755 ~/asked/gpu_config.sh
-            grep -n 'vulkan lvp' ~/asked/gpu_config.sh; other=(-v "$HOME/asked/gpu_config.sh:/$at/gpu_config.sh")
-          fi
-          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q adb python3-pil > /dev/null
-          # A phone's storage takes "Main" and "main" for the same; games count on it.
-          truncate -s 40G ~/storage.img; mkfs.ext4 -q -O casefold -E encoding=utf8 ~/storage.img; mkdir -p ~/data/media
-          sudo mount -o loop ~/storage.img ~/data/media; sudo rmdir ~/data/media/lost+found; sudo chattr +F ~/data/media
-          docker run -d --name phone --privileged -v ~/data:/data "${other[@]}" -p 15555:5555 "$image" \
-            androidboot.redroid_width=720 androidboot.redroid_height=1560 androidboot.redroid_dpi=280 androidboot.redroid_fps=60 androidboot.redroid_gpu_mode=guest
-          for i in $(seq 60); do adb connect localhost:15555 > /dev/null; [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && break; sleep 2; done
-          adb shell 'settings put system accelerometer_rotation 0; settings put system user_rotation 0; mkdir -p /sdcard/Try && echo it > /sdcard/Try/a && cat /sdcard/try/A
-            getprop ro.build.version.release; getprop ro.product.cpu.abilist; dumpsys SurfaceFlinger | grep -E "^GLES" | cut -c1-200'
-          adb shell 'cmd gpu vkjson' | grep -E '"(deviceName|driverName|driverInfo|apiVersion|deviceType|geometryShader|tessellationShader|shaderInt16|textureCompressionASTC_LDR|multiview)"' | sort -u
-          docker images --digests | tail -1
+      - env: { ANDROID: "${{ inputs.android }}" }
+        run: bash tests/arm_phone.sh "$ANDROID"
       - env: { TRACE: "${{ inputs.trace }}", GAMES: "${{ matrix.games }}", AGAIN: "${{ inputs.again }}", LIST: "${{ inputs.list }}" }
         run: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games "$GAMES" --list "$LIST" --trace "$TRACE" --again "$AGAIN" --arm
       - if: always()

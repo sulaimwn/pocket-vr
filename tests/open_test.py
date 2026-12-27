@@ -41,6 +41,16 @@ def adb(*a, raw=False):
 def sh(command): return adb("shell", command)
 
 
+def install(file, *how):
+    """Android's refusal is in what adb complains of, not in what it answers. Without the app there is nothing to test."""
+    for again in (True, False):
+        told = subprocess.run(["adb", "install", *how, str(file)], capture_output=True, timeout=300)
+        words = (told.stdout + told.stderr).decode("utf-8", "replace").strip()
+        if "Success" in words: return words
+        if again: time.sleep(20)
+    raise SystemExit(f"{file} was not installed: {words}")
+
+
 # The phone's log is followed into a file: a game that says much would push its start out of Android's own.
 said, follower, start = Path(tempfile.mkdtemp()) / "log", None, 0
 
@@ -201,8 +211,8 @@ def crouches(name, x, y):
 def led(name):
     """Did the demo find its files by the places that games write by hand?"""
     said = log()
-    if "paths written by hand lead to the game's folders" in said: return True
     wrong = re.findall(r"FlatDemo *: (failed: .*)", said)
+    if not wrong and "paths written by hand lead to the game's folders" in said: return True
     if wrong or re.search(r"FlatPlay *: opening ", said): bad.append(f"{name}: paths written by hand lead nowhere: {wrong}")
     else: print(f"{name}: the log does not go back to its start")
     return False
@@ -372,20 +382,22 @@ def updated(before, old, apk):
     That version gets the test game of its own time; it may not know what today's asks for."""
     files = f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow"
     adb("uninstall", APP)
-    print("before:", adb("install", str(before)).strip(), flush=True); time.sleep(15); sh(files)
+    print("before:", install(before), flush=True); time.sleep(15); sh(files)
     orders(add=push(old), open="com.flatplay.demo.unity")
     tap(DENY)
     if not until(r"checks held", 60): bad.append("update: the older version did not open the game")
     keep("before-update")
     sh("input keyevent KEYCODE_HOME"); time.sleep(3)
-    print("after:", adb("install", "-r", str(args.app)).strip(), flush=True); time.sleep(10); sh(files)
+    print("after:", install(args.app, "-r"), flush=True); time.sleep(10); sh(files)
     # As from Android's list of what was open last, before the library has seen the game again.
     forget(); sh(f"su 0 am start -n {APP}/.GameActivity")
     if not until(r"the game's start screen is up|FATAL EXCEPTION", 40): print("it did not open from outside the library")
-    keep("after-update-outside"); sh(f"am force-stop {APP}"); time.sleep(3)
+    outside = log(); keep("after-update-outside"); sh(f"am force-stop {APP}"); time.sleep(3)
     orders(open="com.flatplay.demo.unity")
     tap(DENY)
     if not until(r"checks held", 60): bad.append("update: the game no longer opens"); shot("after-update")
+    # The first opening after the update tells: it saves anew itself.
+    if re.findall(r"saved before: (.*)", outside + log())[:1] != ["7 1 1"]: bad.append("update: what the older version saved is gone")
     for line in re.findall(r"FlatDemo *: (FAILED .*)", keep("after-update")): bad.append(f"update: {line}")
     orders(add=push(apk), open="com.flatplay.demo.unity")  # and the game is updated, too
     tap(DENY)
@@ -394,7 +406,7 @@ def updated(before, old, apk):
     shot("updated")
     for line in re.findall(r"FlatDemo *: (FAILED .*)", keep("updated")): bad.append(f"update: {line}")
     adb("uninstall", APP)
-    print("fresh:", adb("install", str(args.app)).strip(), flush=True); time.sleep(10)
+    print("fresh:", install(args.app), flush=True); time.sleep(10)
 
 
 def quake(apk):
@@ -533,7 +545,7 @@ def games(names):
             grant = f"pm grant {APP} android.permission.RECORD_AUDIO"  # nobody is here to answer
             sh(f"am force-stop {APP}; pm clear {APP}; rm -rf {DROP}")
             if cpu != installed:
-                print(adb("install", "-r", str(app)).strip(), flush=True)
+                print(install(app, "-r"), flush=True)
                 time.sleep(20)
             installed = cpu
             sh(grant)
@@ -560,7 +572,7 @@ p.add_argument("--unity", type=Path); p.add_argument("--parts", type=Path); p.ad
 p.add_argument("--angle", action="store_true"); p.add_argument("--arm", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
-print(adb("install", "-r", str(args.app)).strip())
+print(install(args.app, "-r"))
 drawn_by(args.angle)
 android = int(sh("getprop ro.build.version.sdk"))
 if args.games == "starts": starts(40)  # "Play some games" can look at this alone

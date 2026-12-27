@@ -15,8 +15,8 @@ public class Setup extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("setup", "setup", NotificationManager.IMPORTANCE_LOW));
         Notification told = new Notification.Builder(this, "setup").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("setting up").build();
+        startForeground(3, told);  // as older games do, for which Android asks about every kind in the manifest
         if (Build.VERSION.SDK_INT >= 34) startForeground(3, told, 1 << 30);  // FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        else startForeground(3, told);
         done = true;
         stopSelf();
         return START_NOT_STICKY;

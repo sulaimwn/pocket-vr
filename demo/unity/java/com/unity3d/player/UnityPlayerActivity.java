@@ -275,7 +275,7 @@ public class UnityPlayerActivity extends Activity {
         check("its flat screen, and the way back to VR", () -> back);
         check("the work with a process of its own", () -> Setup.done);
         check("the helper that was turned away", () -> Careless.tried && alone);
-        check("a web page, which says " + read, () -> read != null && !read.startsWith("\"a page0"));
+        check("a web page, which says " + read, () -> read != null && (read.equals("no web pages here") || read.matches("\"a page[1-9]\\d*\"")));
         check("its service at work, which says " + helper, () -> "com.flatplay.demo.unity.Helper: from the game, 3, true".equals(helper));
         check("its service stopped by itself", () -> Helper.stopped);
         check("a message to itself", () -> heard);

@@ -79,12 +79,15 @@ What only a headset's own system has, some games do not start without: `absent.c
 answer for it, truthfully, that there is no recording camera, no avatar, nobody who takes statistics.
 A game made for the player's own room gets a made-up living room (`room.cpp`): it is drawn where a
 headset would show its cameras' picture, and known to the game as a scanned one is, with floor,
-walls, a table, a couch and so on (`scene.cpp`). One that can do without is told there is no such thing,
-unless the player turns the room on in the menu. Bare hands (`hands.cpp`) are bent by what the controls
+walls, a table, a couch and so on (`scene.cpp`). One that can do without the cameras is told that they are there,
+and sees the made-up room through them, but hears nothing of its walls and furniture; one that does not name them is told
+there are none. The player can choose another of the three in the menu. Bare hands (`hands.cpp`) are bent by what the controls
 do; games that take no controllers get them by themselves, others by the menu.
 
 `LAB=0 tools/build.sh` leaves out what an app store may not take: access to all files, which some
-games need for their levels; the paths written by hand, above; `app/cpp/phone/game_gles.cpp`, which answers a few graphics set-up calls
+games need for their levels; services of the kind `specialUse`; the paths written by hand, above, also in Java, and the
+closing of class files that a game writes itself (`paths.cpp`); the rules of older Androids and what OpenSSL is told of the
+processor (`old_rules.cpp`); `app/cpp/phone/game_gles.cpp`, which answers a few graphics set-up calls
 of games made from Meta's native samples, and of Unity's, in place of the driver, on phones whose
 driver lacks what those games look for; and the orders the tests give (`MainActivity.orders`), which only a computer
 connected over adb may use anyway.

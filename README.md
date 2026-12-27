@@ -21,7 +21,7 @@ Pocket VR is an Android app that opens standalone VR games (Quest APKs) you alre
 You need a 64-bit ARM phone with Android 10 or newer and OpenGL ES 3.1. Each version is tested automatically on emulators with Android 11, 14 and 16.
 
 1. Download `pocket-vr.apk` from the [latest release](https://github.com/sulaimwn/pocket-vr/releases/latest) and open it on your phone. Android asks you to allow installs from your browser or file manager.
-2. Tap **Add game** and pick the APK of a VR game you have. No game yet? **Try the demo first** opens a small scene of our own.
+2. Tap **Add game** and pick the APK of a VR game you have. If it came as several files, pick all of them together, or the `.apks`, `.xapk` or `.zip` they are in. No game yet? **Try the demo first** opens a small scene of our own.
 3. Tap the game's tile. The first start can take a minute.
 
 Some games come with a separate data file (`.obb`) or need level files. Tap **⋮** on the game, then **Data files**, and pick the files, a zip or a whole folder.
@@ -44,6 +44,7 @@ To update, install the new APK over the old one. Pocket VR keeps its own copy of
 | Gear VR and Oculus Go games | Open with one simple remote |
 | Games made for bare hands | Open; the buttons bend the fingers |
 | Games that use Meta's friends or rankings | Open without them |
+| Games split into several APKs | Open; pick all of their files together, or the `.apks`, `.xapk` or `.zip` they came in |
 
 Not every game of these kinds opens or plays well yet.
 
@@ -52,7 +53,7 @@ Not working:
 - **Games that insist on Meta's purchase check.** Pocket VR never answers that check with a yes, so these games close, and the app tells you why.
 - Games whose maker blocks opening them inside another app.
 - Multiplayer that needs a Meta login.
-- 32-bit games that only use Vulkan, games split into several APKs, and apps that need the headset's own cameras, eye tracking or depth sensing.
+- 32-bit games that only use Vulkan or that are split into several APKs, and apps that need the headset's own cameras, eye tracking or depth sensing.
 
 The free games used for testing, with links to their makers' releases, are in [`tests/games.json`](tests/games.json).
 
@@ -133,7 +134,7 @@ Your build is signed with a key of your own, so Android won't install it over a 
 
 Pocket VR comes with no games, has no store and downloads none. Use it only with games you are allowed to use. It doesn't get around purchase checks or copy protection, and it contains none of Meta's libraries.
 
-**Open only APKs you trust.** Games in Pocket VR share its permissions, and one game can read and change the files and saves of the others. Pocket VR has no network code of its own; it has the internet permission because games may need it. Microphone, Bluetooth and access to all files are asked for only when a game wants them, but a yes then counts for every game in the app.
+**Open only APKs you trust.** Games in Pocket VR share its permissions, and one game can read and change the files and saves of the others. Pocket VR has no network code of its own; it has the internet permission because games may need it. The microphone, nearby devices (Bluetooth, and Wi-Fi from Android 13 on) and access to all files are asked for only when a game wants them, but a yes then counts for every game in the app.
 
 Pocket VR is an independent project. It is not made, endorsed or supported by Meta. Quest, Oculus, Gear VR and the names of games belong to their owners.
 

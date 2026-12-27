@@ -102,7 +102,9 @@ jobs:
           echo "b971cd3d34dcaceae549eba71355a047cbea8105beaf84886bff6b5156aae1fc  quake.apk" | sha256sum -c
       - name: The version people have, to test the update from it
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download v0.1.53 --repo "$GITHUB_REPOSITORY" --pattern pocket-vr.apk --dir before
+        run: |
+          gh release download v0.1.53 --repo "$GITHUB_REPOSITORY" --pattern pocket-vr.apk --dir before
+          gh release download sent-43 --repo "$GITHUB_REPOSITORY" --pattern demo-unity.apk --dir before  # the test game of its time
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         with:
           api-level: ${{ matrix.android }}
@@ -112,10 +114,26 @@ jobs:
           disk-size: 5120M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --parts apks/demo-parts.apks --before before/pocket-vr.apk apks/demo-unity.apk --quake quake.apk
+          script: python3 -u tests/open_test.py apks/pocket-vr.apk seen --demo apks/demo-gles.apk --demo apks/demo-vrapi.apk --unity apks/demo-unity.apk --parts apks/demo-parts.apks --before before/pocket-vr.apk before/demo-unity.apk --quake quake.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "seen-${{ matrix.android }}", path: seen, retention-days: 14 }
+  # The demos once more on a processor as phones have it, with the very APK that phones get.
+  arm:
+    needs: build
+    if: "!contains(github.event.head_commit.message, '[build only]')"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env: { ANDROID_SERIAL: "localhost:15555" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: apks }
+      - run: bash tests/arm_phone.sh arm-14
+      - run: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games demos --arm
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: seen-arm-14, path: seen, retention-days: 14 }
   # Free games from their makers' own releases (tests/games.json), each opened as it is. Only pictures and logs are kept.
   games:
     needs: build
