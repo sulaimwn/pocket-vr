@@ -130,7 +130,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: apks, path: apks }
       - run: bash tests/arm_phone.sh arm-14
-      - run: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games demos --arm
+      - name: The test game with a mod in it, in the two ways that are usual. Frida's library is its makers' own.
+        run: |
+          curl -fsSL -o gadget.so.xz https://github.com/frida/frida/releases/download/16.7.19/frida-gadget-16.7.19-android-arm64.so.xz
+          echo "8cee315d38b7c67925219082df6ae0b72e7d2e337113eb26a4d3c466d4b520fe  gadget.so.xz" | sha256sum -c && xz -d gadget.so.xz
+          sudo apt-get install -y -q patchelf zipalign apksigner default-jdk-headless > /dev/null
+          python3 tests/mod/mod.py apks/demo-unity.apk apks/mod-needed.apk --gadget gadget.so --script tests/mod/mod.js --by libword.so --name libmod-gadget.so
+          python3 tests/mod/mod.py apks/demo-unity.apk apks/mod-java.apk --gadget gadget.so --script tests/mod/mod.js --by none
+      - run: python3 -u tests/open_test.py apks/pocket-vr.apk seen --games demos --arm --mod apks/mod-needed.apk --mod apks/mod-java.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: seen-arm-14, path: seen, retention-days: 14 }
