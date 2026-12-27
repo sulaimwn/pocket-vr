@@ -10,7 +10,7 @@ import re, subprocess, sys, time
 from pathlib import Path
 
 APP, GAME, DROP = "com.flatplay.lab", "com.flatplay.demo.unity", "/data/local/tmp/flat"
-TRIES = 5
+TRIES = 8
 app, game, out, *mods = map(Path, sys.argv[1:])
 out.mkdir(exist_ok=True)
 bad: list[str] = []

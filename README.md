@@ -18,7 +18,7 @@ Pocket VR is an Android app that opens standalone VR games (Quest APKs) you alre
 
 ## Install
 
-You need a 64-bit ARM phone with Android 10 or newer and OpenGL ES 3.1. Each version is tested automatically on emulators with Android 11, 14 and 16.
+You need a 64-bit ARM phone with Android 10 or newer and OpenGL ES 3.1. Each version is tested automatically on emulators with Android 11, 14, 16 and 17, and on a real ARM processor.
 
 1. Download `pocket-vr.apk` from the [latest release](https://github.com/sulaimwn/pocket-vr/releases/latest) and open it on your phone. Android asks you to allow installs from your browser or file manager.
 2. Tap **Add game** and pick the APK of a VR game you have. If it came as several files, pick all of them together, or the `.apks`, `.xapk` or `.zip` they are in. No game yet? **Try the demo first** opens a small scene of our own.
@@ -45,17 +45,19 @@ To update, install the new APK over the old one. Pocket VR keeps its own copy of
 | Games made for bare hands | Open; the buttons bend the fingers |
 | Games that use Meta's friends or rankings | Open without them |
 | Games split into several APKs | Open; pick all of their files together, or the `.apks`, `.xapk` or `.zip` they came in |
+| Free remakes of old games | Open with their own set-up screen, which asks for the disc or files you have |
+| Games with a mod in them made with [Frida](https://frida.re) | Open, and the mod works, if its Frida knows your phone's Android |
 
 Not every game of these kinds opens or plays well yet.
 
 Not working:
 
 - **Games that insist on Meta's purchase check.** Pocket VR never answers that check with a yes, so these games close, and the app tells you why.
-- Games whose maker blocks opening them inside another app.
+- Games whose maker blocks opening them inside another app, and all that are made with Unity's edition for China, which does so by itself.
 - Multiplayer that needs a Meta login.
 - 32-bit games that only use Vulkan or that are split into several APKs, and apps that need the headset's own cameras, eye tracking or depth sensing.
 
-The free games used for testing, with links to their makers' releases, are in [`tests/games.json`](tests/games.json).
+The free games used for testing, with links to their makers' releases, are in [`tests/games.json`](tests/games.json) and [`tests/scout.json`](tests/scout.json).
 
 ## Controls
 
