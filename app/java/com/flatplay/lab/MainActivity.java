@@ -106,7 +106,14 @@ public final class MainActivity extends Activity {
     static final String ANEW = "com.flatplay.lab.anew";
     private static Bundle handed;
     private void anew(Intent intent) {
-        if (!intent.hasExtra(ANEW) || !Running.isAnew(getDataDir())) return;
+        Bundle own;
+        try {
+            if (!intent.hasExtra(ANEW)) return;
+            own = intent.getBundleExtra(ANEW);
+        } catch (RuntimeException foreign) {
+            return;  // anybody may call this screen, with things in it that this app does not know: until Android 12 one question unpacks them all
+        }
+        if (!Running.isAnew(getDataDir())) return;
         Game game = Game.selected(getDataDir());
         if (game == null || busy) return;
         long now = SystemClock.elapsedRealtime();
@@ -116,8 +123,8 @@ public final class MainActivity extends Activity {
             tell(game.label + " starts itself anew again and again.");
             return;
         }
-        handed = intent.getBundleExtra(ANEW);
-        open(game, false);
+        handed = own;
+        open(game, false, true);
     }
     private static final List<Long> ANEWS = new ArrayList<>();
 
@@ -333,7 +340,7 @@ public final class MainActivity extends Activity {
         final Extra extra;  // null unless it is known as a game's data
         final Game home;    // the game that it was picked for, or null
 
-        Item(Source source, String name, long size) { this(source, name, size, Extra.of(name), null); }
+        Item(Source source, String name, long size) { this(source, name, size, Extra.picked(name), null); }
         Item(Source source, String name, long size, Extra extra, Game home) {
             this.source = source;
             this.name = name;
@@ -375,8 +382,8 @@ public final class MainActivity extends Activity {
 
     private void add(List<Item> items, boolean thenOpen) {
         if (busy || items.isEmpty()) return;
-        // A data file goes to its game, which may be among them.
-        items.sort(Comparator.comparing(item -> item.extra != null));
+        // The games' own files come first: an archive among them may hold data for one, and other data goes to its game, too.
+        items.sort(Comparator.comparing(item -> item.extra != null ? 2 : item.ends(".apk") ? 0 : 1));
         work("Adding the game...");
         MainActivity app = this;
         new Thread(() -> {
@@ -421,12 +428,14 @@ public final class MainActivity extends Activity {
                     } catch (IOException | RuntimeException e) {
                         Log.w("FlatPlay", "adding a game", e);
                         trouble = result = "The game could not be added: " + e.getMessage();
+                        batch.lost(e.getMessage());  // it may not even have been opened
                     }
                     Log.i("FlatPlay", "add: " + result);
                     tellOnce(troubles, trouble);
                 }
                 Game whole = join(batch, troubles);
                 if (whole != null) added = whole;
+                for (String one : batch.refusals) tellOnce(troubles, one);
             }
             final Game game = added;
             MAIN.post(() -> {
@@ -604,8 +613,10 @@ public final class MainActivity extends Activity {
     }
 
     // --- Playing -----------------------------------------------------------------------
-    private void open(Game game, boolean ask) {
+    private void open(Game game, boolean ask) { open(game, ask, false); }
+    private void open(Game game, boolean ask, boolean anew) {
         if (busy) return;
+        starts++;
         if (game == null) {
             Log.w("FlatPlay", "no such game");
             return;
@@ -620,6 +631,8 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             // Each game gets a process of its own, made for it. Sent while the last one
             // is still being ended, the new start would end with it.
+            // One that starts itself anew may still write its last score on the way out.
+            for (int i = 0; anew && i < 40 && Running.process(getDataDir()) != 0; i++) SystemClock.sleep(50);
             stopGame();
             String wrong = "";
             Game whole = game;
@@ -666,7 +679,7 @@ public final class MainActivity extends Activity {
 
     // Its first screen may be gone by now: whichever is there comes back.
     private void resume() {
-        for (ActivityManager.AppTask task : tasks(this)) try {
+        for (ActivityManager.AppTask task : Running.tasks(this)) try {
             task.moveToFront();
             return;
         } catch (IllegalArgumentException gone) {
@@ -682,34 +695,24 @@ public final class MainActivity extends Activity {
         handed = null;
         Running.ask(getDataDir());
         startActivity(game);
-        watch(getApplicationContext(), System.currentTimeMillis(), 15, 0);
+        watch(getApplicationContext(), ++starts, System.currentTimeMillis(), 15, 0);
     }
+    private static int starts;  // whoever watches an earlier one stops
 
     /** A game whose process ends before Android has made a screen in it leaves an empty one, which stays. This screen is behind that. */
-    private static void watch(Context app, long since, int left, int gone) {
+    private static void watch(Context app, int start, long since, int left, int gone) {
         MAIN.postDelayed(() -> {
+            if (start != starts) return;
             File data = app.getDataDir();
             int last = Running.since(data) >= since ? Running.last(data) : 0;
             if (last != 0 && Running.process(data) == 0) {  // twice the same: some start themselves anew
                 if (last == gone) {
-                    for (ActivityManager.AppTask task : tasks(app)) task.finishAndRemoveTask();
+                    Running.closeTasks(app);
                     return;
                 }
             } else last = 0;
-            if (left > 0) watch(app, since, left - 1, last);
+            if (left > 0) watch(app, start, since, left - 1, last);
         }, 1000);
-    }
-
-    /** The game's own, in the list of what is open. */
-    private static List<ActivityManager.AppTask> tasks(Context app) {
-        List<ActivityManager.AppTask> own = new ArrayList<>();
-        for (ActivityManager.AppTask task : app.getSystemService(ActivityManager.class).getAppTasks()) try {
-            Intent first = task.getTaskInfo().baseIntent;
-            if (first.getComponent() != null && first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) own.add(task);
-        } catch (IllegalArgumentException gone) {
-            // It ended just now.
-        }
-        return own;
     }
 
     // --- What a game needs and this app was not allowed yet --------------------------------
@@ -821,20 +824,17 @@ public final class MainActivity extends Activity {
     /** Ends the game's process and waits until it is gone. Not on the main thread. */
     private void stopGame() {
         Running.stopServices(this);
+        Running.stopHelper(this);
         int noted = Running.process(getDataDir()), listed = listed();
         if (noted == 0 && listed == 0) return;
         if (noted != 0) Process.killProcess(noted);
         if (listed != 0 && listed != noted) Process.killProcess(listed);
         // Its name goes first, its last ties to Android go last: wait for both to be gone.
-        for (int i = 0; i < 100 && (listed() != 0 || Running.process(getDataDir()) != 0); i++) SystemClock.sleep(50);
+        for (int i = 0; i < 100 && (listed() != 0 || Running.process(getDataDir()) != 0 || Running.listed(this, Game.HELPER) != 0); i++) SystemClock.sleep(50);
         Trouble.dismiss(this);  // that was us
     }
 
-    private int listed() {
-        List<ActivityManager.RunningAppProcessInfo> running = getSystemService(ActivityManager.class).getRunningAppProcesses();
-        if (running != null) for (ActivityManager.RunningAppProcessInfo p : running) if (p.processName.endsWith(Game.PROCESS)) return p.pid;
-        return 0;
-    }
+    private int listed() { return Running.listed(this, Game.PROCESS); }
 
     // --- The report --------------------------------------------------------------------
     private void send() {

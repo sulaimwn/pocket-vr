@@ -50,7 +50,8 @@ W=$OUT/app; rm -rf "$W"; mkdir -p "$W"/{classes,dex,made,assets,lib/$ABI}
 java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
 "$BT/aapt2" link -I "$JAR" --manifest app/AndroidManifest.xml --java "$W/made" -o "$W/none.apk" "$W/res.zip"
 javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find app/java "$W/made" -name '*.java')
-"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
+java tools/NewerTypes.java "$(dirname "$JAR")/data/api-versions.xml" 29 "$JAR" "$W/classes" "$W/newer"
+"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" "$W/newer" -name '*.class')
 cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libabsent.so libhzos_absent.so; do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
 [ -z "${TRANSLATOR:-}" ] || cp "$TRANSLATOR"/*.so "$W/lib/$ABI/"
 { # What the app shows as its licences: its own, and those of the parts it is built with.

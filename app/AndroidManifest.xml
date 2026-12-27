@@ -125,5 +125,9 @@
         <service android:name=".GameService5" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
         <service android:name=".GameService6" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
         <service android:name=".GameService7" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
+        <service android:name=".GameHelper0" android:process=":helper" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
+        <service android:name=".GameHelper1" android:process=":helper" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
+        <service android:name=".GameHelper2" android:process=":helper" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
+        <service android:name=".GameHelper3" android:process=":helper" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
     </application>
 </manifest>

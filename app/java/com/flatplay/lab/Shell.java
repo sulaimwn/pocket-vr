@@ -24,7 +24,7 @@ import java.util.WeakHashMap;
 
 /**
  * What the child classes made for a game (ClassMaker) call. It is in the game's
- * loader, beside the game's own classes, in the :game process only.
+ * loader, beside the game's own classes, in the :game and :helper processes only.
  */
 public final class Shell {
     private Shell() {}
@@ -51,7 +51,7 @@ public final class Shell {
                 Report.failure("a helper of the game's gave up in " + thread.getName(), error);
                 return;
             }
-            Report.failure("the game stopped with an error in " + thread.getName(), error);
+            Report.failure((helps() ? "a helper of the game's stopped with an error in " : "the game stopped with an error in ") + thread.getName(), error);
             if (android != null) android.uncaughtException(thread, error);
         });
         try {
@@ -64,6 +64,9 @@ public final class Shell {
             return base;
         }
     }
+
+    /** Whether this is the second process, for services that the game's maker gave one of their own. There is no screen in it. */
+    private static boolean helps() { return Application.getProcessName().endsWith(Game.HELPER); }
 
     /** Errors that the game meets only because it is not installed, or because this app is newer than it is. */
     private static boolean isOfThePlace(Throwable cause) {
@@ -142,6 +145,11 @@ public final class Shell {
 
     public static void before(Application application) {
         if (GameContext.game() == null) return;
+        if (helps()) {
+            if (!GameContext.game().prepared) PhoneScreen.lead(application);
+            goOn();
+            return;
+        }
         if (!GameContext.game().prepared) PhoneScreen.start(application);
         goOn();
         startProviders(application);
@@ -201,6 +209,7 @@ public final class Shell {
     public static void begun(Service service, Intent intent, int flags, int id) {
         if (calls(service, ClassMaker.START, new Class<?>[] {Intent.class, int.class, int.class}, intent, flags, id) == GAVE_UP) service.stopSelf(id);
     }
+    public static void destroyed(Service service) { calls(service, ClassMaker.DESTROY, new Class<?>[0]); }
     /** Who asks for a helper that gave up hears that there is none: half made, it would only fail with its next question. */
     public static IBinder bound(Service service, Intent intent) {
         return calls(service, ClassMaker.BIND, new Class<?>[] {Intent.class}, intent) instanceof IBinder own ? own : null;

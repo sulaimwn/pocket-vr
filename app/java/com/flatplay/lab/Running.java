@@ -1,5 +1,7 @@
 package com.flatplay.lab;
 
+import android.app.ActivityManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.system.ErrnoException;
@@ -9,6 +11,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The process the game runs in, noted down by itself: Android's own list leaves
@@ -34,8 +38,23 @@ final class Running {
     // that nobody asked for, soon after one that got no further, is not begun.
     static final String IN_FRONT = "the game's screen is in front";
     private static File asked(File appData) { return new File(appData, "files/game.asked"); }
-    /** The next process is one that the library or the game itself wants. */
-    static void ask(File appData) { note(asked(appData)); }
+    /** The next process is one that the library wants. */
+    static void ask(File appData) {
+        turns(appData).delete();
+        note(asked(appData));
+    }
+    private static File turns(File appData) { return new File(appData, "files/game.turns"); }
+    /** Or the game itself, which has called for one of its screens: some end their process then. Not for ever, either. */
+    static void askAgain(File appData) {
+        File turns = turns(appData);
+        if (turns.length() >= 3) return;
+        try (java.io.FileOutputStream more = new java.io.FileOutputStream(turns, true)) {
+            more.write('+');
+        } catch (IOException ignored) {
+            // Then it is not counted.
+        }
+        note(asked(appData));
+    }
     static boolean repeats(File appData) {
         boolean wanted = asked(appData).delete();
         return !wanted && last(appData) != 0 && System.currentTimeMillis() - since(appData) < 15_000 && !Report.read(appData).contains(IN_FRONT);
@@ -92,8 +111,41 @@ final class Running {
         }
     }
 
+    /** The game's own tasks, in the list of what is open. */
+    static List<ActivityManager.AppTask> tasks(Context app) {
+        List<ActivityManager.AppTask> own = new ArrayList<>();
+        for (ActivityManager.AppTask task : app.getSystemService(ActivityManager.class).getAppTasks()) try {
+            ActivityManager.RecentTaskInfo about = task.getTaskInfo();  // from Android 17 on null for one that ended just now
+            ComponentName first = about == null || about.baseIntent == null ? null : about.baseIntent.getComponent();
+            if (first != null && first.getClassName().startsWith("com.flatplay.lab.Game")) own.add(task);
+        } catch (IllegalArgumentException gone) {
+            // Until Android 16 it says so like this.
+        }
+        return own;
+    }
+    static void closeTasks(Context app) {
+        for (ActivityManager.AppTask task : tasks(app)) try {
+            task.finishAndRemoveTask();
+        } catch (IllegalArgumentException gone) {
+            // It ended just now.
+        }
+    }
+
     /** Android starts a service again that is only gone with its process: also in the next game's. */
     static void stopServices(Context app) {
         for (int i = 0; i < Parts.SERVICES; i++) app.stopService(new Intent().setClassName(app, Parts.SERVICE + i));
+        for (int i = 0; i < Parts.HELPERS; i++) app.stopService(new Intent().setClassName(app, Parts.HELPER + i));
+    }
+    /** What is left of the game when it is over. */
+    static void stopHelper(Context app) {
+        int helper = listed(app, Game.HELPER);
+        if (helper != 0) android.os.Process.killProcess(helper);
+    }
+
+    /** One of this app's processes as Android lists it, 0 for none. */
+    static int listed(Context app, String process) {
+        List<ActivityManager.RunningAppProcessInfo> running = app.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (running != null) for (ActivityManager.RunningAppProcessInfo p : running) if (p.processName.endsWith(process)) return p.pid;
+        return 0;
     }
 }

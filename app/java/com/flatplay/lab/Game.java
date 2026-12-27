@@ -25,7 +25,7 @@ import java.util.zip.ZipFile;
  * can read it before there is an application.
  */
 final class Game {
-    static final String PROCESS = ":game";
+    static final String PROCESS = ":game", HELPER = ":helper";
     static final String PLAIN = "android.app.Application";  // the application of a game that has none of its own
     private static final String DETAILS = "8";              // a new number when more is kept about a game
 
@@ -36,6 +36,7 @@ final class Game {
     final String application;    // its own application class, or PLAIN
     final List<String> screens;  // its other screens, the likeliest first
     final List<String> services;
+    final List<String> helpers;  // those of them that its maker gave a process of their own
     final Map<String, String> names;  // of libraries: what it looks for, and which of ours that is
     final boolean wantsExtra;    // it keeps its data in a file beside its APK (Extra)
     final boolean old;           // it uses the system before OpenXR (VrApi)
@@ -53,6 +54,7 @@ final class Game {
         application = about.getProperty("application", PLAIN);
         screens = list(about.getProperty("screens", ""));
         services = list(about.getProperty("services", ""));
+        helpers = list(about.getProperty("helpers", ""));
         names = new TreeMap<>();
         for (String pair : list(about.getProperty("names", ""))) names.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
         wantsExtra = Boolean.parseBoolean(about.getProperty("wantsExtra"));
@@ -147,7 +149,7 @@ final class Game {
         return about.getProperty("package") == null || !new File(home, "game.apk").isFile() ? null : new Game(home, about);
     }
 
-    static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services,
+    static void write(File home, String name, String label, String screen, String application, List<String> screens, List<String> services, List<String> helpers,
             Map<String, String> names, boolean wantsExtra, boolean old, boolean asksBroker, boolean arms, boolean shared, boolean prepared) throws IOException {
         Properties about = new Properties();
         about.setProperty("package", name);
@@ -156,6 +158,7 @@ final class Game {
         about.setProperty("application", application == null ? PLAIN : application);
         about.setProperty("screens", String.join(",", screens));
         about.setProperty("services", String.join(",", services));
+        about.setProperty("helpers", String.join(",", helpers));
         List<String> pairs = new ArrayList<>();
         names.forEach((theirs, ours) -> pairs.add(theirs + "=" + ours));
         about.setProperty("names", String.join(",", pairs));

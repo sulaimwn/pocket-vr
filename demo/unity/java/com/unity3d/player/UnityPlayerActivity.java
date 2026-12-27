@@ -183,7 +183,10 @@ public class UnityPlayerActivity extends Activity {
             startActivities(new Intent[] {new Intent(this, Answer.class)});
             return startActivityIfNeeded(new Intent(this, Answer.class), 78);
         });
-        check("work with a process of its own", () -> startForegroundService(new Intent(this, Setup.class)) != null);
+        check("work with a process of its own", () -> {
+            new File(getFilesDir(), "setup").delete();
+            return startForegroundService(new Intent(this, Setup.class)) != null;
+        });
         check("a helper that Android turns away", () -> startForegroundService(new Intent(this, Careless.class)) != null
                 && bindService(new Intent(this, Careless.class), nobody, BIND_AUTO_CREATE));
         read = packages.hasSystemFeature(PackageManager.FEATURE_WEBVIEW) ? null : "no web pages here";
@@ -194,6 +197,12 @@ public class UnityPlayerActivity extends Activity {
                 @Override public void onPageFinished(android.webkit.WebView view, String page) { view.evaluateJavascript("document.title + navigator.userAgent.length", got -> read = got); }
             });
             web.loadDataWithBaseURL("https://demo.example/", "<title>a page</title>", "text/html", "utf-8", null);
+            return true;
+        });
+        check("all methods of what it is given, as Unity's C# asks for them", () -> {
+            for (Object one : new Object[] {packages, getBaseContext(), getApplicationContext(), getSystemService(android.app.job.JobScheduler.class), getPackageManager(), this})
+                for (Class<?> type = one.getClass(); type != null; type = type.getSuperclass())
+                    if (type.getDeclaredMethods().length + type.getDeclaredFields().length + type.getDeclaredConstructors().length == 0) return false;
             return true;
         });
         check("a loader of its classes", () -> getClassLoader().loadClass("com.unity3d.player.UnityPlayerActivity") == UnityPlayerActivity.class);
@@ -268,12 +277,12 @@ public class UnityPlayerActivity extends Activity {
     private void done(boolean microphone) {
         if (!away) visit();
         // Android delivers these when it has time, which just after its start can take a while.
-        if (!(heard && Helper.stopped && answer == 7 && back && Setup.done && alone && read != null) && ++waits < 160) {
+        if (!(heard && Helper.stopped && answer == 7 && back && Setup.done(this) && alone && read != null) && ++waits < 160) {
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> done(microphone), 250);
             return;
         }
         check("its flat screen, and the way back to VR", () -> back);
-        check("the work with a process of its own", () -> Setup.done);
+        check("the work with a process of its own, which ends that", () -> Setup.done(this));
         check("the helper that was turned away", () -> Careless.tried && alone);
         check("a web page, which says " + read, () -> read != null && (read.equals("no web pages here") || read.matches("\"a page[1-9]\\d*\"")));
         check("its service at work, which says " + helper, () -> "com.flatplay.demo.unity.Helper: from the game, 3, true".equals(helper));

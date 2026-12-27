@@ -6,12 +6,15 @@ import android.app.ActivityManager;
 import android.app.Application;
 import android.app.NativeActivity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Choreographer;
@@ -82,22 +85,34 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         int lines = Math.min(height, instance.settings.lines);
         PhoneRuntime.start(Math.round((float) lines * width / height), lines);
         PhoneRuntime.keep(new File(context.getDataDir(), "marks").getPath());
+        // Before the game runs: a native activity's own thread is at work while Android still makes its screen.
+        homes(context);
+        instance.settings.apply();
+        application.registerActivityLifecycleCallbacks(instance);
+    }
+
+    /** For a process of the game's without a screen: only its calls for files are led. */
+    static void lead(Context context) {
+        if (context.getApplicationContext() instanceof Application && PhoneRuntime.load(context)) homes(context);
+    }
+    private static void homes(Context context) {
         if (GameContext.game() != null) {
             File outside = GameContext.current().outside();
             PhoneRuntime.homes(GameContext.game().name, outside == null ? "" : outside.getPath(), context.getDataDir().getPath(), context.getApplicationInfo().nativeLibraryDir,
                     GameContext.game().leadsUnreal() && Extra.ledUnreal(context, outside), GameContext.about().applicationInfo.targetSdkVersion);
         }
-        // Before the game runs: a native activity's own thread is at work while Android still makes its screen.
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
-        instance.settings.apply();
-        application.registerActivityLifecycleCallbacks(instance);
     }
 
     // --- The window ---------------------------------------------------------------
 
     // A screen that the game has called for, which Android makes a little later.
     private static volatile long called;
-    static void calls() { called = android.os.SystemClock.uptimeMillis(); }
+    private static volatile Intent wanted;
+    static void calls(Intent screen) {
+        wanted = screen;
+        called = android.os.SystemClock.uptimeMillis();
+    }
     private static boolean awaits() { return called != 0 && android.os.SystemClock.uptimeMillis() - called < 10_000; }
 
     private boolean quits;
@@ -111,6 +126,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onActivityCreated(Activity a, Bundle state) {
         alive++;
         called = 0;
+        wanted = null;
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
@@ -122,7 +138,8 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityResumed(Activity a) {
         front = a;
-        if (!seen) Report.step(Running.IN_FRONT);
+        // Later, for until Android has heard of it, it would open the screen of a process that ends once more.
+        if (!seen) new Handler(Looper.getMainLooper()).post(() -> Report.step(Running.IN_FRONT));
         seen = true;
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);  // some load it on a thread of their own
         PhoneRuntime.visible(true);
@@ -377,10 +394,14 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             for (int i = 0; (i < 10 || awaits()) && !asked; i++) {
                 android.os.SystemClock.sleep(100);
                 if (alive > 0) return;
+                // The one that went may have taken it along with the task that they shared (super.finishAndRemoveTask in the game's own code).
+                Intent again = wanted;
+                if (i == 10 && again != null) context.startActivity(new Intent(again).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
             Report.step(asked ? LEFT : PhoneRuntime.pictures() > 0 ? "the game closed itself" : "the game closed itself before it showed a picture");
             Context app = GameContext.current().getBaseContext();
             Running.stopServices(app);
+            Running.stopHelper(app);
             Running.end(app.getDataDir());  // this app's folder, not the game's
             android.os.SystemClock.sleep(asked ? 1500 : 500);
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -604,10 +625,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
                 end(true);
                 quits = true;
                 closeMenu();
-                for (ActivityManager.AppTask task : context.getSystemService(ActivityManager.class).getAppTasks()) {
-                    android.content.Intent first = task.getTaskInfo().baseIntent;
-                    if (first.getComponent() != null && first.getComponent().getClassName().startsWith("com.flatplay.lab.Game")) task.finishAndRemoveTask();
-                }
+                Running.closeTasks(context);
             }
 
             @Override

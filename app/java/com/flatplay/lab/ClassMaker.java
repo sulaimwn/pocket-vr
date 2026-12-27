@@ -36,7 +36,7 @@ final class ClassMaker {
     private static final String NUMBERS = "[I", WORDS = "[Ljava/lang/String;", INTENTS = "[Landroid/content/Intent;", SHELL = "Lcom/flatplay/lab/Shell;", CONTEXT = "Landroid/content/Context;", BUNDLE = "Landroid/os/Bundle;",
             INTENT = "Landroid/content/Intent;", ACTIVITY = "Landroid/app/Activity;", APPLICATION = "Landroid/app/Application;", SERVICE = "Landroid/app/Service;", BINDER = "Landroid/os/IBinder;";
     /** By these names a service's child calls the game's own methods, for Shell. */
-    static final String CREATE = "flat$onCreate", START = "flat$onStartCommand", BIND = "flat$onBind";
+    static final String CREATE = "flat$onCreate", START = "flat$onStartCommand", BIND = "flat$onBind", DESTROY = "flat$onDestroy";
 
     private final List<Made> made = new ArrayList<>();
     private final Map<String, Method> methods = new TreeMap<>();
@@ -88,6 +88,8 @@ final class ClassMaker {
         c.says("onStartCommand", "I", new String[] {INTENT, "I", "I"}, locked, 0x4071, shell("begun", "V", SERVICE, INTENT, "I", "I"), 0x3210, 0x2012, 0x000f);
         if (!locked.contains("onStartCommand"))
             c.says(START, "I", new String[] {INTENT, "I", "I"}, locked, 0x406f, c.parents("onStartCommand", "I", INTENT, "I", "I"), 0x3210, 0x000a, 0x000f);
+        c.says("onDestroy", "V", new String[0], locked, 0x1071, shell("destroyed", "V", SERVICE), 0x0000, 0x000e);
+        if (!locked.contains("onDestroy")) c.says(DESTROY, "V", new String[0], locked, 0x106f, c.parents("onDestroy", "V"), 0x0000, 0x000e);
         // return Shell.bound(this, i);
         c.says("onBind", BINDER, new String[] {INTENT}, locked, 0x2071, shell("bound", BINDER, SERVICE, INTENT), 0x0010, 0x000c, 0x0011);
         if (!locked.contains("onBind")) c.says(BIND, BINDER, new String[] {INTENT}, locked, 0x206f, c.parents("onBind", BINDER, INTENT), 0x0010, 0x000c, 0x0011);

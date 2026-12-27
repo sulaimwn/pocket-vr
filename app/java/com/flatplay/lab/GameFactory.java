@@ -28,17 +28,22 @@ public final class GameFactory extends AppComponentFactory {
 
     @Override
     public ClassLoader instantiateClassLoader(ClassLoader ours, ApplicationInfo app) {
-        if (!Application.getProcessName().endsWith(Game.PROCESS)) return ours;
+        String process = Application.getProcessName();
+        boolean helper = process.endsWith(Game.HELPER);  // of the game that runs already
+        if (!helper && !process.endsWith(Game.PROCESS)) return ours;
         File data = new File(app.dataDir);
-        repeated = Running.repeats(data);
-        if (repeated) return ours;  // the report stays as the first one left it
-        Report.begin(data);
-        Running.begin(data);
+        if (helper) Report.resume(data);
+        else {
+            repeated = Running.repeats(data);
+            if (repeated) return ours;  // the report stays as the first one left it
+            Report.begin(data);
+            Running.begin(data);
+        }
         game = Game.selected(data);
         if (game == null) return ours;
-        Report.step("opening " + game.label + " (" + game.name + ")");
+        Report.step((helper ? "a process for helpers of " : "opening ") + game.label + " (" + game.name + ")");
         StringBuilder classes = new StringBuilder();
-        Names.link(game, app.nativeLibraryDir);
+        if (!helper) Names.link(game, app.nativeLibraryDir);
         try {
             Children.prepare(game);  // done already when it was opened from the library
             for (File file : Children.files(game)) classes.append(file.getPath()).append(File.pathSeparator);
@@ -103,6 +108,6 @@ public final class GameFactory extends AppComponentFactory {
                 Report.step("no way to start service " + type + ": " + e);
             }
         }
-        return super.instantiateService(loader, name.startsWith(Parts.SERVICE) ? Parts.SERVICE : name, intent);
+        return super.instantiateService(loader, name.startsWith(Parts.SERVICE) || name.startsWith(Parts.HELPER) ? Parts.SERVICE : name, intent);
     }
 }

@@ -48,6 +48,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.regex.Pattern;
 
 /**
  * What a game learns about itself: its own name, APK, libraries, pictures and
@@ -195,18 +196,18 @@ final class GameContext extends ContextWrapper {
         if (!isGame(to)) return intent;
         ActivityInfo info = screen(ClassMaker.parent(to.getClassName()));
         if (info == null) return intent;
-        if (!inItsProcess(info) && startsAnew(intent)) return anew(intent);
+        if (!inItsProcess(info) && startsAnew(intent, info)) return anew(intent);
         String type = info.targetActivity != null ? info.targetActivity : info.name, place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
         if (place == null || wrong != null) {
             Report.step("screen " + type + " cannot be opened: " + (wrong != null ? wrong : "there are too many"));
             return intent;
         }
-        PhoneScreen.calls();
-        if (place.equals(Parts.START)) Running.ask(current.getBaseContext().getDataDir());  // some end their process now, to begin with a new one
+        Running.askAgain(current.getBaseContext().getDataDir());  // some end their process now, to go on with a new one
         Intent out = new Intent(intent).setPackage(null).setComponent(new ComponentName(ours, place));
         if (info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP) out.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         else if (info.launchMode != ActivityInfo.LAUNCH_MULTIPLE) out.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if ((info.flags & ActivityInfo.FLAG_NO_HISTORY) != 0) out.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
+        PhoneScreen.calls(out);
         return out;
     }
 
@@ -242,12 +243,15 @@ final class GameContext extends ContextWrapper {
     }
 
     // Some start themselves anew through a screen in a process of its own, which ends the game's by its number and calls for the first
-    // screen again. Here that would be its own. The library does it instead (MainActivity).
+    // screen again. Here that would be its own. The library does it instead (MainActivity). The number alone does not tell: other screens
+    // of that kind get it, too, and have work to do before (The House of the Dead VR's looks for a file).
     private static final String[] ANEW = {"phoenix_restart_intents", "phoenix_restart_intent"};
-    private static boolean startsAnew(Intent intent) {
+    private static final Pattern ONLY_ANEW = Pattern.compile("(?i)re_?(start|launch|boot|birth)|phoenix");
+    private static boolean startsAnew(Intent intent, ActivityInfo screen) {
         Bundle with = intent.getExtras();
         if (with == null) return false;
         for (String key : ANEW) if (with.containsKey(key)) return true;
+        if ((screen.flags & ActivityInfo.FLAG_NO_HISTORY) == 0 && !ONLY_ANEW.matcher(screen.name.substring(screen.name.lastIndexOf('.') + 1)).find()) return false;
         for (String key : with.keySet()) if (Integer.valueOf(Process.myPid()).equals(with.get(key))) return true;
         return false;
     }

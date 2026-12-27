@@ -351,7 +351,7 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.SIGHTS, sights);
         PhoneRuntime.set(PhoneRuntime.MAIN_HAND, leftHanded && hands != 2 ? 0 : 1);
         if (!told && game != null) {  // a game may ask once, and count on it from then on
-            // One that plays both ways begins in its own world, unless the player chose the room for it.
+            // One that plays both ways begins in its own world, unless the player gave it more of the room than it asks for.
             PhoneRuntime.set(PhoneRuntime.SEES_ROOM, room == 2 && (inRoom || store.contains("roomLevel")) ? 3 : room);
             PhoneRuntime.set(PhoneRuntime.MARKS, GameContext.asksForMarks() ? 1 : 0);
             PhoneRuntime.set(PhoneRuntime.HEADSET, GameContext.headset());

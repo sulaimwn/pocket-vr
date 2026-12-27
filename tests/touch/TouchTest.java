@@ -674,7 +674,7 @@ public final class TouchTest {
         File home = new File(Game.all(Context.data), name);
         home.mkdirs();
         new File(home, "game.apk").createNewFile();
-        Game.write(home, name, label, "x.Screen", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, arms, false, false);
+        Game.write(home, name, label, "x.Screen", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, arms, false, false);
         return Game.read(home);
     }
     private static SharedPreferences store() { return CONTEXT.getSharedPreferences("flat_phone", 0); }

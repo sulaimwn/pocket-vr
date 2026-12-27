@@ -355,7 +355,7 @@ public final class ProfileTest {
         // A copy that somebody changed is told by what lies beside its own libraries.
         File home = Files.createTempDirectory("game").toFile();
         new File(home, "game.apk").createNewFile();
-        Game.write(home, "a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, true, false, false);
+        Game.write(home, "a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, true, false, false);
         Game game = Game.read(home);
         check(game.arms && game.complete && !game.carriesFrida(), "a game without libraries");
         new File(home, "lib").mkdirs();
@@ -371,7 +371,7 @@ public final class ProfileTest {
     private static void files() throws IOException {
         File home = Files.createTempDirectory("game").toFile();
         new File(home, "game.apk").createNewFile();
-        Game.write(home, "com.a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, false, false, false);
+        Game.write(home, "com.a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, false, false, false);
         Game game = Game.read(home);
         same(game.ready(), "A is ready.", "one file");
         check(game.isFlat(), "without a library there is no VR");
@@ -382,6 +382,21 @@ public final class ProfileTest {
         check(Extra.isNamed("G/com.a.b/levels.bundle") && Extra.within("G/com.a.b/levels.bundle", game) != null, "in a folder called like the game");
         check(Extra.within("G/com.a.bc/levels.bundle", game) == null && !Extra.isNamed("G/levels/x.bundle"), "in another");
         check(Extra.isData("Android/data/com.a.b/files/a.apk") && !Extra.isData("G/a.apk"), "a game's own file with a game's ending");
+        // The outermost folder says whose it is, whatever the game keeps in it.
+        Extra level = Extra.of("Android/obb/com.a.b/data/maps/files/m1.bin"), mod = Extra.of("Android/data/com.a.b/files/mods/data/x/files/y.bin");
+        check(!level.isOwn() && level.game.equals("com.a.b") && level.name.equals("data/maps/files/m1.bin"), "a level in a folder called data: " + level.game + " " + level.name);
+        check(mod.isOwn() && mod.game.equals("com.a.b") && mod.name.equals("mods/data/x/files/y.bin"), "a mod in one: " + mod.game + " " + mod.name);
+        check(!Extra.of("data/maps/files/m1.bin").isFor(game, home) && mod.isFor(game, home), "in a game's own archive another name says nothing");
+        check(Extra.picked("/storage/emulated/0/Android/data/org.messenger/files/game.apk") == null, "a game that lies in another app's folder");
+        same(Extra.within("\u0130ndirilenler/com.a.b/levels.bundle", game).name, "levels.bundle", "below a word that grows in small letters");
+        same(Extra.within("com.a.b/com.a.b/levels.bundle", game).name, "levels.bundle", "in the last folder with the game's name");
+        // Services with a process of their own have places of their own.
+        File other = Files.createTempDirectory("game").toFile();
+        new File(other, "game.apk").createNewFile();
+        Game.write(other, "com.a.b", "A", "a.b.C", null, new ArrayList<>(), java.util.Arrays.asList("a.One", "a.Apart"), java.util.Arrays.asList("a.Apart"), new HashMap<>(), false, false, false, false, false, false);
+        Game two = Game.read(other);
+        same(Parts.placeOfService(two, "a.One") + " " + Parts.placeOfService(two, "a.Apart"), "com.flatplay.lab.GameService0 com.flatplay.lab.GameHelper0", "their places");
+        same(Parts.serviceAt(two, "com.flatplay.lab.GameService0") + " " + Parts.serviceAt(two, "com.flatplay.lab.GameHelper0"), "a.One a.Apart", "and back");
     }
 
     /** What Android cannot read is told as what it is. */
