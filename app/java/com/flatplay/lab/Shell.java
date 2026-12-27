@@ -279,7 +279,10 @@ public final class Shell {
     }
 
     /** The same on its arrival, as the game sent it. */
-    public static Intent received(Intent intent) { return GameContext.received(intent); }
+    public static Intent received(Intent intent) {
+        PhoneScreen.answered();
+        return GameContext.received(intent);
+    }
 
     /** The answers to what a game asked the player: Android refuses what it does not know, and some of that is this app's to give. */
     public static int[] allowed(String[] permissions, int[] answers) {

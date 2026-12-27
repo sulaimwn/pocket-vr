@@ -160,6 +160,8 @@ final class Children {
                     case "finishAndRemoveTask":
                     case "onRequestPermissionsResult":
                     case "onStartCommand":
+                    case "onBind":
+                    case "onDestroy":
                         fixed.add(m.getName());
                         break;
                     default:

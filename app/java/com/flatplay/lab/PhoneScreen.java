@@ -113,6 +113,11 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         wanted = screen;
         called = android.os.SystemClock.uptimeMillis();
     }
+    /** It is there: made now, or an older one that only comes to the front. */
+    static void answered() {
+        called = 0;
+        wanted = null;
+    }
     private static boolean awaits() { return called != 0 && android.os.SystemClock.uptimeMillis() - called < 10_000; }
 
     private boolean quits;
@@ -125,8 +130,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityCreated(Activity a, Bundle state) {
         alive++;
-        called = 0;
-        wanted = null;
+        answered();
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
@@ -138,6 +142,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     @Override
     public void onActivityResumed(Activity a) {
         front = a;
+        Running.inFront(GameContext.current().getBaseContext().getDataDir(), true);
         // Later, for until Android has heard of it, it would open the screen of a process that ends once more.
         if (!seen) new Handler(Looper.getMainLooper()).post(() -> Report.step(Running.IN_FRONT));
         seen = true;
@@ -357,6 +362,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     public void onActivityPaused(Activity a) {
         if (front != a) return;  // another of the game's screens took over
         front = null;
+        Running.inFront(GameContext.current().getBaseContext().getDataDir(), false);
         if (controls != null) controls.letGo(true);
         hats.clear();
         for (int i = 0; i < PhoneRuntime.BUTTONS; i++) PhoneRuntime.button(PhoneRuntime.GAMEPAD, i, 0);

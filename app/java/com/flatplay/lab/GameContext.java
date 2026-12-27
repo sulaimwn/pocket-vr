@@ -306,8 +306,18 @@ final class GameContext extends ContextWrapper {
     // From the application or a service a screen needs a task to begin in. Android 7 and 8, which many games were made for, took one for
     // granted; a program as new as this one has to say so.
     private static Intent begun(Intent intent) { return intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0 ? intent : new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
-    @Override public void startActivity(Intent intent) { super.startActivity(begun(toScreen(intent))); }
-    @Override public void startActivity(Intent intent, Bundle options) { super.startActivity(begun(toScreen(intent)), options); }
+    // Some have a helper that calls for the game again and again when it does not see it (VR Group Videoplayer).
+    private static boolean comesBack(Intent to) {
+        if (to == null || to.getComponent() == null || Parts.screenAt(game, to.getComponent().getClassName()) == null || !Running.isAway(current.getBaseContext().getDataDir())) return false;
+        Report.step("the player is elsewhere: a screen of the game's is not opened");
+        PhoneScreen.answered();
+        return true;
+    }
+    @Override public void startActivity(Intent intent) { startActivity(intent, null); }
+    @Override public void startActivity(Intent intent, Bundle options) {
+        Intent to = toScreen(intent);
+        if (!comesBack(to)) super.startActivity(begun(to), options);
+    }
     @Override public void startActivities(Intent[] intents) { startActivities(intents, null); }
     @Override public void startActivities(Intent[] intents, Bundle options) {
         Intent[] all = new Intent[intents.length];

@@ -75,6 +75,7 @@ final class Running {
 
     static void begin(File appData) {
         over(appData).delete();
+        away(appData).delete();
         try {
             String self = new File("/proc/self").getCanonicalFile().getName();
             Files.write(file(appData).toPath(), self.getBytes(StandardCharsets.UTF_8));
@@ -109,6 +110,18 @@ final class Running {
         } catch (ErrnoException gone) {
             return 0;
         }
+    }
+
+    // Since when none of the game's screens is in front: for the game's helpers, which may have a process of their own.
+    private static File away(File appData) { return new File(appData, "files/game.away"); }
+    static void inFront(File appData, boolean is) {
+        away(appData).delete();
+        if (!is) note(away(appData));
+    }
+    /** Android opens no screen for an app that the player left more than ten seconds ago. It takes the library for the game. */
+    static boolean isAway(File appData) {
+        long since = away(appData).lastModified();
+        return since != 0 && System.currentTimeMillis() - since > 10_000;
     }
 
     /** The game's own tasks, in the list of what is open. */

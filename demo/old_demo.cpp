@@ -134,11 +134,20 @@ bool older_rules() {
   for (int i = 0; i < 2; ++i) CHECK(pthread_mutex_lock(&lock) == 0 && pthread_mutex_unlock(&lock) == 0 && pthread_mutex_destroy(&lock) == 0);
   constexpr auto nothing = [](void*) -> void* { return nullptr; };
   pthread_t one, other;
-  CHECK(pthread_create(&one, nullptr, nothing, nullptr) == 0 && pthread_join(one, nullptr) == 0);
-  CHECK(pthread_kill(one, 0) == ESRCH && pthread_join(one, nullptr) == ESRCH);
-  CHECK(pthread_create(&other, nullptr, nothing, nullptr) == 0 && pthread_detach(other) == 0);
-  usleep(200'000);
-  CHECK(pthread_setname_np(other, "gone") == ESRCH && pthread_detach(other) == ESRCH);
+  // A new thread of the phone's may have got the name of one that is gone, and answers to it then: one of ten times is enough.
+  bool heard = false;
+  for (int i = 0; i < 10 && !heard; ++i) {
+    CHECK(pthread_create(&one, nullptr, nothing, nullptr) == 0 && pthread_join(one, nullptr) == 0);
+    heard = pthread_kill(one, 0) == ESRCH && pthread_join(one, nullptr) == ESRCH;
+  }
+  CHECK(heard);
+  heard = false;
+  for (int i = 0; i < 10 && !heard; ++i) {
+    CHECK(pthread_create(&other, nullptr, nothing, nullptr) == 0 && pthread_detach(other) == 0);
+    usleep(50'000);
+    heard = pthread_setname_np(other, "gone") == ESRCH && pthread_detach(other) == ESRCH;
+  }
+  CHECK(heard);
   for (int i = 0; i < 20; ++i) {  // a new one mostly gets the name of the last, and is not taken for it
     static sem_t enough;
     CHECK(sem_init(&enough, 0, 0) == 0 && pthread_create(&one, nullptr, nothing, nullptr) == 0 && pthread_join(one, nullptr) == 0);

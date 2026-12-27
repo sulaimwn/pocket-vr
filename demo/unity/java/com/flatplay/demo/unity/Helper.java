@@ -16,7 +16,7 @@ public class Helper extends Service {
         started += intent.getIntExtra("n", 0);
         return START_NOT_STICKY;
     }
-    @Override public IBinder onBind(Intent intent) { return new Line(); }
+    @Override public final IBinder onBind(Intent intent) { return new Line(); }  // as Firebase's are
     @Override public boolean onUnbind(Intent intent) {
         stopSelf();
         return false;
