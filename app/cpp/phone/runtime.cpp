@@ -199,10 +199,11 @@ namespace {
 bool sees_cameras() { return rig().get(Setting::sees_room) > 0.5f; }
 bool sees_things() { return rig().get(Setting::sees_room) > 1.5f; }
 bool may_mark() { return sees_things() || rig().get(Setting::marks) > 0.5f; }
-// For space warp an engine draws every picture once more, in movements, which nobody looks at here. Unity's plug-in also wants a depth format
-// for it that not every graphics processor has, and gives up without. Engines do well when a headset has none. Whoever names it gets it.
+// For space warp an engine draws every picture once more, in movements, which nobody looks at here. Unity's and Godot's plug-ins also want a
+// depth format for it that not every graphics processor has: without it the one gives up and the other crashes. Engines do well when a headset
+// has no space warp. Whoever names it gets it.
 bool does_without_warp() {
-  static const bool engine = std::ranges::any_of(std::array{"libunity.so", "libUnreal.so", "libUE4.so"}, [](const char* name) { return dlopen(name, RTLD_NOW | RTLD_NOLOAD) != nullptr; });
+  static const bool engine = std::ranges::any_of(std::array{"libunity.so", "libUnreal.so", "libUE4.so", "libgodot_android.so"}, [](const char* name) { return dlopen(name, RTLD_NOW | RTLD_NOLOAD) != nullptr; });
   return engine;
 }
 bool is_told(std::string_view name) {

@@ -370,6 +370,8 @@ def unity(apk):
         if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append(f"unity-{how}: the library does not say why it is back")
         shot(f"unity-{how}"); keep(f"unity-{how}")
     # Now and then Android begins the game's process by itself and has no screen for it. The library says afterwards what it said before.
+    # Within 15 seconds after the last start it would count as Android's repeating of that (Running.repeats).
+    sh(f"am force-stop {APP}"); time.sleep(16)
     orders(wake="1")
     if not until(r"no screen came: this process ends", 40): bad.append("unity-wake: a process without a screen stays")
     time.sleep(3)
