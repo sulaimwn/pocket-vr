@@ -166,6 +166,7 @@ public class UnityPlayerActivity extends Activity {
         if (Build.SUPPORTED_ABIS[0].startsWith("arm") || Build.VERSION.SDK_INT < 34) check("code that it writes itself", () -> {
             File code = new File(getCacheDir(), "resources_lib.jar");
             for (int i = 0; i < 2; i++) {
+                if (i == 1 && !code.canWrite()) return false;  // some ask first
                 try (FileOutputStream out = new FileOutputStream(code); java.io.FileInputStream in = new java.io.FileInputStream(getPackageCodePath())) {
                     byte[] block = new byte[1 << 16];
                     for (int n = in.read(block); n > 0; n = in.read(block)) out.write(block, 0, n);

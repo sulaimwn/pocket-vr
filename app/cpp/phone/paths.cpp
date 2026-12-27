@@ -192,8 +192,14 @@ template <class To> int led_openat(int folder, const char* path, int flags, ...)
 template <class To> int led_rename(const char* from, const char* to) {
   const To there(to);
   const int out = ::rename(To(from), there);
-  if (!out && g_seals && is_code(g_homes, there)) ::chmod(there, 0400);  // written by another name first
+  struct stat about{};
+  if (!out && g_seals && is_code(g_homes, there) && !::stat(there, &about) && S_ISREG(about.st_mode)) ::chmod(there, 0400);  // written by another name first
   return out;
+}
+// Who asks before writing may write: only the seal is in the way, and open() takes it off.
+template <class To> int led_access(const char* path, int how) {
+  const To to(path);
+  return ::access(to, g_seals && (how & W_OK) && is_code(g_homes, to) ? how & ~W_OK : how);
 }
 template <class To> int led_symlink(const char* to, const char* name) { return ::symlink(To(to), To(name)); }
 template <class To> int led_link(const char* to, const char* name) { return ::link(To(to), To(name)); }
@@ -216,7 +222,7 @@ template <class To> media_status_t led_AMediaExtractor_setDataSource(AMediaExtra
 #define LED(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&Led<To, &::name>::call)}
 #define OWN(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&led_##name<To>)}
 template <class To> const Call kCalls[]{
-    OWN(AMediaExtractor_setDataSource), LED(__open_2), LED(__openat_2), LED(__readlink_chk), LED(access), LED(chdir), LED(chmod), OWN(dlopen), LED(faccessat),
+    OWN(AMediaExtractor_setDataSource), LED(__open_2), LED(__openat_2), LED(__readlink_chk), OWN(access), LED(chdir), LED(chmod), OWN(dlopen), LED(faccessat),
     LED(fchmodat), LED(fopen), LED(fopen64), LED(freopen), LED(freopen64), LED(fstatat), LED(fstatat64), OWN(link), LED(lstat),
     LED(lstat64), LED(mkdir), LED(mkdirat), OWN(open), Call{"open64", reinterpret_cast<void*>(&::open64), reinterpret_cast<void*>(&led_open<To>)},
     OWN(openat), Call{"openat64", reinterpret_cast<void*>(&::openat64), reinterpret_cast<void*>(&led_openat<To>)}, LED(opendir), LED(readlink),

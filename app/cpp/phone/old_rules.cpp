@@ -66,7 +66,7 @@ bool is_gone(pthread_t thread) {
   const int error = errno;
   const auto* const own = reinterpret_cast<const Links*>(thread);
   bool gone = true;
-  for (int i = 0; gone && i < 3; ++i) {  // the links change while others come and go
+  for (int i = 0; gone && i < 8; ++i) {  // the links change while others come and go: three looks were too few for 6 of 1,000,000
     Links links, other;
     if (!read(own, links)) {
       gone = errno == EFAULT;  // there is no such memory; for any other reason Android decides
