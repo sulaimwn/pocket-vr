@@ -352,7 +352,8 @@ def unity(apk):
     if not until(r"FlatDemo *: started anew with a word for the next time", 90): bad.append("unity-anew: it did not start itself anew"); shot("unity-anew")
     keep("unity-anew")
     # A set-up in a process of its own outlives the end of the game's first one, which begins anew afterwards (PhoneScreen.outlives).
-    for how, place in (("setup", "used"), ("setup-exit", "new")):
+    # An emulator's ARM layer hides the library from us by which Android ends a process.
+    for how, place in (("setup", "used"), ("setup-exit", "new")) if args.arm else ():
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity")
         if not until(r"FlatDemo *: started anew with after the set-up", 90): bad.append(f"unity-{how}: the game did not begin after its set-up"); shot(f"unity-{how}")
