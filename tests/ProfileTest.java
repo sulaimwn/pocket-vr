@@ -40,12 +40,110 @@ public final class ProfileTest {
         files();
         archives();
         shared();
+        processes();
+        notes();
         if (args.length > 1) {
             check(Names.isNeeded(new File(args[1]), Names.SYSTEM), "a library that is linked with the headset's own");
             check(!Names.isNeeded(new File(args[1]), "libhzos.meta") && !Names.isNeeded(new File(args[1]), "libvrapi.so"), "and with no other");
         }
         System.out.println(checks + " checks, " + wrong + " wrong");
         if (wrong > 0) System.exit(1);
+    }
+
+    // --- A game whose screens would have several processes ---------------------------------------
+    private static final String MAIN = "", SETUP = ":setup", GAME = ":game", OPTIONS = ":options";
+    private static final class Screens {
+        final Processes<String> all = new Processes<>();
+        final java.util.Set<String> closing = new java.util.HashSet<>();
+        String front;
+        long now = 100_000;
+        Screens opens(String screen, String process) {
+            all.comes(screen, process);
+            front = screen;
+            return this;
+        }
+        Screens closes(String screen) {  // finish(): Android takes it away a little later
+            closing.add(screen);
+            return this;
+        }
+        Screens goes(String screen) {
+            closes(screen).all.goes(screen, now);
+            return this;
+        }
+        Screens plays(String screen) {
+            all.plays(screen);
+            return this;
+        }
+        Screens later(long time) {
+            now += time;
+            return this;
+        }
+        String end(boolean back, String asks, String coming) {
+            Processes.End<String> end = all.ends(back, asks, closing::contains, front, coming, now);
+            return end.then + (end.next == null ? "" : " " + end.next) + (end.along.isEmpty() ? "" : " without " + end.along);
+        }
+        String kill(String asks) { return end(true, asks, null); }
+        String exit(String asks) { return end(false, asks, null); }
+    }
+    private static void processes() {
+        // Asked by the code of a screen, or by code that says nothing of where it belongs.
+        for (String asks : new String[] {MAIN, null}) {
+            String how = asks == null ? ", nobody knows who asks" : "";
+            Screens one = new Screens().opens("start", MAIN).opens("files", SETUP).closes("start");
+            same(one.kill(asks), "STAYS files", "a set-up outlives the end of the first process" + how);
+            check(one.all.isOver(MAIN) && !one.all.isOver(SETUP) && one.all.isOver(GAME), "after that all but the set-up's own begin anew" + how);
+            same(one.exit(asks), "ANEW files", "and an exit right behind is the same end" + how);
+            same(new Screens().opens("start", MAIN).opens("files", SETUP).closes("start").exit(asks), "ANEW files", "a set-up outlives an exit in a new process" + how);
+            same(new Screens().opens("start", MAIN).closes("start").end(true, asks, SETUP), "ENDS", "one that was only called for gets a new process from Android" + how);
+            same(new Screens().opens("game", MAIN).plays("game").kill(asks), "ENDS", "a game with one process ends" + how);
+            Screens later = new Screens().opens("files", SETUP).opens("game", MAIN).goes("files").plays("game").later(60_000);
+            same(later.kill(asks) + later.exit(asks), "ENDSENDS", "the player quits a game whose set-up is long gone" + how);
+        }
+        Screens soon = new Screens().opens("files", SETUP).opens("game", MAIN).goes("files").plays("game").later(1000);
+        same(soon.kill(MAIN) + soon.exit(MAIN), "ENDSENDS", "a game that finds its files wrong ends, although its set-up went just now");
+        same(soon.kill(SETUP), "STAYS game", "the end of that set-up is no end of the game");
+        Screens menu = new Screens().opens("menu", MAIN).opens("options", OPTIONS).closes("options").opens("options again", OPTIONS);
+        same(menu.kill(OPTIONS), "STAYS menu without [options again]", "a screen goes with its process, the menu stays");
+        check(menu.all.isOver(OPTIONS) && menu.all.isOver(GAME) && !menu.all.isOver(MAIN), "then the options and the game need a new process, the menu does not");
+        Screens launcher = new Screens().opens("launcher", MAIN).opens("game", GAME).plays("game");
+        same(launcher.kill(GAME), "ANEW launcher", "an engine really ends, and its launcher opens anew");
+        same(new Screens().opens("launcher", MAIN).opens("game", GAME).plays("game").exit(GAME), "ANEW launcher", "also when it exits");
+        same(new Screens().opens("menu", MAIN).opens("page", OPTIONS).kill(":stranger"), "ENDS", "a process that never began here says nothing");
+        Screens two = new Screens().opens("page", SETUP).opens("files", SETUP).opens("start", MAIN).closes("start");
+        two.front = "files";
+        same(two.kill(MAIN), "STAYS files", "of two that stay it is the one in front");
+    }
+
+    /** The notes by which the library and a game's process know of one another. */
+    private static void notes() throws IOException {
+        File data = Files.createTempDirectory("notes").toFile(), files = new File(data, "files");
+        check(files.mkdir(), "a folder");
+        Running.ask(data);
+        check(Running.isAsked(data) && !Running.isAsked(data), "the library asks for one process, not for two");
+        Path pid = files.toPath().resolve("game.pid");
+        Files.writeString(pid, "4711");
+        check(Running.repeats(data), "Android begins a process again whose screen nobody saw");
+        Running.askAgain(data);
+        check(!Running.isAsked(data), "the game's own call for a screen is no question of the library's");
+        Running.askAgain(data);
+        check(!Running.repeats(data) && Running.repeats(data), "but the next process is no repeating, once");
+        for (int i = 0; i < 9; i++) Running.askAgain(data);
+        Running.repeats(data);
+        Running.askAgain(data);
+        check(Running.repeats(data), "a game that only calls for itself does not go on for ever");
+        Running.ask(data);
+        Running.askAgain(data);
+        check(!Running.repeats(data), "until the library asks again");
+        Files.writeString(Report.of(data).toPath(), Running.IN_FRONT);
+        check(!Running.repeats(data), "a game that the player saw is not repeated");
+        Running.keep(data);
+        check(Running.last(data) == 0 && Report.read(data).isEmpty(), "a process for nothing begins with empty notes");
+        Files.writeString(pid, "4712");
+        Running.giveBack(data);
+        check(Running.last(data) == 4711 && Report.read(data).contains(Running.IN_FRONT), "and gives the last game's back");
+        Running.keep(data);
+        Running.giveBack(data);
+        check(Running.last(data) == 4711, "also without notes of its own");
     }
 
     /** What the buttons are said to do is what the native half can do. */

@@ -36,10 +36,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -134,60 +131,39 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     /** Whether the player sees this screen of the game right now. */
     static boolean shows(String type) { return instance != null && instance.front != null && ClassMaker.parent(instance.front.getClass().getName()).equals(type); }
 
-    // Its maker may give a screen a process of its own: a set-up, which stays when the game beside it ends its. Here all are in one. So when
-    // the game wants to end that, this looks which of its own ones it can mean: one whose last screen went just now, while one of another is
-    // there. One that went long ago is not meant: then the player quits the game.
-    private final Map<Activity, String> there = new IdentityHashMap<>();  // its screens, each with the process it would have
-    private final Map<String, Long> begun = new HashMap<>();  // those processes, and since when none of their screens is there: 0 while one is
-    private final Set<String> over = new HashSet<>();  // those that the game ended
-    private static final long JUST_NOW = 5000;
-    private long passedOver = -JUST_NOW;  // when it was last not let end one
-    private volatile int endedSession;  // the VR of such a one, which goes on although nobody is there for it
-
-    /** The game is about to end this process. True when it goes on instead, for a screen of another of the game's. Where it cannot, the
-     *  library opens that screen in a new one. */
+    private final Processes<Activity> processes = new Processes<>();
+    /** The game is about to end this process. True when it goes on instead, for a screen of another of the game's. */
     static boolean outlives(boolean can) {
         PhoneScreen s = instance;
         if (s == null || s.quits) return false;
-        Activity stays = null;
         Intent call = awaits() ? wanted : null;
         if (call != null && call.getComponent() == null) call = null;
-        long now = android.os.SystemClock.uptimeMillis();
-        synchronized (s.there) {
-            Set<String> stay = new HashSet<>(), gone = new HashSet<>();
-            for (Map.Entry<Activity, String> one : s.there.entrySet()) if (!one.getKey().isFinishing()) {
-                stay.add(one.getValue());
-                if (stays == null || one.getKey() == s.front) stays = one.getKey();
-            }
-            // One that was only called for is no reason to go on: Android makes it in the next process, where all is new.
-            String coming = call == null ? null : GameContext.processOf(Parts.screenAt(GameContext.game(), call.getComponent().getClassName()));
-            for (Map.Entry<String, Long> one : s.begun.entrySet())
-                if (!stay.contains(one.getKey()) && !one.getKey().equals(coming) && (one.getValue() == 0 || now - one.getValue() < JUST_NOW)) gone.add(one.getKey());
-            // Many end a process in both ways, one right after the other. The first was passed over, and the second does not come back.
-            boolean second = !can && now - s.passedOver < JUST_NOW;
-            if (stay.isEmpty() || gone.isEmpty() && !second) return false;
-            s.over.addAll(gone);
-            s.begun.keySet().removeAll(gone);
-            if (can) {
-                s.passedOver = now;
-                String played = s.player == null ? null : s.there.get(s.player);
-                if (played == null || gone.contains(played)) s.endedSession = PhoneRuntime.playing();
-            }
-        }
+        String coming = call == null ? null : GameContext.processOf(Parts.screenAt(GameContext.game(), call.getComponent().getClassName()));
+        Processes.End<Activity> end = s.processes.ends(can, asks(), Activity::isFinishing, s.front, coming, android.os.SystemClock.uptimeMillis());
+        if (end.then == Processes.Then.ENDS) return false;
         Report.step("the game ended one of its processes, and goes on in another");
-        if (can) return true;
-        String next = call != null ? call.getComponent().getClassName() : place(stays);
-        s.context.startActivity(GameContext.anew(call != null ? call : stays.getIntent(), Parts.screenAt(GameContext.game(), next)));
+        if (end.then == Processes.Then.STAYS) {
+            for (Activity one : end.along) new Handler(Looper.getMainLooper()).post(one::finish);
+            return true;
+        }
+        Intent next = call != null ? call : end.next.getIntent();
+        String place = call != null ? call.getComponent().getClassName() : place(end.next);
+        s.context.startActivity(GameContext.anew(next, Parts.screenAt(GameContext.game(), place)));  // by the library
         android.os.SystemClock.sleep(300);  // until Android has heard of it
-        return true;
+        return false;
     }
-    /** Whether a screen of this one of its processes needs a new one here, because the game ended it. So does one that was not there yet when
-     *  any was ended: what that left is still about, and some native code runs only once. */
-    static boolean isOver(String process) {
-        PhoneScreen s = instance;
-        if (s == null) return false;
-        synchronized (s.there) { return s.over.contains(process) || !s.over.isEmpty() && !s.begun.containsKey(process); }
+    // The process of the screen whose code the outermost call is in: its own methods, what it posted for later, a thread that it made. What it
+    // calls may be in the class of another. Null when no screen has a part in it.
+    private static String asks() {
+        String process = null;
+        for (StackTraceElement at : Thread.currentThread().getStackTrace()) {
+            String type = at.getClassName();
+            while (GameContext.screen(type) == null && type.indexOf('$') > 0) type = type.substring(0, type.lastIndexOf('$'));
+            if (GameContext.screen(type) != null) process = GameContext.processOf(type);
+        }
+        return process;
     }
+    static boolean isOver(String process) { return instance != null && instance.processes.isOver(process); }
     /** The screen that the player sees while the game calls for one, null for none. If it stays, the player comes back to it. */
     static String caller() {
         Activity from = instance == null ? null : instance.front;
@@ -218,11 +194,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         alive++;
         answered();
         PhoneRuntime.comes();
-        synchronized (there) {
-            String process = GameContext.processOf(Parts.screenAt(GameContext.game(), place(a)));
-            there.put(a, process);
-            begun.put(process, 0L);
-        }
+        processes.comes(a, GameContext.processOf(Parts.screenAt(GameContext.game(), place(a))));
         describe(a);
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -266,7 +238,6 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
     private boolean late;  // it only took over from the one that played, which was closing
     private void watch() {
         int now = PhoneRuntime.playing();
-        if (now == endedSession) now = 0;
         if (now == 0 && late) {  // and it is a page of the game's own
             detach();
             player = null;
@@ -276,6 +247,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         late = now == session;
         session = now;
         player = front;
+        processes.plays(player);
     }
 
     // Looks again until it is done: a screen's window gets its token a little after it
@@ -481,10 +453,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         if (a == activity) detach();
         if (a == wordsOver) dropWords();
         if (a == player) player = null;
-        synchronized (there) {
-            String process = there.remove(a);
-            if (process != null && !there.containsValue(process)) begun.computeIfPresent(process, (one, since) -> android.os.SystemClock.uptimeMillis());
-        }
+        processes.goes(a, android.os.SystemClock.uptimeMillis());
         // A game that leaves for good often keeps its threads. The next one needs a process of its own.
         if (--alive > 0 || !a.isFinishing()) return;
         end(false);

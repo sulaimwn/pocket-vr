@@ -381,10 +381,10 @@ def unity(apk):
             if "goes on in another" in log() or sh(f"pidof {APP}:game").strip(): bad.append(f"unity-{how}: the game is not over then")
             keep(f"unity-{how}")
         woken("unity-wake-later")
-        # A menu stays while its options, which end a process of their own each time, are open twice.
+        # A menu stays while its options, which end a process of their own each time, are open three times.
         sh(f"setprop debug.flatdemo.do options; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity")
-        if not until(r"FlatDemo *: the menu is back after its options were open twice", 60): bad.append("unity-options: the menu is gone"); shot("unity-options")
+        if not until(r"FlatDemo *: the menu is there, its options were open 3 times", 60): bad.append("unity-options: the menu is gone"); shot("unity-options")
         keep("unity-options")
     for how in ("quit", "leave"):  # before there is a screen, and with the first one
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)

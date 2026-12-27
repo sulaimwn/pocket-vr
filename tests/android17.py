@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The test game on Android 17, by its log alone. The emulator of that Android brings its own system down as soon as anybody reads the
-screen, and its list of recent apps does that by itself, half a second after a game comes up: so each case gets several tries.
+screen. Android itself does when one app takes the place of another, for its list of recent ones: half a second after the library has opened a
+game. So the library opens each case once, and from then on it is opened from the home screen, of which Android keeps no picture.
 
   android17.py pocket-vr-x86_64.apk demo-unity-x86_64.apk out/ [demo-with-a-mod.apk ...]
 
@@ -40,8 +41,9 @@ def play(name, apk, wanted, does=""):
     for turn in range(1, TRIES + 1):
         calm()
         sh(f"am force-stop {APP}; setprop debug.flatdemo.do '{does}'; mkdir -p {DROP}; chmod 755 {DROP}")
-        adb("push", apk, f"{DROP}/game.apk"); sh(f"chmod 644 {DROP}/game.apk"); time.sleep(2)
-        adb("logcat", "-c"); sh(f"am start -n {APP}/.Orders --es add {DROP}/game.apk --es open {GAME}")
+        if turn == 1: adb("push", apk, f"{DROP}/game.apk"); sh(f"chmod 644 {DROP}/game.apk")
+        time.sleep(2); adb("logcat", "-c")
+        sh(f"am start -n {APP}/.Orders --es add {DROP}/game.apk --es open {GAME}" if turn == 1 else f"su 0 am start -n {APP}/.GameActivity")
         end, text = time.monotonic() + 50, ""
         while time.monotonic() < end:
             time.sleep(3)
@@ -67,9 +69,8 @@ sh("settings put system screen_off_timeout 1800000; input keyevent KEYCODE_WAKEU
 print(adb("install", "-r", app).strip())
 sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
 play("as-made", game, [r"\d+ checks held, 0 failed"])
-# The system is gone a second later, so what comes after is for other machines to show: how the set-up goes on (unity-setup in open_test.py on
-# the ARM machine), and the second half of what a mod tries (mod in open_test.py).
+# How the set-up goes on needs the library once more, so that is for other machines to show (unity-setup in open_test.py on the ARM machine).
 for how in ("setup", "setup-exit"): play(how, game, [r"the game ended one of its processes, and goes on in another"], how)
-for mod in mods: play(mod.stem, mod, [r"FlatMod *: its own class runs", r"dlopen is Android's own", r"its word: changed by a mod, before: as its maker wrote it, its number: 8"])
+for mod in mods: play(mod.stem, mod, [r"FlatMod *: its own class runs", r"dlopen is Android's own", r"its word: changed by a mod, before: as its maker wrote it, its number: 8", r"FlatMod *: 14 held, 0 failed"])
 print("\n".join(["FAIL " + line for line in bad] + [f"{len(bad)} problems"]) if bad else "passed")
 raise SystemExit(bool(bad))

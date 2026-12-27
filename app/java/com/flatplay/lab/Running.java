@@ -71,7 +71,10 @@ final class Running {
         for (File file : new File[] {file(appData), Report.of(appData)}) if (!file.renameTo(kept(file))) kept(file).delete();
     }
     static void giveBack(File appData) {
-        for (File file : new File[] {file(appData), Report.of(appData)}) if (!kept(file).renameTo(file)) file.delete();
+        for (File file : new File[] {file(appData), Report.of(appData)}) {
+            file.delete();
+            kept(file).renameTo(file);
+        }
     }
 
     private static File anew_(File appData) { return new File(appData, "files/game.anew"); }
