@@ -17,6 +17,8 @@ public class Levels extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        setContentView(new android.view.View(this));
+        if (getActionBar() == null || !"Levels".contentEquals(getTitle())) Log.e("FlatDemo", "FAILED a title bar for the set-up, which says " + getTitle());
         boolean exit = getIntent().getBooleanExtra("exit", false);
         getWindow().getDecorView().postDelayed(() -> {
             Log.i("FlatDemo", "the set-up is still there, in a " + (Splash.shown ? "used" : "new") + " process");

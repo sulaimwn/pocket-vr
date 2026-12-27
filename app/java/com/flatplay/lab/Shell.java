@@ -257,6 +257,7 @@ public final class Shell {
         ActivityInfo info = GameContext.screen(type);
         int theme = info != null && info.theme != 0 ? info.theme : GameContext.about().applicationInfo.theme;
         if (theme != 0) screen.setTheme(theme);
+        if (info != null) screen.setTitle(info.loadLabel(GameContext.current().getPackageManager()));  // not this app's
         screen.setIntent(received(screen.getIntent()));
         Report.step((type.equals(GameContext.game().screen) ? "the game's start screen" : "screen " + type) + " is being made");
     }

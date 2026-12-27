@@ -8,6 +8,7 @@ import android.app.NativeActivity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -173,6 +174,24 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
         synchronized (s.there) { return s.over.contains(process); }
     }
 
+    // Android's list of what was open last shows the game under its own name and picture.
+    private static ActivityManager.TaskDescription own;
+    @SuppressWarnings("deprecation")
+    private void describe(Activity a) {
+        if (own != null) {
+            a.setTaskDescription(own);
+            return;
+        }
+        Handler main = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            Bitmap picture = Icons.of(GameContext.current().getBaseContext(), GameContext.game());
+            main.post(() -> {
+                own = new ActivityManager.TaskDescription(GameContext.game().label, picture);
+                if (!a.isFinishing() && !a.isDestroyed()) a.setTaskDescription(own);
+            });
+        }, "flat-picture").start();
+    }
+
     @Override
     public void onActivityCreated(Activity a, Bundle state) {
         alive++;
@@ -182,6 +201,7 @@ final class PhoneScreen implements Application.ActivityLifecycleCallbacks, Surfa
             there.put(a, process);
             begun.add(process);
         }
+        describe(a);
         PhoneRuntime.loaded(context.getApplicationInfo().nativeLibraryDir);
         a.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }

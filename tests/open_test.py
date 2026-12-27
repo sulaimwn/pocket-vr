@@ -358,7 +358,7 @@ def unity(apk):
         if not until(r"FlatDemo *: started anew with after the set-up", 90): bad.append(f"unity-{how}: the game did not begin after its set-up"); shot(f"unity-{how}")
         for line in (f"the set-up is still there, in a {place} process", "the game begins in a new process"):
             if line not in log(): bad.append(f'unity-{how}: nothing says "{line}"')
-        keep(f"unity-{how}")
+        for line in re.findall(r"FlatDemo *: (FAILED .*)", keep(f"unity-{how}")): bad.append(f"unity-{how}: {line}")
     for how in ("quit", "leave"):  # before there is a screen, and with the first one
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity"); time.sleep(12)

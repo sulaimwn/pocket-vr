@@ -6,6 +6,8 @@ import android.app.Application;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.opengl.EGL14;
+import android.opengl.EGLDisplay;
 
 import java.io.File;
 import java.io.IOException;
@@ -91,6 +93,7 @@ public final class GameFactory extends AppComponentFactory {
         String type = game == null ? null : Parts.screenAt(game, name);
         if (type != null) {
             String wrong = Children.wrong(game, type);
+            settleGraphics();
             try {
                 if (wrong == null) return super.instantiateActivity(loader, ClassMaker.child(type), intent);
             } catch (ClassNotFoundException | LinkageError e) {
@@ -100,6 +103,18 @@ public final class GameFactory extends AppComponentFactory {
         }
         // GameActivity's own class says so on the screen.
         return super.instantiateActivity(loader, name.startsWith(Parts.SCREEN) ? Parts.START : name, intent);
+    }
+
+    // Android loads the graphics driver on a thread of its own just before this, and that takes the linker's lock now and then. The game's class
+    // may load a library whose first code asks for the same driver, with that lock in its hands: each waited for the other for ever. So it is
+    // waited for here, where nothing is held.
+    private static boolean settled;
+    private static void settleGraphics() {
+        if (settled) return;
+        settled = true;
+        EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        int[] version = new int[2];
+        if (display != EGL14.EGL_NO_DISPLAY) EGL14.eglInitialize(display, version, 0, version, 1);
     }
 
     @Override

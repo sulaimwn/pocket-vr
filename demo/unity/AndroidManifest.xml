@@ -28,7 +28,8 @@
                 <category android:name="com.oculus.intent.category.2D" />
             </intent-filter>
         </activity>
-        <activity android:name=".Levels" android:process=":levels" android:taskAffinity="com.flatplay.demo.unity.levels" />
+        <!-- With a title bar, for which Android looks for the picture of the app. -->
+        <activity android:name=".Levels" android:process=":levels" android:taskAffinity="com.flatplay.demo.unity.levels" android:theme="@android:style/Theme.DeviceDefault" android:label="Levels" />
         <activity android:name=".Phoenix" android:process=":phoenix" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".Helper" />
         <service android:name=".Careless" />

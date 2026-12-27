@@ -5,6 +5,8 @@
 // a game opens (exports.cpp).
 #include "phone/runtime.h"
 
+#include <dlfcn.h>
+
 #include "phone/game_gles.h"
 #include "phone/imports.h"
 #include "phone/layers.h"
@@ -197,7 +199,14 @@ namespace {
 bool sees_cameras() { return rig().get(Setting::sees_room) > 0.5f; }
 bool sees_things() { return rig().get(Setting::sees_room) > 1.5f; }
 bool may_mark() { return sees_things() || rig().get(Setting::marks) > 0.5f; }
+// For space warp an engine draws every picture once more, in movements, which nobody looks at here. Unity's plug-in also wants a depth format
+// for it that not every graphics processor has, and gives up without. Engines do well when a headset has none. Whoever names it gets it.
+bool does_without_warp() {
+  static const bool engine = std::ranges::any_of(std::array{"libunity.so", "libUnreal.so", "libUE4.so"}, [](const char* name) { return dlopen(name, RTLD_NOW | RTLD_NOLOAD) != nullptr; });
+  return engine;
+}
 bool is_told(std::string_view name) {
+  if (name == "XR_FB_space_warp") return !does_without_warp();
   if (name == "XR_FB_passthrough" || name == "XR_FB_triangle_mesh" || name.starts_with("XR_META_passthrough")) return sees_cameras();
   if (name == "XR_META_boundary_visibility" || name.starts_with("XR_FB_scene") || name == "XR_FB_spatial_entity_container" || name == "XR_META_spatial_entity_mesh") return sees_things();
   if (name.starts_with("XR_FB_spatial_entity") || name.starts_with("XR_META_spatial_entity")) return may_mark();

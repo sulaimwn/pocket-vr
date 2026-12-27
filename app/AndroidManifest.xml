@@ -65,56 +65,57 @@
         <provider android:name=".ReportProvider" android:authorities="com.flatplay.lab.report"
             android:exported="false" android:grantUriPermissions="true" />
 
-        <!-- Places for the opened game's own screens and services, whose classes come instead of these (Parts, GameFactory). -->
-        <activity android:name=".GameActivity" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false" android:launchMode="singleTask"
+        <!-- Places for the opened game's own screens and services, whose classes come instead of these (Parts, GameFactory). Their icon is one
+             of Android's: a title bar looks for it by its number, among the game's pictures. -->
+        <activity android:name=".GameActivity" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false" android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen0" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen0" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen1" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen1" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen2" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen2" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen3" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen3" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen4" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen4" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen5" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen5" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen6" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen6" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen7" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen7" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen8" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen8" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen9" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen9" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen10" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen10" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen11" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen11" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen12" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen12" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen13" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen13" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen14" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen14" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
-        <activity android:name=".GameScreen15" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
+        <activity android:name=".GameScreen15" android:icon="@android:drawable/sym_def_app_icon" android:process=":game" android:taskAffinity="com.flatplay.lab.game" android:exported="false"
             android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:enableOnBackInvokedCallback="false"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths" />
         <service android:name=".GameService0" android:process=":game" android:exported="false" android:foregroundServiceType="dataSync|mediaPlayback|connectedDevice" />
