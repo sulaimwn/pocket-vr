@@ -168,7 +168,8 @@ void GL_APIENTRY smooth_views(GLenum target, GLenum attachment, GLuint texture, 
 }
 // Qualcomm's compiler, which a headset has, lets pass what others refuse by the letter of the language: whole numbers
 // handed from corner to point without "flat" (Unreal's), a pixel's shader that never says how fine its numbers are, and
-// several results of it without a place each (Oculus' old framework, which adds one that is never used).
+// several results of it without a place each (Oculus' old framework, which adds one that is never used). And an empty line
+// before the one with the version, as a text in C++ written over several lines has it.
 struct Declared {
   std::size_t at = std::string::npos;  // where "in" or "out" stands in the line
   bool placed = false;                 // after a layout
@@ -198,6 +199,7 @@ bool mentions(std::string_view line, std::string_view name) {
   return false;
 }
 std::string by_the_letter(std::string_view source, bool vertex) {
+  if (const auto first = source.find_first_not_of(" \t\r\n"); first != source.npos && source.substr(first).starts_with("#version")) source.remove_prefix(first);
   std::vector<std::string> lines;
   bool newer = false;  // than the first language, which knows of none of this but how fine numbers are
   for (std::size_t at = 0; at < source.size();) {
@@ -267,6 +269,7 @@ bool goes_by_the_letter() {  // for a thread with a context
   static const bool strict = [] {
     bool all = true;
     for (const char* text : {"#version 300 es\nout vec4 c;\nvoid main() { c = vec4(1.0); }\n",
+                             "\n#version 300 es\nprecision highp float;\nout vec4 c;\nvoid main() { c = vec4(1.0); }\n",
                              "#version 300 es\nprecision highp float;\nin highp uint n;\nout vec4 c;\nvoid main() { c = vec4(float(n)); }\n",
                              "#version 300 es\nprecision highp float;\nout vec4 c;\nout vec4 d;\nvoid main() { c = vec4(1.0); }\n"}) {
       const auto shader = glCreateShader(GL_FRAGMENT_SHADER);
