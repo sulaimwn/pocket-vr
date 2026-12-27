@@ -206,12 +206,14 @@ bool sees_cameras() { return rig().get(Setting::sees_room) > 0.5f; }
 bool sees_things() { return rig().get(Setting::sees_room) > 1.5f; }
 bool may_mark() { return sees_things() || rig().get(Setting::marks) > 0.5f; }
 // What an engine works for in every picture and nobody looks at here: for space warp it draws all once more, in movements, and with the depth a
-// headset would correct a picture after the head has moved on. Both want formats that not every graphics processor has: without them Unity's
-// games end and Godot's plug-in crashes. Engines do well when a headset has neither. Whoever names one of them gets it.
+// headset would correct a picture after the head has moved on. Both want formats that not every graphics processor has: without them Unity's own
+// plug-in ends the game, and Godot's crashes. These two do well when a headset has neither. Meta's plug-in does not: it counts on space warp and
+// draws into a picture of no size, so its games are told of both, and so is whoever names one of them.
 bool is_wasted(std::string_view name) {
   if (name != "XR_FB_space_warp" && name != "XR_KHR_composition_layer_depth") return false;
-  static const bool engine = std::ranges::any_of(std::array{"libunity.so", "libUnreal.so", "libUE4.so", "libgodot_android.so"}, [](const char* library) { return dlopen(library, RTLD_NOW | RTLD_NOLOAD) != nullptr; });
-  return engine;
+  static bool careful = false;  // once their library is there
+  careful |= std::ranges::any_of(std::array{"libUnityOpenXR.so", "libgodot_android.so"}, [](const char* library) { return dlopen(library, RTLD_NOW | RTLD_NOLOAD) != nullptr; });
+  return careful;
 }
 bool is_told(std::string_view name) {
   if (is_wasted(name)) return false;
