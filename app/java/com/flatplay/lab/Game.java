@@ -5,9 +5,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -149,21 +146,27 @@ final class Game {
         if (gadget == null) return "";
         String best = "";
         int most = 0;
-        try (RandomAccessFile in = new RandomAccessFile(gadget, "r")) {
-            ByteBuffer all = in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, in.length());
+        byte[] part = new byte[1 << 20];
+        try (InputStream in = new FileInputStream(gadget)) {
             // Words like "16.7.19" on their own. There are some for other things, which are lower.
-            for (int at = 0, end = all.limit() - 12; at < end; at++) {
-                if (all.get(at) != 0 || all.get(at + 1) != '1' || all.get(at + 3) != '.') continue;
-                StringBuilder word = new StringBuilder();
-                for (int i = at + 1; i < end + 12 && i < at + 12 && all.get(i) != 0; i++) word.append((char) all.get(i));
-                if (!VERSION.matcher(word).matches()) continue;
-                String[] parts = word.toString().split("\\.");
-                int number = Integer.parseInt(parts[0]) * 10000 + Integer.parseInt(parts[1]) * 100 + Integer.parseInt(parts[2]);
-                if (number <= most) continue;
-                most = number;
-                best = word.toString();
+            for (int kept = 0, n; (n = in.read(part, kept, part.length - kept)) > 0; ) {
+                int end = kept + n;
+                for (int at = 0; at + 12 <= end; at++) {
+                    if (part[at] != 0 || part[at + 1] != '1' || part[at + 3] != '.') continue;
+                    int length = 0;
+                    while (length < 11 && part[at + 1 + length] != 0) length++;
+                    String word = new String(part, at + 1, length, StandardCharsets.ISO_8859_1);
+                    if (!VERSION.matcher(word).matches()) continue;
+                    String[] numbers = word.split("\\.");
+                    int number = Integer.parseInt(numbers[0]) * 10000 + Integer.parseInt(numbers[1]) * 100 + Integer.parseInt(numbers[2]);
+                    if (number <= most) continue;
+                    most = number;
+                    best = word;
+                }
+                kept = Math.min(12, end);  // one may lie across
+                System.arraycopy(part, end - kept, part, 0, kept);
             }
-        } catch (IOException | RuntimeException unknown) {
+        } catch (IOException unknown) {
             // Then it is told without.
         }
         return best;
