@@ -48,9 +48,11 @@ import java.util.zip.ZipFile;
 /** Copies a game file in, looks at it without running any of it, and unpacks its libraries. */
 final class Importer {
     /** Why a game cannot be played, in words for the player. */
-    static final class Refused extends Exception {
+    static class Refused extends Exception {
         Refused(String why) { super(why); }
     }
+    /** Nobody can tell what it was: perhaps one part of a game. */
+    private static final class Damaged extends Refused { Damaged(String why) { super(why); } }
 
     private static final String NARROW = "lib/armeabi", ANDROID = "http://schemas.android.com/apk/res/android";
 
@@ -90,6 +92,12 @@ final class Importer {
         private final File games;
         private final Consumer<String> replacing;
         private final List<Piece> waiting = new ArrayList<>();
+        private final Set<String> stopped = new HashSet<>();
+        private String lost;
+        /** One of the files did not come. Whose it was nobody knows: nothing is put together from the rest, and older copies stay. */
+        void lost(String why) { if (lost == null) lost = why == null ? "it cannot be read" : why; }
+        /** What else the player should hear, though a game was added. */
+        final List<String> refusals = new ArrayList<>();
 
         /** `replacing` hears its package name before a game that is there already gives way to a copy, or gets a part. */
         Batch(Context context, Consumer<String> replacing) {
@@ -119,7 +127,7 @@ final class Importer {
                     copy(source, out, progress);
                     Game.sync(out);
                 }
-                List<String> inside = inside(apk, owner);
+                List<String> inside = inside(apk, owner, games);
                 if (!inside.isEmpty()) return addAll(apk, inside, progress, owner);
                 if (owner != null) {
                     try (FileInputStream in = new FileInputStream(apk)) {
@@ -132,19 +140,27 @@ final class Importer {
                     return null;
                 }
                 return store(context, games, incoming, replacing);
+            } catch (IOException | Damaged e) {
+                lost(e.getMessage());
+                throw e;
             } finally {
                 if (piece == null) delete(incoming);
             }
         }
 
         /** A data file on its own. */
-        Game add(Extra data, InputStream source, Progress progress) throws IOException, Refused { return data.add(context, source, progress); }
+        Game add(Extra data, InputStream source, Progress progress) throws IOException, Refused {
+            String whose = data.whoseOwn(context);
+            if (whose != null && stopped.add(whose)) replacing.accept(whose);  // a game that runs would write its older ones over them
+            return data.add(context, source, progress);
+        }
 
         private Game addAll(File archive, List<String> inside, Progress progress, Game owner) throws IOException, Refused {
             Game last = null, game = owner;
+            List<Piece> outside = new ArrayList<>(waiting);
             List<Game> here = new ArrayList<>();
             Refused first = null;
-            boolean joined = false;
+            boolean joined = false, kept = false;
             try (ZipFile zip = new ZipFile(archive)) {
                 for (String as : inside) {
                     String name = place(as);
@@ -152,11 +168,19 @@ final class Importer {
                     try {
                         if (!game_ && !joined) {  // the data that follows is for a game that must be here by then
                             joined = true;
-                            Game whole = join(false);
-                            if (whole != null) here.add(last = game = whole);
+                            try {
+                                Set<String> own = new HashSet<>();  // others that wait were picked beside this archive
+                                for (Piece one : waiting) if (!outside.contains(one)) own.add(one.name);
+                                for (Game one : join(false)) {
+                                    last = one;
+                                    if (own.contains(one.name)) here.add(game = one);
+                                }
+                            } catch (Refused e) {
+                                if (first == null) first = e;
+                            }
                         }
                         try (InputStream in = zip.getInputStream(zip.getEntry(as))) {
-                            Extra extra = game_ ? null : Extra.of(name);
+                            Extra extra = game_ ? null : known(name, owner, games);
                             if (extra == null && owner != null && !game_) extra = Extra.within(name, owner);
                             if (extra == null && Extra.isLoose(name)) {
                                 if (game == null) continue;  // it was refused
@@ -164,21 +188,30 @@ final class Importer {
                             }
                             for (Game one : here) if (extra == null && !game_) extra = Extra.within(name, one);
                             if (extra == null && !game_) continue;  // it has to do with none of them
-                            Game one = extra != null ? extra.add(context, in, progress) : add(in, progress);
+                            if (extra != null && !here.isEmpty() && extra.isHere(context)) {
+                                kept = true;
+                                continue;
+                            }
+                            Game one = extra != null ? add(extra, in, progress) : add(in, progress);
                             if (one != null) last = one;
                             if (one != null && extra == null) here.add(game = one);
                         }
                     } catch (Refused e) {  // the rest may be fine
                         if (first == null) first = e;
+                        if (e instanceof Damaged) refusals.add(e.getMessage());
+                    } catch (IOException e) {  // one of the game's own files: its data still counts
+                        if (game_ || Extra.of(name) == null || !Extra.of(name).isOwn()) throw e;
+                        refusals.add("A file could not be stored: " + e.getMessage());
                     }
                 }
                 try {
-                    Game whole = joined ? null : join(false);
+                    Game whole = joined ? null : last(join(false));
                     if (whole != null) last = whole;
                 } catch (Refused e) {
                     if (first == null) first = e;
                 }
             }
+            if (kept) refusals.add("Files that the game has saved here already, or fetched, were not replaced by those in the archive.");
             if (last == null && first != null) throw first;
             return last;
         }
@@ -186,41 +219,57 @@ final class Importer {
         boolean waits() { return !waiting.isEmpty(); }
 
         /** Puts together what waits; null when nothing did. */
-        Game join() throws IOException, Refused { return join(true); }
+        Game join() throws IOException, Refused { return last(join(true)); }
+        private static Game last(List<Game> all) { return all.isEmpty() ? null : all.get(all.size() - 1); }
 
         // Not yet at the end, parts whose base has not come go on waiting for it.
-        private Game join(boolean end) throws IOException, Refused {
-            Game last = null;
+        private List<Game> join(boolean end) throws IOException, Refused {
+            List<Game> made = new ArrayList<>();
             Refused first = null;
             while (true) {
                 Piece base = null;
-                for (Piece one : waiting) if (one.part == null) base = one;
+                for (Piece one : waiting) if (one.part == null && (base == null || one.name.equals(base.name) && one.isBetter(base))) base = one;
                 if (base == null && (!end || waiting.isEmpty())) break;
                 String name = base != null ? base.name : waiting.get(0).name;
-                List<Piece> parts = new ArrayList<>();
-                for (Piece one : waiting) if (one != base && one.name.equals(name)) parts.add(one);
+                List<Piece> parts = new ArrayList<>(), twins = new ArrayList<>();
+                for (Piece one : waiting) if (one != base && one.name.equals(name)) (one.part == null ? twins : parts).add(one);
                 waiting.remove(base);
                 waiting.removeAll(parts);
+                waiting.removeAll(twins);
                 try {
-                    last = base != null ? whole(base, parts) : more(name, parts);
+                    made.add(base != null ? whole(base, parts) : more(name, parts));
                 } catch (Refused e) {  // another may be fine
+                    refusals.add(e.getMessage());
                     if (first == null) first = e;
                 } finally {
                     if (base != null) delete(base.folder);
                     for (Piece one : parts) delete(one.folder);
+                    for (Piece one : twins) delete(one.folder);
                 }
             }
-            if (last == null && first != null) throw first;
-            return last;
+            if (made.isEmpty() && first != null) throw first;
+            return made;
         }
 
         private Game whole(Piece base, List<Piece> parts) throws IOException, Refused {
-            if (put(parts, base.version, base.folder) == 0 && base.wants && !base.code) throw new Refused("This game comes in several APK files, and this is only the first. " + ALL);
+            if (lost != null && (base.wants || !parts.isEmpty())) throw new Refused(LOST + lost);
+            Game here = Game.read(new File(games, base.name));
+            if (parts.isEmpty() && here != null && !here.parts().isEmpty()) {  // it would lose the others
+                if (version(here) == base.version) throw new Refused("This is only the first file of " + here.label + ", which is here already with all of its files.");
+                if (base.wants) throw new Refused(FIRST + ALL);
+            }
+            List<Piece> used = put(parts, base.version, base.folder);
+            boolean code = base.code, foreign = false;
+            for (Piece one : used) code |= one.code;
+            for (Piece one : parts) foreign |= one.processor() != null && !used.contains(one);
+            if (!code && foreign) throw new Refused("This game has no code for this phone.");
+            if (!code && base.wants) throw new Refused((used.isEmpty() ? FIRST : "The file with this game's code is missing. ") + ALL);
             return store(context, games, base.folder, replacing);
         }
 
-        // For a game that is here already, as when somebody picks its files one after the other.
+        // For a game that is here already and gets a part more: its big data, or one that was forgotten.
         private Game more(String name, List<Piece> parts) throws IOException, Refused {
+            if (lost != null) throw new Refused(LOST + lost);
             Game game = Game.read(new File(games, name));
             PackageInfo info = game == null ? null : context.getPackageManager().getPackageArchiveInfo(game.apk().getPath(), 0);
             if (info == null) throw new Refused("This is one part of a game that comes in several APK files (" + name + "). " + ALL);
@@ -235,20 +284,25 @@ final class Importer {
                     }
                     to.setReadOnly();
                 }
-                if (put(parts, info.getLongVersionCode(), incoming) == 0) throw new Refused("This part does not belong to the version of " + game.label + " that is here. " + ALL);
+                if (put(parts, info.getLongVersionCode(), incoming).isEmpty()) throw new Refused("This part does not belong to the version of " + game.label + " that is here. " + ALL);
                 return store(context, games, incoming, replacing);
             } finally {
                 delete(incoming);
             }
         }
-        private static final String ALL = "Pick all of its APK files together, or the .apks, .xapk or .zip they came in.";
+        private static final String LOST = "One of the files did not come, so this game was not put together, and an older copy stays as it is: ";
+        private long version(Game game) {
+            PackageInfo info = context.getPackageManager().getPackageArchiveInfo(game.apk().getPath(), 0);
+            return info == null ? -1 : info.getLongVersionCode();
+        }
+        private static final String FIRST = "This game comes in several APK files, and this is only the first. ", ALL = "Pick all of its APK files together, or the .apks, .xapk or .zip they came in.";
 
         /** Those that this phone can use, by the names the store gave them. */
-        private int put(List<Piece> parts, long version, File home) throws IOException {
+        private List<Piece> put(List<Piece> parts, long version, File home) throws IOException {
             File folder = Game.parts(home);
             boolean wide = false;
             for (Piece one : parts) wide |= one.version == version && one.isFor(wide(context));
-            int count = 0;
+            List<Piece> used = new ArrayList<>();
             for (Piece one : parts) {
                 if (one.version != version || one.isForOthers(wide ? wide(context) : NARROW)) continue;
                 boolean better = false;  // tools that cut games make some parts twice, for older and newer Androids
@@ -260,10 +314,10 @@ final class Importer {
                 to.delete();
                 if (!new File(one.folder, "game.apk").renameTo(to)) throw new IOException("the game's parts cannot be stored");
                 to.setReadOnly();
-                count++;
+                used.add(one);
             }
-            if (count > 0) sync(folder);
-            return count;
+            if (!used.isEmpty()) sync(folder);
+            return used;
         }
 
         @Override public void close() {
@@ -349,6 +403,11 @@ final class Importer {
             String last = part.substring(part.lastIndexOf('.') + 1);
             return PROCESSORS.contains(last) ? last : null;
         }
+        /** Of two bases: the newer, and of the same version the one for the newest Android up to this one. */
+        boolean isBetter(Piece other) {
+            boolean fits = least <= Build.VERSION.SDK_INT, others = other.least <= Build.VERSION.SDK_INT;
+            return fits != others ? fits : version != other.version ? version > other.version : least > other.least;
+        }
         /** `kind` begins the folder of a processor's libraries in an APK. */
         boolean isFor(String kind) { return processor() != null && ("lib/" + processor().replace('_', '-') + "/").startsWith(kind.replace('_', '-')); }
         boolean isForOthers(String kind) { return processor() != null && !isFor(kind); }
@@ -396,6 +455,8 @@ final class Importer {
         // A newer copy of a game keeps what it saved. Until the new copy is in
         // place the saves stay where they are.
         File before = new File(games, REPLACED + name);
+        Game old = Game.read(home), fresh = Game.read(incoming);
+        if (old != null && !old.isFlat() && fresh != null && fresh.isFlat()) throw new Refused("This file has none of the game's code, which the copy that is here has. That one stays.");
         if (home.exists()) replacing.accept(name);
         if (home.exists() && !home.renameTo(before)) throw new IOException("the game's older copy is in use");
         if (!incoming.renameTo(home)) {
@@ -413,12 +474,18 @@ final class Importer {
         return Game.read(home);
     }
 
+    // A game's own archive may have folders in it that only look like a headset's: there it counts whether such a game is here.
+    private static Extra known(String name, Game owner, File games) {
+        Extra extra = Extra.of(name);
+        return extra == null || owner == null || extra.isFor(owner, games) ? extra : null;
+    }
+
     // Some of Windows' programs write its own sign between folders.
     private static String place(String name) { return name.replace('\\', '/'); }
 
     /** The games and data files in an archive, games first; empty for a game's own file. */
-    private static List<String> inside(File file, Game owner) {
-        List<String> games = new ArrayList<>(), extras = new ArrayList<>(), loose = new ArrayList<>(), named = new ArrayList<>();
+    private static List<String> inside(File file, Game owner, File games_) {
+        List<String> games = new ArrayList<>(), extras = new ArrayList<>(), others = new ArrayList<>(), loose = new ArrayList<>(), named = new ArrayList<>();
         try (ZipFile zip = new ZipFile(file)) {
             if (zip.getEntry("AndroidManifest.xml") != null) return games;
             for (ZipEntry entry : Collections.list(zip.entries())) {
@@ -426,7 +493,7 @@ final class Importer {
                 // A Mac writes a small twin of each file, with the same ending.
                 if (entry.isDirectory() || name.startsWith("__MACOSX/") || name.substring(name.lastIndexOf('/') + 1).startsWith(".")) continue;
                 if (name.toLowerCase(Locale.ROOT).endsWith(".apk") && !Extra.isData(name)) games.add(as);
-                else if (Extra.of(name) != null) extras.add(as);
+                else if (known(name, owner, games_) != null) (Extra.of(name).isOwn() ? others : extras).add(as);
                 else if (Extra.isLoose(name)) loose.add(as);
                 else if (owner != null && Extra.within(name, owner) != null) extras.add(as);
                 else if (Extra.isNamed(name)) named.add(as);
@@ -436,6 +503,7 @@ final class Importer {
         }
         games = ofOneKind(games);
         if (games.size() == 1 || owner != null || areParts(games)) extras.addAll(loose);  // whose they are is clear
+        extras.addAll(others);
         if (!games.isEmpty()) extras.addAll(named);  // a headset has a game's further files in a folder with its name
         games.addAll(extras);
         return games;
@@ -445,7 +513,7 @@ final class Importer {
     private static List<String> ofOneKind(List<String> games) {
         List<String> parts = new ArrayList<>(), whole = new ArrayList<>();
         for (String one : games) {
-            if (place(one).startsWith("splits/")) parts.add(one);
+            if (place(one).startsWith("splits/") || place(one).startsWith("asset-slices/")) parts.add(one);
             else if (!place(one).startsWith("standalones/") && !place(one).startsWith("instant/")) whole.add(one);
         }
         if (!parts.isEmpty()) return parts;
@@ -505,8 +573,8 @@ final class Importer {
         if (info == null || info.applicationInfo == null) {
             int wanted = needs(packages, apk);
             String known = Archives.why(apk);
-            throw new Refused(wanted > Build.VERSION.SDK_INT ? "This game needs a newer Android than your phone has (API " + wanted + ")." : known != null ? known
-                    : "This is not a game file Android can read. It may be damaged: download it again.");
+            if (wanted > Build.VERSION.SDK_INT) throw new Refused("This game needs a newer Android than your phone has (API " + wanted + ").");
+            throw new Damaged(known != null ? known : "This is not a game file Android can read. It may be damaged: download it again.");
         }
         name(info.applicationInfo, apk, parts);
         return info;
@@ -549,8 +617,9 @@ final class Importer {
 
     private static void describe(Context context, PackageInfo info, File home, String screen, boolean prepared) throws IOException {
         CharSequence label = context.getPackageManager().getApplicationLabel(info.applicationInfo);
+        List<String> helpers = new ArrayList<>(), services = parts(info.services, null, helpers);
         Game.write(home, info.packageName, label.length() == 0 ? info.packageName : label.toString(), screen, info.applicationInfo.className,
-                parts(info.activities, screen), parts(info.services, null), prepared ? Collections.emptyMap() : names(context, info, new File(home, "lib")), wantsExtra(info),
+                parts(info.activities, screen, null), services, helpers, prepared ? Collections.emptyMap() : names(context, info, new File(home, "lib")), wantsExtra(info),
                 libraries(info, wide(context)).containsKey(Names.OLD) || libraries(info, NARROW).containsKey(Names.OLD), asksBroker(info, wide(context)), movesByArms(info), namesShared(info), prepared);
     }
 
@@ -655,13 +724,13 @@ final class Importer {
     // This app has places for so many (Parts): the game's own come before those of the libraries in it.
     private static final String[] LIBRARIES_OF_OTHERS = {"com.google.", "com.android.", "android", "com.facebook.", "com.unity3d.services.", "com.unity3d.ads.",
             "com.applovin.", "com.ironsource.", "com.vungle.", "com.chartboost.", "com.amazon.", "com.onesignal."};
-    private static List<String> parts(ComponentInfo[] all, String without) {
-        List<String> own = new ArrayList<>(), others = new ArrayList<>(), apart = new ArrayList<>();
+    private static List<String> parts(ComponentInfo[] all, String without, List<String> apart) {
+        List<String> own = new ArrayList<>(), others = new ArrayList<>();
         if (all != null) for (ComponentInfo part : all) {
             if (part instanceof ActivityInfo && ((ActivityInfo) part).targetActivity != null) continue;  // another name for one of the others
-            if (part.name.equals(without) || own.contains(part.name) || others.contains(part.name) || apart.contains(part.name)) continue;
-            // Unreal has services that prepare its pictures, each in a process of its own. Without them it does that itself; in the
-            // game's process they would be in its way, as a browser's would. Others set a game up: they come last, if there is a place.
+            if (part.name.equals(without) || own.contains(part.name) || others.contains(part.name) || apart != null && apart.contains(part.name)) continue;
+            // Unreal has services that prepare its pictures, each in a process of its own. Without them it does that itself, and a
+            // browser's need more of them than there are here. Others set a game up, and some end their process when they are done.
             if (part instanceof ServiceInfo && part.processName != null && !part.processName.equals(part.applicationInfo.processName)) {
                 boolean alone = (((ServiceInfo) part).flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0 || part.name.startsWith("com.epicgames.");
                 for (String browser : new String[] {"org.mozilla.", "org.chromium."}) alone |= part.name.startsWith(browser);
@@ -673,7 +742,7 @@ final class Importer {
             (library ? others : own).add(part.name);
         }
         own.addAll(others);
-        own.addAll(apart);
+        if (apart != null) own.addAll(apart);
         return own;
     }
 

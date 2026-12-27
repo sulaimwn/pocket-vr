@@ -33,10 +33,10 @@ final class Extra {
     private static final Pattern PLACE = Pattern.compile("(?:.*/)?obb/([\\w.]+)/" + FILE, Pattern.CASE_INSENSITIVE), INSIDE = Pattern.compile(FILE);
     private static final Pattern LOOSE = Pattern.compile("(?:.*/)?obb/[^/]+", Pattern.CASE_INSENSITIVE);
     // The game's other folder there, for what it saves or fetches: levels, songs, saves from a headset.
-    private static final Pattern OWN = Pattern.compile("(?:.*/)?data/([\\w.]+)/files/" + FILE, Pattern.CASE_INSENSITIVE);
+    private static final Pattern OWN = Pattern.compile("(?:.*?/)?data/([\\w.]+)/files/" + FILE, Pattern.CASE_INSENSITIVE);
     private static final Pattern NAMED = Pattern.compile("(?:.*/)?[a-z_]\\w*(?:\\.\\w+)+/.+", Pattern.CASE_INSENSITIVE);
 
-    private final String name, game;     // its place in the folder, and whose that is, both as the file has them
+    final String name, game;     // its place in the folder, and whose that is, both as the file has them
     private final String kind, version;  // main or another, and the digits after it; null when its name does not say
     private final boolean own;           // it goes to the other folder
 
@@ -53,9 +53,14 @@ final class Extra {
     static Extra of(String name) {
         if (name == null) return null;
         Matcher m = NAME.matcher(last(name)), place = PLACE.matcher(name), own = OWN.matcher(name);
-        if (own.matches()) return new Extra(own.group(2), own.group(1), null, null, true);
         if (m.matches()) return new Extra(plain(name), m.group(3), m.group(1).toLowerCase(Locale.ROOT), m.group(2));
+        if (own.matches() && !(place.matches() && place.start(1) < own.start(1))) return new Extra(own.group(2), own.group(1), null, null, true);
         return place.matches() ? new Extra(place.group(2), place.group(1), null, null) : null;
+    }
+
+    /** The same for a file that is picked: some file apps give its whole path for a name, which says nothing about whose it is. */
+    static Extra picked(String name) {
+        return name == null || name.toLowerCase(Locale.ROOT).endsWith(".apk") ? null : of(name);
     }
 
     /** Anything in such a folder. */
@@ -70,7 +75,7 @@ final class Extra {
     /** One that is known to be for this game. `place` may have folders; null when it is no such name. */
     static Extra of(String place, Game game) {
         Extra own = of(place);
-        if (own != null) return own;
+        if (own != null && !(own.own && !own.game.equalsIgnoreCase(game.name))) return own;  // another app's folder says nothing
         if (isLoose(place)) place = plain(place);
         return INSIDE.matcher(place).matches() ? new Extra(place, game.name, null, null) : null;
     }
@@ -79,9 +84,8 @@ final class Extra {
     static Extra within(String place, Game game) {
         Matcher own = OWN.matcher(place);
         if (own.matches() && own.group(1).equalsIgnoreCase(game.name)) return of(place);
-        String home = "/" + game.name.toLowerCase(Locale.ROOT) + "/";
-        int at = ("/" + place).toLowerCase(Locale.ROOT).indexOf(home);
-        return at < 0 ? null : of(place.substring(at + home.length() - 1), game);
+        Matcher rest = Pattern.compile("(?:.*/)?" + Pattern.quote(game.name) + "/(.+)", Pattern.CASE_INSENSITIVE).matcher(place);
+        return rest.matches() ? of(rest.group(1), game) : null;
     }
 
     /** One with a name of another kind that says its game all the same; null when it says none that is here. */
@@ -213,6 +217,20 @@ final class Extra {
         return longer;
     }
 
+    boolean isOwn() { return own; }
+    /** Whether it may be meant for this game, or for another one that is here. */
+    boolean isFor(Game one, File games) { return !own || game.equalsIgnoreCase(one.name) || new File(games, game).isDirectory(); }
+    /** The game whose own folder it goes to; null for the other folder. */
+    String whoseOwn(Context context) {
+        Game to = own ? target(context) : null;
+        return to == null ? null : to.name;
+    }
+    /** Whether the game has saved or fetched one of this name itself. */
+    boolean isHere(Context context) {
+        String whose = whoseOwn(context);
+        return whose != null && new File(own(context, whose), name).isFile();
+    }
+
     /** Returns the game it was for. */
     Game add(Context context, InputStream source, Importer.Progress progress) throws IOException, Importer.Refused {
         Game to = target(context);
@@ -221,7 +239,9 @@ final class Extra {
         // Games look for exactly their own name.
         File file = new File(folder, kind == null || !to.name.equalsIgnoreCase(game) ? name : kind + "." + (version == null ? "" : version + ".") + to.name + ".obb");
         if (folder == null || !file.getParentFile().isDirectory() && !file.getParentFile().mkdirs()) throw new IOException("the phone's storage cannot be used");
-        File part = new File(own ? new File(folder(context, to.name).getParentFile(), last(name) + HALF).getPath() : file.getPath() + HALF);
+        File halves = folder(context, to.name);  // where clean() finds them
+        if (!halves.isDirectory() && !halves.mkdirs()) throw new IOException("the phone's storage cannot be used");
+        File part = new File(halves, file.getName() + HALF);
         try (FileOutputStream out = new FileOutputStream(part)) {
             Importer.copy(source, out, progress);
             Game.sync(out);
@@ -229,7 +249,11 @@ final class Extra {
             part.delete();
             throw e;
         }
-        if (own && file.isFile()) file.renameTo(new File(file.getPath() + ".before"));  // it may be a save
+        if (own && file.isFile()) {  // it may be a save
+            File before = new File(file.getPath() + ".before");
+            for (int i = 2; before.exists(); i++) before = new File(file.getPath() + ".before" + i);
+            file.renameTo(before);
+        }
         if (!part.renameTo(file)) throw new IOException("the data file cannot be stored");
         if (kind != null && number() != 0 && number() == version(context, to)) {
             tidy(folder);
