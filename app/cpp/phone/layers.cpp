@@ -2,6 +2,7 @@
 #include "phone/layers.h"
 #include "phone/chain.h"
 
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -45,6 +46,13 @@ XrResult left_eye(const XrCompositionLayerProjection& layer, const LayerContext&
   // Where it was drawn from does not matter for itself: it is only looked towards.
   if (!is_real(view.pose.orientation) || !is_real(view.fov.angleLeft, view.fov.angleRight, view.fov.angleUp, view.fov.angleDown)) return XR_ERROR_POSE_INVALID;
   return XR_SUCCESS;
+}
+// Whether a layer is laid under those before it: it only fills what they let through. Meta's Spatial SDK gives the room last, like this.
+bool goes_below(const XrCompositionLayerBaseHeader* header) {
+  for (auto* item = header ? static_cast<const XrBaseInStructure*>(header->next) : nullptr; leads_on(item); item = item->next)
+    if (item->type == XR_TYPE_COMPOSITION_LAYER_ALPHA_BLEND_FB)
+      return reinterpret_cast<const XrCompositionLayerAlphaBlendFB*>(item)->srcFactorColor == XR_BLEND_FACTOR_ONE_MINUS_DST_ALPHA_FB;
+  return false;
 }
 }  // namespace
 
@@ -242,7 +250,10 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
   // A layer that cannot be shown costs itself, not the frame. Meta's plug-in, which most of Unity's and Unreal's games have, never gets
   // over a frame that was refused: it shows no picture again. Khronos' exam wants to be told of each.
   for (std::uint32_t i = 0; i < info.layerCount; ++i) {
+    std::vector<Draw> above;
+    if (context.alpha_blend && goes_below(info.layers[i])) above.swap(out);  // as if it came first
     const auto result = add(info.layers[i]);
+    out.insert(out.end(), std::make_move_iterator(above.begin()), std::make_move_iterator(above.end()));
     if (XR_SUCCEEDED(result)) continue;
     if (context.exact) return result;
     [[clang::no_destroy]] static std::set<std::pair<int, int>> told;  // each kind and reason once

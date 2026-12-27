@@ -724,6 +724,16 @@ char layers_wanted() {
   }();
   return wanted;
 }
+std::string chained_to(const XrCompositionLayerBaseHeader& layer) {
+  std::string out;
+  for (auto* item = static_cast<const XrBaseInStructure*>(layer.next); leads_on(item); item = item->next) {
+    out += " +" + std::to_string(int(item->type));
+    if (item->type != XR_TYPE_COMPOSITION_LAYER_ALPHA_BLEND_FB) continue;
+    const auto& mix = *reinterpret_cast<const XrCompositionLayerAlphaBlendFB*>(item);
+    for (const auto factor : {mix.srcFactorColor, mix.dstFactorColor, mix.srcFactorAlpha, mix.dstFactorAlpha}) out += "/" + std::to_string(int(factor));
+  }
+  return out;
+}
 void describe(const XrFrameEndInfo& info, const LayerContext& context, const std::vector<Draw>& draws) {
   static std::int64_t next = 0;
   if (layers_wanted() == '0' || now_ns() < next) return;
@@ -737,8 +747,7 @@ void describe(const XrFrameEndInfo& info, const LayerContext& context, const std
     const bool known = context.space(layer.space, space);
     const auto at = compose(space, pose);
     const auto chain = get<Swapchain>(part.swapchain);
-    std::string more;
-    for (auto* item = static_cast<const XrBaseInStructure*>(layer.next); leads_on(item); item = item->next) more += " +" + std::to_string(int(item->type));
+    const auto more = chained_to(layer);
     PHONE_LOG("  %u %s, flags %llx%s, at %.2f %.2f %.2f%s turned %.2f %.2f %.2f %.2f, %.2f x %.2f; %d,%d %dx%d of %ux%ux%u, format 0x%llx, picture %u%s", i, kind,
               static_cast<unsigned long long>(layer.layerFlags), more.c_str(), at.position.x, at.position.y, at.position.z, known ? "" : " (unknown)", at.orientation.x,
               at.orientation.y, at.orientation.z, at.orientation.w, width, height, part.imageRect.offset.x, part.imageRect.offset.y, part.imageRect.extent.width,
@@ -758,7 +767,7 @@ void describe(const XrFrameEndInfo& info, const LayerContext& context, const std
       const auto& layer = reinterpret_cast<const XrCompositionLayerCylinderKHR&>(header);
       tell(i, "cylinder", header, layer.subImage, layer.pose, layer.radius, layer.centralAngle);
     } else {
-      PHONE_LOG("  %u type %d, flags %llx", i, int(header.type), static_cast<unsigned long long>(header.layerFlags));
+      PHONE_LOG("  %u type %d, flags %llx%s", i, int(header.type), static_cast<unsigned long long>(header.layerFlags), chained_to(header).c_str());
     }
   }
   for (const auto& draw : draws)
