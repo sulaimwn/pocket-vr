@@ -21,7 +21,7 @@ namespace {
 using namespace flat::phone;
 JavaVM* g_vm = nullptr;
 jclass g_class = nullptr;
-jmethodID g_vibrate_method = nullptr, g_refused_method = nullptr;
+jmethodID g_vibrate_method = nullptr, g_refused_method = nullptr, g_outlives_method = nullptr;
 
 // A thread that was made known to Java here is forgotten when it ends.
 struct Known {
@@ -61,6 +61,15 @@ JNIEnv* java_env() {
   if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return nullptr;
   thread_local const Known known;
   return env;
+}
+
+bool outlives(bool can) {
+  auto* env = java_env();
+  if (!env || !g_outlives_method || env->ExceptionCheck()) return false;
+  const bool goes_on = env->CallStaticBooleanMethod(g_class, g_outlives_method, jboolean(can));
+  if (!env->ExceptionCheck()) return goes_on;
+  env->ExceptionClear();
+  return false;
 }
 
 // Everything drawn on it is taken and let go: whoever draws would wait for ever otherwise.
@@ -110,6 +119,8 @@ NATIVE(void, start)(JNIEnv* env, jclass type, jint width, jint height) {
   g_refused_method = env->GetStaticMethodID(type, "refused", "(Ljava/lang/String;)V");
   if (env->ExceptionCheck()) env->ExceptionClear();
   else set_refused(java_refused);
+  g_outlives_method = env->GetStaticMethodID(type, "outlives", "(Z)Z");
+  if (env->ExceptionCheck()) env->ExceptionClear();
   set_view_size(std::uint32_t(width), std::uint32_t(height));
   if (height > 0) rig().set_aspect(float(width) / float(height));
   PHONE_LOG("phone runtime ready, %dx%d for each eye", width, height);

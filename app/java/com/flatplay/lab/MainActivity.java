@@ -104,12 +104,17 @@ public final class MainActivity extends Activity {
 
     // A game that starts itself anew, with what it hands to its next start (GameContext).
     static final String ANEW = "com.flatplay.lab.anew";
+    /** The screen of the game's that its new process begins with, when it is not the first one. */
+    static final String SCREEN = "com.flatplay.lab.screen";
     private static Bundle handed;
+    private static String place;
     private void anew(Intent intent) {
         Bundle own;
+        String type;
         try {
             if (!intent.hasExtra(ANEW)) return;
             own = intent.getBundleExtra(ANEW);
+            type = intent.getStringExtra(SCREEN);
         } catch (RuntimeException foreign) {
             return;  // anybody may call this screen, with things in it that this app does not know: until Android 12 one question unpacks them all
         }
@@ -124,6 +129,7 @@ public final class MainActivity extends Activity {
             return;
         }
         handed = own;
+        place = type == null ? null : Parts.placeOfScreen(game, type);
         open(game, false, true);
     }
     private static final List<Long> ANEWS = new ArrayList<>();
@@ -690,9 +696,10 @@ public final class MainActivity extends Activity {
     }
 
     private void start() {
-        Intent game = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        Intent game = new Intent().setClassName(this, place != null ? place : Parts.START).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         if (handed != null) game.putExtra(ANEW, handed);
         handed = null;
+        place = null;
         Running.ask(getDataDir());
         startActivity(game);
         watch(getApplicationContext(), ++starts, System.currentTimeMillis(), 15, 0);

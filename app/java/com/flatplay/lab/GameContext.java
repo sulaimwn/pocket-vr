@@ -129,6 +129,12 @@ final class GameContext extends ContextWrapper {
 
     static PackageInfo about() { return about; }
 
+    /** The process that this screen of the game's would have, "" for the game's main one. */
+    static String processOf(String type) {
+        ActivityInfo info = type == null ? null : screen(type);
+        return info == null || inItsProcess(info) ? "" : info.processName;
+    }
+
     /** Not one that the game's manifest gives a process of its own. */
     static boolean inItsProcess(ComponentInfo part) { return part.processName == null || part.processName.equals(process); }
 
@@ -197,7 +203,9 @@ final class GameContext extends ContextWrapper {
         ActivityInfo info = screen(ClassMaker.parent(to.getClassName()));
         if (info == null) return intent;
         if (!inItsProcess(info) && startsAnew(intent, info)) return anew(intent);
-        String type = info.targetActivity != null ? info.targetActivity : info.name, place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
+        String type = info.targetActivity != null ? info.targetActivity : info.name;
+        if (PhoneScreen.isOver(processOf(type))) return anew(intent, type);
+        String place = Parts.placeOfScreen(game, type), wrong = Children.wrong(game, type);
         if (place == null || wrong != null) {
             Report.step("screen " + type + " cannot be opened: " + (wrong != null ? wrong : "there are too many"));
             return intent;
@@ -263,6 +271,15 @@ final class GameContext extends ContextWrapper {
             if (held instanceof List && !((List<?>) held).isEmpty()) held = ((List<?>) held).get(0);
             if (held instanceof Intent && ((Intent) held).getExtras() != null) handed = ((Intent) held).getExtras();
         }
+        return library(handed);
+    }
+    /** A new process that begins with this screen of the game's, and what came with the call for it. */
+    static Intent anew(Intent intent, String type) {
+        Report.step("the game goes on in a new process, with " + type);
+        Bundle with = intent.getExtras();
+        return library(with == null ? new Bundle() : with).putExtra(MainActivity.SCREEN, type);
+    }
+    private static Intent library(Bundle handed) {
         Running.anew(current.getBaseContext().getDataDir());
         return new Intent().setClassName(ours, MainActivity.class.getName()).putExtra(MainActivity.ANEW, handed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }

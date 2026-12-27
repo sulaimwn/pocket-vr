@@ -31,7 +31,7 @@ W=$OUT/demo-unity; rm -rf "$W"; mkdir -p "$W"/{classes,dex,made,lib/$ABI}
 "$BT/aapt2" link -I "$JAR" --manifest demo/unity/AndroidManifest.xml --java "$W/made" -o "$W/u.apk" "$W/res.zip"
 javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find demo/unity/java "$W/made" -name '*.java')
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
-"$STRIP" -o "$W/lib/$ABI/libphonegame.so" "$OUT/native/demo-gles/libphonegame.so"; "$STRIP" -o "$W/lib/$ABI/libnsdk.so" "$OUT/native/demo-unity/libnsdk.so"
+"$STRIP" -o "$W/lib/$ABI/libphonegame.so" "$OUT/native/demo-gles/libphonegame.so"; for lib in nsdk word; do "$STRIP" -o "$W/lib/$ABI/lib$lib.so" "$OUT/native/demo-unity/lib$lib.so"; done
 (cd "$W/dex" && zip -q ../u.apk classes.dex); (cd "$W" && zip -q -r u.apk lib); finish "$W/u.apk" "$OUT/demo-unity.apk"
 
 # The same as a store hands it out: cut into a base without code for any processor, this one's, big data, and what is another phone's.

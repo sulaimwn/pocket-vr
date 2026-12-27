@@ -351,6 +351,14 @@ def unity(apk):
     sh("setprop debug.flatdemo.do restart"); orders(open="com.flatplay.demo.unity")
     if not until(r"FlatDemo *: started anew with a word for the next time", 90): bad.append("unity-anew: it did not start itself anew"); shot("unity-anew")
     keep("unity-anew")
+    # A set-up in a process of its own outlives the end of the game's first one, which begins anew afterwards (PhoneScreen.outlives).
+    for how, place in (("setup", "used"), ("setup-exit", "new")):
+        sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
+        orders(open="com.flatplay.demo.unity")
+        if not until(r"FlatDemo *: started anew with after the set-up", 90): bad.append(f"unity-{how}: the game did not begin after its set-up"); shot(f"unity-{how}")
+        for line in (f"the set-up is still there, in a {place} process", "the game begins in a new process"):
+            if line not in log(): bad.append(f'unity-{how}: nothing says "{line}"')
+        keep(f"unity-{how}")
     for how in ("quit", "leave"):  # before there is a screen, and with the first one
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity"); time.sleep(12)
@@ -359,6 +367,17 @@ def unity(apk):
         if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append(f"unity-{how}: the library does not say why it is back")
         shot(f"unity-{how}"); keep(f"unity-{how}")
     sh("setprop debug.flatdemo.do ''")
+
+
+def mod(apk):
+    """A mod made with Frida does in here what it does in an installed game (tests/mod/mod.js)."""
+    sh(f"am force-stop {APP}; appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
+    orders(add=push(apk), open="com.flatplay.demo.unity")
+    if not until(r"FlatMod *: \d+ held, \d+ failed|>>> \S*flatplay\S* <<<", 60): bad.append(f"{apk.stem}: the mod says nothing")
+    text = keep(apk.stem)
+    for line in re.findall(r"FlatMod *: (FAILED .*)", text): bad.append(f"{apk.stem}: {line}")
+    if "its word: changed by a mod, before: as its maker wrote it, its number: 8" not in text: bad.append(f"{apk.stem}: the mod changed nothing in the game")
+    shot(apk.stem)
 
 
 def parts(apks):
@@ -571,7 +590,7 @@ def games(names):
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
-p.add_argument("--unity", type=Path); p.add_argument("--parts", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
+p.add_argument("--mod", type=Path, action="append", default=[]); p.add_argument("--unity", type=Path); p.add_argument("--parts", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
 p.add_argument("--angle", action="store_true"); p.add_argument("--arm", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
@@ -598,6 +617,7 @@ if args.demo:
     if not args.arm: screens()  # that one's screen does not turn back
 if args.unity: unity(args.unity)
 if args.parts: parts(args.parts)
+for apk in args.mod: mod(apk)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
 if args.quake and android > 30: quake(args.quake)
 if args.before: updated(*args.before, args.unity)

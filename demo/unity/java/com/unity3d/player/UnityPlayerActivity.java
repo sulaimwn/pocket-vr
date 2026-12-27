@@ -176,6 +176,11 @@ public class UnityPlayerActivity extends Activity {
             }
             return true;
         });
+        check("what a mod changes", () -> {
+            System.loadLibrary("word");
+            Log.i("FlatDemo", "its word: " + Start.word() + ", its number: " + Start.number());
+            return true;
+        });
         check("the headset's own library", () -> {
             System.loadLibrary("nsdk");
             return sound() == -1;

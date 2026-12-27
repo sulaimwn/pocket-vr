@@ -3,6 +3,7 @@
 
 #include <android/dlext.h>
 #include <sys/mman.h>
+#include <signal.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
 
@@ -157,6 +158,11 @@ void adapt_game(const char* folder) {
 
 #if defined(__LP64__) && FLAT_LAB
 namespace {
+int ended_by_game(pid_t who, int signal) { return who == getpid() && signal == SIGKILL && outlives(true) ? 0 : ::kill(who, signal); }
+void left_by_game(int with) {  // whoever calls this counts on not coming back
+  outlives(false);
+  ::_exit(with);
+}
 void* load_and_adapt(const char* name, int flags, const android_dlextinfo* how) {
   char room[PATH_MAX];  // Java may have looked for the library at its place on a headset, and found it (adapt_java_paths)
   auto* const library = android_dlopen_ext(own_place(name, room, sizeof(room)), flags, how);  // it says itself for whom that is
@@ -174,6 +180,11 @@ void adapt_android() {
     // Java's files, where until Android 14 the third opened a zip, and then those that Java code comes from.
     for (const std::string_view one : {"libjavacore.so", "libopenjdk.so", "libopenjdkjvm.so", "libart.so", "libartbase.so", "libdexfile.so", "libziparchive.so"})
       if (name == one) adapt_java_paths(GameLibrary::read(*info, name));
+    if (name == "libandroid_runtime.so") {  // Process.killProcess and System.exit
+      const auto library = GameLibrary::read(*info, name);
+      library.replace("kill", reinterpret_cast<void*>(&::kill), reinterpret_cast<void*>(&ended_by_game));
+      library.replace("_exit", reinterpret_cast<void*>(&::_exit), reinterpret_cast<void*>(&left_by_game));
+    }
     if (name == "libnativeloader.so") GameLibrary::read(*info, name).replace("android_dlopen_ext", reinterpret_cast<void*>(&android_dlopen_ext), reinterpret_cast<void*>(&load_and_adapt));
     return 0;
   }, nullptr);

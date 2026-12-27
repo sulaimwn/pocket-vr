@@ -56,6 +56,15 @@ final class PhoneRuntime {
         String name = request.toLowerCase(java.util.Locale.ROOT);
         if (name.startsWith("entitlement")) Report.step(ASKED_IF_BOUGHT);
     }
+    /** The game is about to end its process, which can go on instead or not (imports.cpp). True when it does. */
+    static boolean outlives(boolean can) {
+        try {
+            return PhoneScreen.outlives(can);
+        } catch (RuntimeException e) {
+            Report.failure("the game's other screen is lost", e);
+            return false;
+        }
+    }
     static final String ASKED_IF_BOUGHT = "the game asked Meta whether it was bought";
 
     static native void start(int width, int height);

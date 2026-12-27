@@ -41,6 +41,8 @@ void adapt_game(const char* folder = nullptr);
 // what the game's Java code or a native activity asks for. What that loads is made fit before anything calls it; only its global objects are
 // made earlier.
 void adapt_android();
+// The game's Java code is about to end the process. True when it goes on instead, if it can (PhoneScreen.java, jni.cpp).
+bool outlives(bool can);
 
 // Whether this is an emulator that runs ARM programs through a layer.
 bool through_a_layer();

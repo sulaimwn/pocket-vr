@@ -88,3 +88,5 @@ set_target_properties(demo_vrapi PROPERTIES OUTPUT_NAME phonegame LIBRARY_OUTPUT
 add_library(demo_nsdk SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../../demo/nsdk.cpp)
 target_link_libraries(demo_nsdk PRIVATE hzos_absent)
 set_target_properties(demo_nsdk PROPERTIES OUTPUT_NAME nsdk LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/demo-unity)
+add_library(demo_word SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../../demo/word.cpp)
+set_target_properties(demo_word PROPERTIES OUTPUT_NAME word LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/demo-unity)
