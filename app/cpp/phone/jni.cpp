@@ -129,11 +129,12 @@ NATIVE(void, homes)(JNIEnv* env, jclass, jstring package, jstring outside, jstri
   set_save_folder(text(data) + "/files/meta_saves");
   set_homes({text(package), text(outside), text(data), text(libraries), bool(unreal)});
   set_age(age);
-  seal_code(android_get_device_api_level() >= 34 && age < 34);
+  allow_own_code(age < 34);
   show_load(age < 26);
   spare_openssl();
   adapt_android();
 }
+NATIVE(void, ahead)(JNIEnv*, jclass) { lead_ahead(); }
 NATIVE(void, keep)(JNIEnv* env, jclass, jstring file) {
   const char* text = env->GetStringUTFChars(file, nullptr);
   if (text) keep_marks_in(text);

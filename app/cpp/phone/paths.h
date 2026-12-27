@@ -28,11 +28,13 @@ bool moved_path(const GameHomes&, const char* path, char* out, std::size_t room)
 // The same for one path, once the homes are known: `room` is where it goes if it leads elsewhere.
 const char* own_place(const char* path, char* room, std::size_t size);
 
-// Android 14 loads no code from a file that can still be written to, into a program as new as this one. Older games write some into their
-// own folder and load it: Google's Firebase does in every Unity game that has it from before the end of 2023. Such a file is closed to
-// writing as soon as it is open, which whoever opened it does not notice, and opened again to whoever writes it anew.
-void seal_code(bool);
-bool is_code(const GameHomes&, const char* path);
+// Since Android 14 a program as new as this one gets no Java code out of a file that it could still write to. Older games write such files
+// themselves and load them: Google's Firebase does in every Unity game that has it from before the end of 2023, and so do mods. Android asks
+// the file system one question first (libart.so, DexFile_openDexFileNative; the same in Android 14 to 17). For a game that is older than the
+// rule, and files in this app's own folders, where on those Androids nobody else writes, it hears no.
+void allow_own_code(bool);
+void adapt_code_loader(const GameLibrary&);
+bool is_own(const GameHomes&, const char* path);
 
 // Since Android 8 no app may read /proc/stat, which says how busy the processors are. Programs from before that did not expect a no: Node's
 // os.cpus() has nothing then, and a WebXR browser stops there. For a game as old as that the name leads to a page of our own.
@@ -41,6 +43,11 @@ std::string processors_load(long long hundredths, int processors);  // since the
 
 // Has the library's calls for files go through that. A font that the phone does not have leads to its plain one.
 void adapt_paths(const GameLibrary&);
-// The same for the two libraries behind Java's own files: a game's Java half writes such places by hand as well.
+// The same for Android's libraries behind Java's own files and Java code: a game's Java half writes such places by hand as well.
 void adapt_java_paths(const GameLibrary&);
+
+// All this comes when a library is loaded, before anything calls it. A few are at work while Android still loads them: Frida, which mods are
+// made with, runs the mod's script then. A game that has one in it gets a library of ours first (ahead.cpp), whose calls for files Android
+// puts before its own ones for all that comes later.
+void lead_ahead();
 }  // namespace flat::phone

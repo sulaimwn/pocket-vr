@@ -61,6 +61,9 @@ target_link_options(vrapi PRIVATE -Wl,--version-script=${made}/vrapi.map -Wl,--n
 target_link_libraries(vrapi PRIVATE ${made}/libunwind_shown.a openxr_loader)
 
 add_library(absent SHARED phone/absent.cpp)
+add_library(ahead SHARED phone/ahead.cpp)
+target_include_directories(ahead PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_options(ahead PRIVATE -Wl,-z,global)
 # It goes by the headset's own name inside, and by another as a file: games that only look whether that one is there go without.
 add_library(hzos_absent SHARED phone/hzos.cpp)
 target_link_options(hzos_absent PRIVATE -Wl,-soname,libhzos.meta.so -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/phone/hzos.map)

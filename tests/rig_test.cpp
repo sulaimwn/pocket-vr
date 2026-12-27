@@ -1807,14 +1807,19 @@ TEST_CASE("a place on a headset written by hand leads to the game's own folder")
   CHECK(led(("/sdcard/Android/obb/com.maker.game/" + std::string(120, 'x')).c_str()).empty());  // too long for its new place
 }
 
-TEST_CASE("code that a game writes into its own folder is told from its other files") {
+TEST_CASE("files in the app's own folders are told from others") {
   const GameHomes homes{"com.maker.game", "/out/games/com.maker.game", "/data/user/0/app/games/com.maker.game/data", "/data/user/0/app/games/com.maker.game/lib"};
-  for (const char* code : {"/data/user/0/app/games/com.maker.game/data/cache/app_resources_lib.jar", "/data/data/app/games/com.maker.game/data/files/x.dex"}) CHECK(is_code(homes, code));
-  for (const char* other : {"/data/user/0/app/games/com.maker.game/data/files/save.dat", "/data/user/0/app/games/com.maker.game/game.apk", "/data/user/0/app/games/com.maker.game/database/x.jar",
-                            "/out/games/com.maker.game/files/x.jar", "x.jar", ""})
-    CHECK_FALSE(is_code(homes, other));
-  CHECK_FALSE(is_code(homes, nullptr));
-  CHECK_FALSE(is_code({}, "/x.jar"));
+  for (const char* own : {"/data/user/0/app/games/com.maker.game/data/cache/app_resources_lib.jar", "/data/data/app/games/com.maker.game/data/files/x.dex", "/data/data/app/made123.dex",
+                          "/out/games/com.maker.game/files/mod.dex"})
+    CHECK(is_own(homes, own));
+  for (const char* other : {"/data/user/10/app/games/com.maker.game/data/files/x.dex", "/data/user/0/app2/x.jar", "/data/user/0", "/data/user/", "/data/data/", "/data/local/tmp/x.dex",
+                            "/out/games/com.maker.game2/files/x.jar", "/out/games/com.maker.game", "x.jar", ""})
+    CHECK_FALSE(is_own(homes, other));
+  CHECK_FALSE(is_own(homes, nullptr));
+  CHECK_FALSE(is_own({}, "/x.jar"));
+  CHECK_FALSE(is_own({}, "/data/data/app/x.jar"));
+  // A phone's second user has a folder of its own.
+  CHECK(is_own({"com.maker.game", "", "/data/user/150/app/games/com.maker.game/data", ""}, "/data/user/150/app/x.dex"));
 
   // How busy the processors are, as the phone's own page says it: the sum first, then each.
   std::istringstream load(processors_load(12'345, 8));

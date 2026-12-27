@@ -63,6 +63,8 @@ final class PhoneRuntime {
     static native void loaded(String folder);
     /** The game's name, where its folders are that it may look for as on a headset (paths.h), and which Android it was made for (old_rules.h). */
     static native void homes(String game, String outside, String data, String libraries, boolean unreal, int age);
+    /** What is loaded from here on has its calls for files led from its first line (paths.h). */
+    static native void ahead();
     /** Where the places a game marks in the room are kept with its saves. */
     static native void keep(String file);
     /** The function that finds those of Meta's Platform SDK (platform.h). */

@@ -52,7 +52,7 @@ java tools/PassingPackages.java "$JAR" "$W/made/PassingPackages.java"
 javac -Xlint:-options -source 17 -target 17 -cp "$JAR" -d "$W/classes" $(find app/java "$W/made" -name '*.java')
 java tools/NewerTypes.java "$(dirname "$JAR")/data/api-versions.xml" 29 "$JAR" "$W/classes" "$W/newer"
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W/dex" $(find "$W/classes" "$W/newer" -name '*.class')
-cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libabsent.so libhzos_absent.so; do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
+cp "$OUT/demo-vulkan.apk" "$W/assets/demo.apk"; for lib in libopenxr_loader.so libvrapi.so libabsent.so libhzos_absent.so $([ "${LAB:-1}" = 1 ] && echo libahead.so); do "$STRIP" -o "$W/lib/$ABI/$lib" "$OUT/native/$lib"; done
 [ -z "${TRANSLATOR:-}" ] || cp "$TRANSLATOR"/*.so "$W/lib/$ABI/"
 { # What the app shows as its licences: its own, and those of the parts it is built with.
   echo "Pocket VR is free software under the GNU General Public License, version 3 or later. The text of the licence is below."

@@ -170,8 +170,10 @@ void adapt_android() {
 #if defined(__LP64__) && FLAT_LAB
   dl_iterate_phdr([](dl_phdr_info* info, std::size_t, void*) {
     const std::string_view path = info->dlpi_name ? info->dlpi_name : "", name = path.substr(path.rfind('/') + 1);
-    // Until Android 14 a zip was opened by the last of them.
-    if (name == "libjavacore.so" || name == "libopenjdk.so" || name == "libopenjdkjvm.so") adapt_java_paths(GameLibrary::read(*info, name));
+    if (name == "libart.so") adapt_code_loader(GameLibrary::read(*info, name));
+    // Java's files, where until Android 14 the third opened a zip, and then those that Java code comes from.
+    for (const std::string_view one : {"libjavacore.so", "libopenjdk.so", "libopenjdkjvm.so", "libart.so", "libartbase.so", "libdexfile.so", "libziparchive.so"})
+      if (name == one) adapt_java_paths(GameLibrary::read(*info, name));
     if (name == "libnativeloader.so") GameLibrary::read(*info, name).replace("android_dlopen_ext", reinterpret_cast<void*>(&android_dlopen_ext), reinterpret_cast<void*>(&load_and_adapt));
     return 0;
   }, nullptr);

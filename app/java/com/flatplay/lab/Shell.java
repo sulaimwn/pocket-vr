@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ProviderInfo;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -28,6 +29,22 @@ import java.util.WeakHashMap;
  */
 public final class Shell {
     private Shell() {}
+
+    /** Before the application of a game with a mod in it, whose script looks for its files with its first line. The rest comes when more is
+     *  known of the game (PhoneScreen.homes). */
+    public static void first(File data) {
+        Game game = Game.selected(data);
+        if (game == null || game.prepared) return;
+        try {
+            System.loadLibrary("openxr_loader");
+            File outside = new File(Environment.getExternalStorageDirectory(), "Android/data/" + data.getName() + "/files/games/" + game.name);
+            PhoneRuntime.homes(game.name, outside.getPath(), game.data().getPath(), game.libraries().getPath(), false, Build.VERSION_CODES.Q);
+            PhoneRuntime.loaded(game.libraries().getPath());
+            PhoneRuntime.ahead();
+        } catch (UnsatisfiedLinkError e) {
+            Report.step("the mod begins before its files are found: " + e.getMessage());
+        }
+    }
 
     // --- The application: the first of the game's code to run ---------------------------
     /** Opens the game: from here on it sees itself. */

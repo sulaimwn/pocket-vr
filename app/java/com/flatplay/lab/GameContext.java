@@ -380,6 +380,8 @@ final class GameContext extends ContextWrapper {
                     || type.equals("android.content.ComponentName")
                     || type.startsWith("java.") || type.startsWith("jdk.") || type.startsWith("sun.") || type.startsWith("dalvik.") || type.startsWith("libcore."))
                 continue;
+            // Nor is it Android when a method of its class is native: a mod has put one of its own there (Frida), and asks from that.
+            if (f.isNativeMethod()) return false;
             // The game's native code speaks through the first; the others name the game's own parts and files.
             if (type.equals("android.app.NativeActivity") || type.equals("android.content.Intent") || type.startsWith("android.preference.")
                     || type.equals("android.app.Activity") && f.getMethodName().equals("getLocalClassName")) return false;

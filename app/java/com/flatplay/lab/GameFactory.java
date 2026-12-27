@@ -24,6 +24,7 @@ import dalvik.system.PathClassLoader;
  */
 public final class GameFactory extends AppComponentFactory {
     private static Game game;
+    private static File data;
     static boolean repeated;  // Android wants to open a game again that has just ended by itself (GameActivity)
 
     @Override
@@ -31,7 +32,7 @@ public final class GameFactory extends AppComponentFactory {
         String process = Application.getProcessName();
         boolean helper = process.endsWith(Game.HELPER);  // of the game that runs already
         if (!helper && !process.endsWith(Game.PROCESS)) return ours;
-        File data = new File(app.dataDir);
+        data = new File(app.dataDir);
         if (helper) Report.resume(data);
         else {
             repeated = Running.repeats(data);
@@ -67,6 +68,11 @@ public final class GameFactory extends AppComponentFactory {
     public Application instantiateApplication(ClassLoader loader, String name)
             throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         if (game == null) return super.instantiateApplication(loader, name);
+        if (game.carriesFrida()) try {
+            Class.forName(Shell.class.getName(), true, loader).getMethod("first", File.class).invoke(null, data);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            Report.failure("the game's mod begins before its files are found", e);
+        }
         String wrong = Children.wrong(game, game.application);
         if (wrong == null) {
             try {
