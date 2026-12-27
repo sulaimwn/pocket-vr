@@ -150,6 +150,15 @@ final class GamePackages extends PassingPackages {
         if ("com.oculus.feature.PASSTHROUGH".equals(name) && about.reqFeatures != null) for (FeatureInfo f : about.reqFeatures) if (name.equals(f.name)) return true;
         return false;
     }
+    /** Android answers this only to apps whose manifest names that permission, as the game's own may, and ends any other with an error. */
+    @Override public boolean canRequestPackageInstalls() {
+        try {
+            return super.canRequestPackageInstalls();
+        } catch (SecurityException notNamed) {
+            return false;
+        }
+    }
+
     @Override public boolean hasSystemFeature(String name) { return HAS.containsKey(name) || names(name) || super.hasSystemFeature(name); }
     @Override public boolean hasSystemFeature(String name, int version) {
         Integer has = HAS.get(name);
