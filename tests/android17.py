@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""The test game on Android 17, by its log alone. The emulator of that Android brings its own system down as soon as anybody reads the
+screen, and its list of recent apps does that by itself, half a second after a game comes up: so each case gets several tries.
+
+  android17.py pocket-vr-x86_64.apk demo-unity-x86_64.apk out/ [demo-with-a-mod.apk ...]
+
+It opens the test game as it is made, lets it end its process as set-ups do, and opens it with mods in it (tests/mod).
+"""
+import re, subprocess, sys, time
+from pathlib import Path
+
+APP, GAME, DROP = "com.flatplay.lab", "com.flatplay.demo.unity", "/data/local/tmp/flat"
+TRIES = 5
+app, game, out, *mods = map(Path, sys.argv[1:])
+out.mkdir(exist_ok=True)
+bad: list[str] = []
+
+
+def adb(*a):
+    try: return subprocess.run(["adb", *map(str, a)], capture_output=True, timeout=200).stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+    except subprocess.TimeoutExpired: return ""
+
+
+def sh(command): return adb("shell", command)
+
+
+def calm():
+    """Waits until the system is up and has not been started anew for a while."""
+    same, last = 0, []
+    for _ in range(60):
+        now = sh("pidof surfaceflinger; pidof system_server; getprop sys.boot_completed").split()
+        same, last = (same + 1 if now == last and len(now) == 3 else 0), now
+        if same == 4: return
+        time.sleep(5)
+    raise SystemExit("Android does not come to rest")
+
+
+def play(name, apk, wanted, does=""):
+    """Opens the game until its log has all that is wanted."""
+    for turn in range(1, TRIES + 1):
+        calm()
+        sh(f"am force-stop {APP}; setprop debug.flatdemo.do '{does}'; mkdir -p {DROP}; chmod 755 {DROP}")
+        adb("push", apk, f"{DROP}/game.apk"); sh(f"chmod 644 {DROP}/game.apk"); time.sleep(2)
+        adb("logcat", "-c"); sh(f"am start -n {APP}/.Orders --es add {DROP}/game.apk --es open {GAME}")
+        end, text = time.monotonic() + 50, ""
+        while time.monotonic() < end:
+            time.sleep(3)
+            text = adb("logcat", "-d", "-v", "threadtime") or text
+            missing = [w for w in wanted if not re.search(w, text)]
+            if not missing or f">>> {APP}:game <<<" in text or "FATAL EXCEPTION IN SYSTEM PROCESS" in text: break
+        (out / f"{name}-{turn}.txt").write_text(text, encoding="utf-8")
+        missing = [w for w in wanted if not re.search(w, text)]
+        print(f"{name}, try {turn}: " + ("all there" if not missing else f"not there: {missing}"), flush=True)
+        for line in re.findall(r" (?:FlatMod|FlatDemo) *: (.*)", text): print("    ", line[:200])
+        if not missing: break
+    else: bad.append(f"{name}: never there: {missing}")
+    sh(f"am force-stop {APP}; setprop debug.flatdemo.do ''")
+    # What the system's own end breaks is not the game's doing.
+    for line in re.findall(r" (?:FlatMod|FlatDemo) *: (FAILED .*)", text):
+        if not re.search(r"Dead(System|Object)", line): bad.append(f"{name}: {line}")
+
+
+# With bars instead of gestures there is one reader less.
+sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; settings put secure navigation_mode 0"); calm()
+print("Android", *sh("getprop ro.build.version.release; getprop ro.build.version.sdk_full; getprop ro.build.version.security_patch").split())
+sh("settings put system screen_off_timeout 1800000; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put secure immersive_mode_confirmations confirmed")
+print(adb("install", "-r", app).strip())
+sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
+play("as-made", game, [r"\d+ checks held, 0 failed"])
+for how in ("setup", "setup-exit"): play(how, game, [r"the game ended one of its processes, and goes on in another"], how)
+for mod in mods: play(mod.stem, mod, [r"FlatMod *: its own class runs", r"dlopen is Android's own", r"its word: changed by a mod, before: as its maker wrote it, its number: 8"])
+print("\n".join(["FAIL " + line for line in bad] + [f"{len(bad)} problems"]) if bad else "passed")
+raise SystemExit(bool(bad))

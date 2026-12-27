@@ -5,7 +5,7 @@ on:
     inputs:
       run: { description: "The build's run", required: true }
       games: { description: "Names from the list, or all; or one of: demos, screens, starts, parts", required: true }
-      android: { description: "Which Android: 30, 34, 36 in an emulator, or arm-14 on a real ARM processor (37.0 shows no picture, arm-16 does not start, arm-15 was not tried)", default: "36" }
+      android: { description: "Which Android: 30, 34, 36 in an emulator, or arm-14, arm-15 on a real ARM processor (arm-16 does not start); 37.0 for the test game alone, by its log", default: "36" }
       list: { description: "The list of games in tests/", default: "games.json" }
       each: { description: "How many games to a machine", default: "5" }
       gpu: { description: "Who draws: swiftshader_indirect, or host for Mesa's (it knows more of Vulkan)", default: "swiftshader_indirect" }
@@ -50,7 +50,7 @@ jobs:
 
   play:
     needs: [plan, trial]
-    if: "!cancelled() && needs.plan.result == 'success' && needs.trial.result != 'failure' && !startsWith(inputs.android, 'arm-')"
+    if: "!cancelled() && needs.plan.result == 'success' && needs.trial.result != 'failure' && !startsWith(inputs.android, 'arm-') && inputs.android != '37.0'"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -116,3 +116,34 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "games-${{ strategy.job-index }}", path: seen, retention-days: 14 }
+
+  # Android 17 shows no picture in an emulator: the test game alone, by its log, as in build.yml.
+  android17:
+    if: inputs.android == '37.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: apks, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - run: bash tests/android17.sh apks
+      - name: Enable KVM, and make room for the emulator's disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift "$ANDROID_HOME/ndk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: "37.0"
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          disable-animations: true
+          disk-size: 5120M
+          ram-size: 4096M
+          emulator-boot-timeout: 400
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 -u tests/android17.py apks/pocket-vr-x86_64.apk apks/demo-unity-x86_64.apk seen apks/mod17-needed.apk apks/mod17-java.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: seen-android17, path: seen, retention-days: 14 }
