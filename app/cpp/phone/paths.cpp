@@ -216,6 +216,7 @@ template <class To> media_status_t led_AMediaExtractor_setDataSource(AMediaExtra
 
 #define LED(name) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&Led<To, &::name>::call)},
 #define OWN(name) AS(name, name)
+#define LATE(name) OWN(name)
 #define AS(name, other) Call{#name, reinterpret_cast<void*>(&::name), reinterpret_cast<void*>(&led_##other<To>)},
 template <class To> const Call kCalls[]{
 #include "phone/led_calls.inc"

@@ -45,7 +45,9 @@ final class Trouble {
         if (game.has("libovrplatformloader.so"))
             return " Somebody changed this copy of it: it carries a tool called Frida, which often breaks on newer Androids. The game as its maker published it may work.";
         String version = game.frida();
-        return " It has a mod in it that is made with Frida" + (version.isEmpty() ? "" : " " + version) + ". One that is older than the phone's Android often crashes there. The mod may work when it is made again with the newest Frida.";
+        // The makers know of it: frida-java-bridge, 422 on GitHub.
+        String newest = Build.VERSION.SDK_INT < 37 ? "." : ", but not with version 7.1.0 of its part for Java (frida-java-bridge), which crashes on Android 17: 7.0.13 does not.";
+        return " It has a mod in it that is made with Frida" + (version.isEmpty() ? "" : " " + version) + ". One that is older than the phone's Android often crashes there. The mod may work when it is made again with the newest Frida" + newest;
     }
 
     /** Null when there is nothing to tell. */

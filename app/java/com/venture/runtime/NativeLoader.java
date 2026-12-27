@@ -23,7 +23,7 @@ public final class NativeLoader {
 
   static native void bindClass(Class<?> cls);
 
-  /** Package, APK, native library folder, data folder and cache folder of the game. */
+  /** Who the game is and where its things are: eight values, in the order that Shell.environment has them. */
   static String[] environment() {
     return Shell.environment();
   }

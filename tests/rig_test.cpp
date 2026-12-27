@@ -7,6 +7,7 @@
 #include "phone/paths.h"
 #include "phone/rig.h"
 #include "phone/room.h"
+#include "phone/xr.h"
 
 #include <doctest/doctest.h>
 
@@ -1805,6 +1806,13 @@ TEST_CASE("a place on a headset written by hand leads to the game's own folder")
   CHECK(led("/sdcard/Android/obb/com.maker.game/UE4Game") == "/out/games/com.maker.game/obb/UE4Game");
   for (const char* other : {"/sdcard/UE4Games/x", "/sdcard/other/UE4Game/x", "/data/local/UE4Game", "/out/games/com.maker.game/files/UE4Game/x"}) CHECK(led(other).empty());
   CHECK(led(("/sdcard/Android/obb/com.maker.game/" + std::string(120, 'x')).c_str()).empty());  // too long for its new place
+}
+
+TEST_CASE("a list of structures ends where a pointer leads nowhere") {
+  const XrSpaceVelocity last{XR_TYPE_SPACE_VELOCITY, nullptr, 0, {}, {}};
+  CHECK(leads_on(&last));
+  CHECK(leads_on(reinterpret_cast<const void*>(0xb400'0073'1234'5670)));  // as Android marks what it hands out on ARM
+  for (const std::uintptr_t nowhere : {0ull, 1ull, 0x3c5ull, 0xfff8ull, 0x7312'3456'71ull, 0x3f80'0000'3f80'0000ull, 0xffff'ffff'ffff'fff8ull}) CHECK_FALSE(leads_on(reinterpret_cast<const void*>(nowhere)));
 }
 
 TEST_CASE("files in the app's own folders are told from others") {

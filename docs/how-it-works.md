@@ -51,7 +51,8 @@ How a game opens, in the `:game` process:
    then shows the picture and the controls over the one that does.
 
 Rules: only public Android calls, no hidden ones; no faked answers about ownership; no Meta libraries;
-no game downloads. About other apps the game hears what Android says, but for two things. Google's services
+no game downloads. About other apps the game hears what Android says, but for three things. Whoever asks for the code
+of Meta's store app gets the stand-in of the next paragraph. Google's services
 count as missing (`GamePackages.isGoogles`): they turn away a game that they do not know as installed, some with
 an error that ends it, and a headset has none. And the app that provides a headset's own screens
 (`com.oculus.systemactivities`) counts as installed, because Unity's older versions begin with VR only where it
@@ -73,6 +74,11 @@ Unity's Oculus plugin asks for before it starts and engines choose their quality
 runtime's name says it is for Meta Quest and Oculus games), and that the headset has what this app stands in
 for (`GamePackages.HAS`). A game made for Gear VR or Oculus Go hears of a Go and its one simple remote instead.
 Android, stores and servers are told nothing of the kind.
+
+A mod that somebody built into a game with [Frida](https://frida.re) does here what it does in an installed game. Its script
+runs while Android still loads its library, before anything of that could be made fit: so for such a game, and for it alone,
+a library of ours comes first (`ahead.cpp`, `Shell.first`), whose calls for files go before Android's own. Which Frida works
+on which Android is Frida's matter, and nothing is done for a mod that fakes what Meta's shop answers.
 Writing those fields stops working for apps that target Android 17 (API 37).
 
 What only a headset's own system has, some games do not start without: `absent.cpp` and `extras.cpp`
@@ -85,8 +91,9 @@ there are none. The player can choose another of the three in the menu. Bare han
 do; games that take no controllers get them by themselves, others by the menu.
 
 `LAB=0 tools/build.sh` leaves out what an app store may not take: access to all files, which some
-games need for their levels; services of the kind `specialUse`; the paths written by hand, above, also in Java, and the
-closing of class files that a game writes itself (`paths.cpp`); the rules of older Androids and what OpenSSL is told of the
+games need for their levels; services of the kind `specialUse`; the paths written by hand, above, also in Java, with the
+library that goes ahead for mods, and the answer to Android's question about Java code that a game writes itself (`paths.cpp`);
+the rules of older Androids and what OpenSSL is told of the
 processor (`old_rules.cpp`); `app/cpp/phone/game_gles.cpp`, which answers a few graphics set-up calls
 of games made from Meta's native samples, and of Unity's, in place of the driver, on phones whose
 driver lacks what those games look for; and the orders the tests give (`MainActivity.orders`), which only a computer

@@ -194,13 +194,13 @@ XrResult copy_list(const Range& list, std::uint32_t capacity, std::uint32_t* cou
 }
 template <class T>
 const T* chained(const void* next, XrStructureType type) {
-  for (auto* item = static_cast<const XrBaseInStructure*>(next); item; item = item->next)
+  for (auto* item = static_cast<const XrBaseInStructure*>(next); leads_on(item); item = item->next)
     if (item->type == type) return reinterpret_cast<const T*>(item);
   return nullptr;
 }
 template <class T>
 T* chained_out(void* next, XrStructureType type) {
-  for (auto* item = static_cast<XrBaseOutStructure*>(next); item; item = item->next)
+  for (auto* item = static_cast<XrBaseOutStructure*>(next); leads_on(item); item = item->next)
     if (item->type == type) return reinterpret_cast<T*>(item);
   return nullptr;
 }

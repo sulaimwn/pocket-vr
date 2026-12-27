@@ -55,9 +55,20 @@ final class Running {
         }
         note(asked(appData));
     }
+    /** Whether somebody asked for the process that begins now. Told once. */
+    static boolean isAsked(File appData) { return asked(appData).delete(); }
     static boolean repeats(File appData) {
-        boolean wanted = asked(appData).delete();
-        return !wanted && last(appData) != 0 && System.currentTimeMillis() - since(appData) < 15_000 && !Report.read(appData).contains(IN_FRONT);
+        return last(appData) != 0 && System.currentTimeMillis() - since(appData) < 15_000 && !Report.read(appData).contains(IN_FRONT);
+    }
+
+    // Now and then Android begins a process by itself and then has nothing for it to do: its screen was given up meanwhile, or it is for a
+    // service of the last game's. What that game left is kept until a screen comes, or else nobody could say any more why it ended.
+    private static File kept(File file) { return new File(file.getPath() + ".kept"); }
+    static void keep(File appData) {
+        for (File file : new File[] {file(appData), Report.of(appData)}) if (!file.renameTo(kept(file))) kept(file).delete();
+    }
+    static void giveBack(File appData) {
+        for (File file : new File[] {file(appData), Report.of(appData)}) if (!kept(file).renameTo(file)) file.delete();
     }
 
     private static File anew_(File appData) { return new File(appData, "files/game.anew"); }

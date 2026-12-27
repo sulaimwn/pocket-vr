@@ -4,10 +4,15 @@ import android.app.Activity;
 import android.app.AppComponentFactory;
 import android.app.Application;
 import android.app.Service;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.opengl.EGL14;
 import android.opengl.EGLDisplay;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
 
 import java.io.File;
 import java.io.IOException;
@@ -37,8 +42,10 @@ public final class GameFactory extends AppComponentFactory {
         data = new File(app.dataDir);
         if (helper) Report.resume(data);
         else {
-            repeated = Running.repeats(data);
+            unasked = !Running.isAsked(data);
+            repeated = unasked && Running.repeats(data);
             if (repeated) return ours;  // the report stays as the first one left it
+            if (unasked) Running.keep(data);
             Report.begin(data);
             Running.begin(data);
         }
@@ -69,7 +76,11 @@ public final class GameFactory extends AppComponentFactory {
     @Override
     public Application instantiateApplication(ClassLoader loader, String name)
             throws InstantiationException, IllegalAccessException, ClassNotFoundException {
-        if (game == null) return super.instantiateApplication(loader, name);
+        Application app = game == null ? super.instantiateApplication(loader, name) : games(loader);
+        if (unasked && game != null) expectScreen(app);
+        return app;
+    }
+    private Application games(ClassLoader loader) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         if (game.carriesFrida()) try {
             Class.forName(Shell.class.getName(), true, loader).getMethod("first", File.class).invoke(null, data);
         } catch (ReflectiveOperationException | LinkageError e) {
@@ -91,6 +102,7 @@ public final class GameFactory extends AppComponentFactory {
     public Activity instantiateActivity(ClassLoader loader, String name, Intent intent)
             throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         String type = game == null ? null : Parts.screenAt(game, name);
+        screens = true;
         if (type != null) {
             String wrong = Children.wrong(game, type);
             settleGraphics();
@@ -103,6 +115,21 @@ public final class GameFactory extends AppComponentFactory {
         }
         // GameActivity's own class says so on the screen.
         return super.instantiateActivity(loader, name.startsWith(Parts.SCREEN) ? Parts.START : name, intent);
+    }
+
+    // Android began this process by itself. When it has a screen for it, that is next in line once the game's application is made.
+    private static boolean unasked, screens;
+    private static void expectScreen(Application app) {
+        Handler main = new Handler(Looper.getMainLooper());
+        main.post(() -> main.postDelayed(() -> {
+            if (screens) return;
+            Report.step("no screen came: this process ends, and what the last one left is put back");
+            Context own = app;  // the game's, around ours
+            while (own instanceof ContextWrapper && ((ContextWrapper) own).getBaseContext() != null) own = ((ContextWrapper) own).getBaseContext();
+            Running.stopServices(own);  // or Android begins it once more for one of them
+            Running.giveBack(data);
+            Process.killProcess(Process.myPid());
+        }, 3000));
     }
 
     // Android loads the graphics driver on a thread of its own just before this, and that takes the linker's lock now and then. The game's class

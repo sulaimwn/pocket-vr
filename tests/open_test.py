@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Opens games inside the test app on a running emulator and looks at the screen.
 
-  open_test.py pocket-vr.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-pocket-vr.apk]] [--parts demo-parts.apks] [--quake quakequest.apk]
+  open_test.py pocket-vr.apk out/ [--demo demo-gles.apk ...] [--unity demo-unity.apk [--before older-pocket-vr.apk its-demo-unity.apk]] [--parts demo-parts.apks]
+               [--mod demo-with-a-mod.apk ...] [--quake quakequest.apk]
   open_test.py pocket-vr.apk out/ --game any.apk [--data its-data.obb]
-  open_test.py pocket-vr.apk out/ --games "bugdom vip"    free games by their names in games.json
+  open_test.py pocket-vr.apk out/ --games "bugdom vip"    free games by their names in games.json, or in the file that --list names;
+                                                          --trace writes down more, --again opens each once more
   open_test.py pocket-vr.apk out/ --games screens         the app's own settings and the button maker
 
 --arm: this is no emulator, but Android on an ARM processor: every game gets the app that phones get.
@@ -352,7 +354,8 @@ def unity(apk):
     if not until(r"FlatDemo *: started anew with a word for the next time", 90): bad.append("unity-anew: it did not start itself anew"); shot("unity-anew")
     keep("unity-anew")
     # A set-up in a process of its own outlives the end of the game's first one, which begins anew afterwards (PhoneScreen.outlives).
-    for how, place in (("setup", "used"), ("setup-exit", "new")):
+    # An emulator's ARM layer hides the library from us by which Android ends a process.
+    for how, place in (("setup", "used"), ("setup-exit", "new")) if args.arm else ():
         sh(f"setprop debug.flatdemo.do {how}; am force-stop {APP}"); time.sleep(5)
         orders(open="com.flatplay.demo.unity")
         if not until(r"FlatDemo *: started anew with after the set-up", 90): bad.append(f"unity-{how}: the game did not begin after its set-up"); shot(f"unity-{how}")
@@ -366,6 +369,14 @@ def unity(apk):
         if count > 2: bad.append(f"unity-{how}: Android opened it {count} times")
         if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append(f"unity-{how}: the library does not say why it is back")
         shot(f"unity-{how}"); keep(f"unity-{how}")
+    # Now and then Android begins the game's process by itself and has no screen for it. The library says afterwards what it said before.
+    orders(wake="1")
+    if not until(r"no screen came: this process ends", 40): bad.append("unity-wake: a process without a screen stays")
+    time.sleep(3)
+    if sh(f"pidof {APP}:game").strip(): bad.append("unity-wake: the process is still there")
+    keep("unity-wake"); orders()
+    if not see('[^"]*closed itself before it showed a picture[^"]*', 20): bad.append("unity-wake: the library does not say any more why the game closed")
+    shot("unity-wake")
     sh("setprop debug.flatdemo.do ''")
 
 
@@ -377,6 +388,7 @@ def mod(apk):
     text = keep(apk.stem)
     for line in re.findall(r"FlatMod *: (FAILED .*)", text): bad.append(f"{apk.stem}: {line}")
     if "its word: changed by a mod, before: as its maker wrote it, its number: 8" not in text: bad.append(f"{apk.stem}: the mod changed nothing in the game")
+    if "dlopen is Android's own" not in text: bad.append(f"{apk.stem}: a library of the game's does not find Android's dlopen while it is loaded")
     shot(apk.stem)
 
 
