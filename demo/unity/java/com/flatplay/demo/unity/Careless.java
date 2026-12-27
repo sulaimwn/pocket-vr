@@ -16,5 +16,5 @@ public class Careless extends Service {
         tried = true;
         PendingIntent.getActivity(this, 0, new Intent(this, UnityPlayerActivity.class), 0);
     }
-    @Override public IBinder onBind(Intent intent) { return null; }
+    @Override public IBinder onBind(Intent intent) { throw new IllegalStateException("it was never made"); }
 }

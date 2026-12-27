@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ProviderInfo;
 import android.os.Build;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 
 import java.io.File;
@@ -17,6 +18,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * What the child classes made for a game (ClassMaker) call. It is in the game's
@@ -192,21 +196,28 @@ public final class Shell {
 
     /** A service that cannot begin here, for a reason that no headset has, is done; the game goes on without it. */
     public static void created(Service service) {
-        if (!calls(service, ClassMaker.CREATE, new Class<?>[0])) service.stopSelf();
+        if (calls(service, ClassMaker.CREATE, new Class<?>[0]) == GAVE_UP) service.stopSelf();
     }
     public static void begun(Service service, Intent intent, int flags, int id) {
-        if (!calls(service, ClassMaker.START, new Class<?>[] {Intent.class, int.class, int.class}, intent, flags, id)) service.stopSelf(id);
+        if (calls(service, ClassMaker.START, new Class<?>[] {Intent.class, int.class, int.class}, intent, flags, id) == GAVE_UP) service.stopSelf(id);
     }
-    private static boolean calls(Service service, String own, Class<?>[] takes, Object... with) {
+    /** Who asks for a helper that gave up hears that there is none: half made, it would only fail with its next question. */
+    public static IBinder bound(Service service, Intent intent) {
+        return calls(service, ClassMaker.BIND, new Class<?>[] {Intent.class}, intent) instanceof IBinder own ? own : null;
+    }
+    private static final Object GAVE_UP = new Object();
+    private static final Set<Service> gone = Collections.newSetFromMap(new WeakHashMap<>());
+    private static Object calls(Service service, String own, Class<?>[] takes, Object... with) {
+        if (gone.contains(service)) return GAVE_UP;
         try {
-            service.getClass().getMethod(own, takes).invoke(service, with);
-            return true;
+            return service.getClass().getMethod(own, takes).invoke(service, with);
         } catch (InvocationTargetException e) {
             Throwable first = e.getCause(), cause = first;
             while (cause.getCause() != null) cause = cause.getCause();
             if (!isOfThePlace(cause)) throw Shell.<RuntimeException>any(first);
             Report.failure("a helper of the game's gave up: " + ClassMaker.parent(service.getClass().getName()), first);
-            return false;
+            gone.add(service);
+            return GAVE_UP;
         } catch (ReflectiveOperationException never) {
             throw new IllegalStateException(never);
         }
