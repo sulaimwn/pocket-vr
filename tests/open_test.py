@@ -386,9 +386,11 @@ def mod(apk):
     """A mod made with Frida does in here what it does in an installed game (tests/mod/mod.js)."""
     sh(f"am force-stop {APP}; appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
     orders(add=push(apk), open="com.flatplay.demo.unity")
-    if not until(r"FlatMod *: \d+ held, \d+ failed|>>> \S*flatplay\S* <<<", 60): bad.append(f"{apk.stem}: the mod says nothing")
+    until(r"FlatMod *: 12 held, 0 failed|>>> \S*flatplay\S* <<<", 60)
     text = keep(apk.stem)
-    for line in re.findall(r"FlatMod *: (FAILED .*)", text): bad.append(f"{apk.stem}: {line}")
+    if ">>> com.flatplay.lab:game <<<" in text: bad.append(f"{apk.stem}: the game crashed with the mod in it")
+    if not re.search(r"FlatMod *: 12 held, 0 failed", text): bad.append(f"{apk.stem}: not all that the mod tries worked")
+    for line in re.findall(r"(?:FlatMod|FlatDemo) *: (FAILED .*)", text): bad.append(f"{apk.stem}: {line}")
     if "its word: changed by a mod, before: as its maker wrote it, its number: 8" not in text: bad.append(f"{apk.stem}: the mod changed nothing in the game")
     if "dlopen is Android's own" not in text: bad.append(f"{apk.stem}: a library of the game's does not find Android's dlopen while it is loaded")
     shot(apk.stem)

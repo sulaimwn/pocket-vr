@@ -52,12 +52,13 @@ def play(name, apk, wanted, does=""):
         missing = [w for w in wanted if not re.search(w, text)]
         print(f"{name}, try {turn}: " + ("all there" if not missing else f"not there: {missing}"), flush=True)
         for line in re.findall(r" (?:FlatMod|FlatDemo) *: (.*)", text): print("    ", line[:200])
+        # A fault of ours counts in every try. What the system's own end breaks is not the game's doing.
+        for line in re.findall(r" (?:FlatMod|FlatDemo) *: (FAILED .*)", text):
+            if not re.search(r"Dead(System|Object)", line): bad.append(f"{name}, try {turn}: {line}")
+        if f">>> {APP}:game <<<" in text: bad.append(f"{name}, try {turn}: the game crashed")
         if not missing: break
     else: bad.append(f"{name}: never there: {missing}")
     sh(f"am force-stop {APP}; setprop debug.flatdemo.do ''")
-    # What the system's own end breaks is not the game's doing.
-    for line in re.findall(r" (?:FlatMod|FlatDemo) *: (FAILED .*)", text):
-        if not re.search(r"Dead(System|Object)", line): bad.append(f"{name}: {line}")
 
 
 # With bars instead of gestures there is one reader less.
@@ -67,6 +68,8 @@ sh("settings put system screen_off_timeout 1800000; input keyevent KEYCODE_WAKEU
 print(adb("install", "-r", app).strip())
 sh(f"appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
 play("as-made", game, [r"\d+ checks held, 0 failed"])
+# The system is gone a second later, so what comes after is for other machines to show: how the set-up goes on (unity-setup in open_test.py on
+# the ARM machine), and the second half of what a mod tries (mod in open_test.py).
 for how in ("setup", "setup-exit"): play(how, game, [r"the game ended one of its processes, and goes on in another"], how)
 for mod in mods: play(mod.stem, mod, [r"FlatMod *: its own class runs", r"dlopen is Android's own", r"its word: changed by a mod, before: as its maker wrote it, its number: 8"])
 print("\n".join(["FAIL " + line for line in bad] + [f"{len(bad)} problems"]) if bad else "passed")

@@ -155,7 +155,8 @@ public class UnityPlayerActivity extends Activity {
             return true;
         });
         // An emulator's ARM layer does not show Android's own half of Java to the app (imports.cpp).
-        if (Build.SUPPORTED_ABIS[0].startsWith("arm")) check("its files by the place on a headset", () -> {
+        boolean sees = Build.SUPPORTED_ABIS[0].startsWith("arm") || System.getProperty("os.arch", "").startsWith("x86");
+        if (sees) check("its files by the place on a headset", () -> {
             File there = new File("/sdcard/Android/data/" + name + "/files/saved");
             try (java.io.FileInputStream in = new java.io.FileInputStream(there); java.io.RandomAccessFile again = new java.io.RandomAccessFile(there, "rw")) {
                 return there.exists() && there.length() == 1 && in.read() == 7 && again.read() == 7
@@ -163,7 +164,7 @@ public class UnityPlayerActivity extends Activity {
             }
         });
         // Firebase, which many games have, writes a part of itself into a file and loads that, twice in this order.
-        if (Build.SUPPORTED_ABIS[0].startsWith("arm") || Build.VERSION.SDK_INT < 34) check("code that it writes itself", () -> {
+        if (sees || Build.VERSION.SDK_INT < 34) check("code that it writes itself", () -> {
             File code = new File(getCacheDir(), "resources_lib.jar");
             for (int i = 0; i < 2; i++) {
                 if (i == 1 && !code.canWrite()) return false;  // some ask first

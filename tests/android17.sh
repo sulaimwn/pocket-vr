@@ -9,6 +9,6 @@ curl -fsSL -o "$work/gadget.so.xz" https://github.com/frida/frida/releases/downl
 echo "537d186b94cbec168d1cf3505113928766a3abee3d10f75f865613e1ba2fe44a  $work/gadget.so.xz" | sha256sum -c && xz -d "$work/gadget.so.xz"
 command -v patchelf > /dev/null || { sudo apt-get update -q > /dev/null; sudo apt-get install -y -q patchelf > /dev/null; }
 { echo "import Java from 'frida-java-bridge';"; cat tests/mod/mod.js; } > "$work/mod.js"
-(cd "$work" && npm init -y > /dev/null && npm install --silent frida-compile@19.1.0 frida-java-bridge@7.0.13 > /dev/null && npx frida-compile mod.js -o out.js -c > /dev/null)
+(cd "$work" && npm init -y > /dev/null && npm install frida@17.32.3 frida-compile@19.1.0 frida-java-bridge@7.0.13 | tail -3 && npx frida-compile mod.js -o out.js -c > /dev/null)
 python3 tests/mod/mod.py "$1/demo-unity-x86_64.apk" "$1/mod17-needed.apk" --gadget "$work/gadget.so" --script "$work/out.js" --by libword.so --name libmod-gadget.so
 python3 tests/mod/mod.py "$1/demo-unity-x86_64.apk" "$1/mod17-java.apk" --gadget "$work/gadget.so" --script "$work/out.js" --by none

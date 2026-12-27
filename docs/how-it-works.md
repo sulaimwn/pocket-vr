@@ -27,8 +27,9 @@ A game opens inside this app. Its file is not changed and nothing is installed.
   the linker keeps a library's calls, `imports.cpp`). That also lets Unreal's games find theirs without
   access to all files, and save in a folder of their own instead of the one such games share there.
 - `demo`: our own small VR scene, and a stand-in for a Unity game that checks what games count on.
-  `tests/open_test.py` opens these and real games on an emulator, and walks through the settings and the
-  button maker. `tests/rig_test.cpp`, `tests/ProfileTest.java` and `tests/touch` need no phone.
+  `tests/open_test.py` opens these and real games on an emulator or a real ARM processor, there also the stand-in with a
+  mod in it (`tests/mod`), and walks through the settings and the button maker. `tests/android17.py` opens the stand-in on
+  Android 17 and reads its log alone, because that emulator shows no picture. `tests/rig_test.cpp`, `tests/ProfileTest.java` and `tests/touch` need no phone.
   "Build and test" does so on GitHub for every push, with the free games of `tests/games.json` that the
   commit's message names ("[games: rtcw lambda]", or "[games]" for all but the conformance test and those marked
   "beyond"; without a word, one 32-bit game); "Play some games" plays a few
@@ -68,18 +69,18 @@ Meta's cloud. "Was this game bought?" is one of
 them: it is never answered with yes, so a game that insists on it closes, and the library says why (`Trouble`).
 No user is made up either.
 
-What the game is told, and only the game's own process: that it runs on a headset, a Quest 2 (or another that the game's manifest lists instead), as
+What the game is told, and only the game's own process: that it runs on a headset, a Quest 2 (or another that the game's manifest lists instead, or that the player chose for it in the library), as
 any emulator tells its games (`Shell.standIn` sets the device's maker and name, which
 Unity's Oculus plugin asks for before it starts and engines choose their quality by; the
 runtime's name says it is for Meta Quest and Oculus games), and that the headset has what this app stands in
 for (`GamePackages.HAS`). A game made for Gear VR or Oculus Go hears of a Go and its one simple remote instead.
 Android, stores and servers are told nothing of the kind.
+Writing those fields stops working for apps that target Android 17 (API 37).
 
 A mod that somebody built into a game with [Frida](https://frida.re) does here what it does in an installed game. Its script
 runs while Android still loads its library, before anything of that could be made fit: so for such a game, and for it alone,
 a library of ours comes first (`ahead.cpp`, `Shell.first`), whose calls for files go before Android's own. Which Frida works
 on which Android is Frida's matter, and nothing is done for a mod that fakes what Meta's shop answers.
-Writing those fields stops working for apps that target Android 17 (API 37).
 
 What only a headset's own system has, some games do not start without: `absent.cpp` and `extras.cpp`
 answer for it, truthfully, that there is no recording camera, no avatar, nobody who takes statistics.
@@ -93,6 +94,7 @@ do; games that take no controllers get them by themselves, others by the menu.
 `LAB=0 tools/build.sh` leaves out what an app store may not take: access to all files, which some
 games need for their levels; services of the kind `specialUse`; the paths written by hand, above, also in Java, with the
 library that goes ahead for mods, and the answer to Android's question about Java code that a game writes itself (`paths.cpp`);
+what keeps a game's set-up open when the game ends its first process (`imports.cpp`);
 the rules of older Androids and what OpenSSL is told of the
 processor (`old_rules.cpp`); `app/cpp/phone/game_gles.cpp`, which answers a few graphics set-up calls
 of games made from Meta's native samples, and of Unity's, in place of the driver, on phones whose
