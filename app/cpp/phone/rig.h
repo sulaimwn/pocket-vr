@@ -30,7 +30,7 @@ enum class Setting {
   refresh_rate,   // Hz
   arm_length,     // metres from the eyes to the hand of a straight arm (reach())
   bare_hands,     // 1: the controllers are put away (hands.h)
-  sees_room,      // what the game is told of the player's room: 0 nothing, 1 that there are cameras to see it (extras.cpp), 2 its walls and furniture, too (scene.cpp)
+  sees_room,      // what the game is told of the player's room: 0 nothing, 1 that there are cameras to see it (extras.cpp), 2 its walls and furniture, too (scene.cpp), 3 and to begin there
   headset,        // which one the game is told it is on: 1, 2, 3 for these Quests, 4 for the 3S, 5 for the Pro, 6 for the Oculus Go
   remote,         // 1: instead of two controllers there is the one of Gear VR and Oculus Go (vrapi.cpp)
   throw_strength, // times the usual speed of a throw

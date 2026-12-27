@@ -415,7 +415,7 @@ void shake(std::span<const int> hands, std::int64_t nanoseconds, float amplitude
   unsigned all = 0;
   for (const int hand : hands) all |= 1u << hand;
   if (strength <= 0) {  // a vibration takes the place of the last: Meta's newer kits begin one of two seconds, and end it with one of no strength
-    if (g_shaken & all) vibrate(0, 0);
+    if (g_shaken.fetch_and(~all) & all) vibrate(0, 0);  // once: some games say so in every frame, and Android takes its time
     return;
   }
   for (const int hand : hands)
@@ -462,7 +462,9 @@ API apply_haptics(XrSession handle, const XrHapticActionInfo* info, const XrHapt
     case XR_TYPE_HAPTIC_PCM_VIBRATION_FB: {
       const auto& vibration = *reinterpret_cast<const XrHapticPcmVibrationFB*>(feedback);
       const float rate = vibration.sampleRate > 0 ? vibration.sampleRate : kSampleRate;
-      if (vibration.bufferSize) shake(felt, std::int64_t(double(vibration.bufferSize) / rate * 1e9), strongest(vibration.buffer, vibration.bufferSize));
+      const float strength = strongest(vibration.buffer, vibration.bufferSize);
+      // A silent piece that is to follow the one before does not break that one off.
+      if (vibration.bufferSize && !(vibration.append && strength <= 0)) shake(felt, std::int64_t(double(vibration.bufferSize) / rate * 1e9), strength);
       break;
     }
     default: break;
@@ -485,7 +487,7 @@ API stop_haptics(XrSession handle, const XrHapticActionInfo* info) {
     if (!action) return XR_ERROR_HANDLE_INVALID;
     for (const int hand : haptic_hands(*session, *info, *action)) stop |= 1u << hand;
   }
-  if (g_shaken & stop) vibrate(0, 0);  // the other hand goes on
+  if (g_shaken.fetch_and(~stop) & stop) vibrate(0, 0);  // the other hand goes on
   return XR_SUCCESS;
 }
 API bound_sources(XrSession handle, const XrBoundSourcesForActionEnumerateInfo* info, std::uint32_t capacity,

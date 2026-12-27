@@ -4,9 +4,12 @@
 #include "phone/room.h"
 #include "phone/runtime.h"
 
+#include <link.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 
 namespace flat::phone {
@@ -449,6 +452,14 @@ API outline(XrSession, XrSpace space, XrBoundary2DFB* out) {
   const std::array<XrVector2f, 4> corners{{{-x, -y}, {x, -y}, {x, y}, {-x, y}}};
   return copy_list(corners, out->vertexCapacityInput, &out->vertexCountOutput, out->vertices);
 }
+bool has_metas_kit() {
+  static const bool found = [] {
+    bool out = false;
+    dl_iterate_phdr([](dl_phdr_info* library, std::size_t, void* found) { return int(*static_cast<bool*>(found) = library->dlpi_name && std::strstr(library->dlpi_name, "libOVRPlugin.so")); }, &out);
+    return out;
+  }();
+  return found;
+}
 API labels(XrSession, XrSpace space, XrSemanticLabelsFB* out) {
   CHECK_ENTITY(space, XR_SPACE_COMPONENT_TYPE_SEMANTIC_LABELS_FB);
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
@@ -457,8 +468,8 @@ API labels(XrSession, XrSpace space, XrSemanticLabelsFB* out) {
     // A table was once a desk, and what a game does not know is something else to it.
     if (label == "TABLE" && !(knows->flags & XR_SEMANTIC_LABELS_SUPPORT_ACCEPT_DESK_TO_TABLE_MIGRATION_BIT_FB)) label = "DESK";
     if (knows->recognizedLabels && ("," + std::string(knows->recognizedLabels) + ",").find("," + label + ",") == std::string::npos) label = "OTHER";
-  } else if (label == "TABLE" && !g_instance->engine.starts_with("Unity")) {
-    label = "DESK";  // Meta's kit under Unity's own plug-in is newer than that word, and drops it
+  } else if (label == "TABLE" && !(g_instance->engine.starts_with("Unity") && has_metas_kit())) {
+    label = "DESK";  // Meta's kit under Unity's own plug-in is newer than that word, and drops it. Unity's own older kit knows only that one
   } else if (g_instance->engine.starts_with("Oculus VR Plugin")) {
     // Meta's kits from before they said what they know: these were all.
     constexpr std::string_view first[]{"FLOOR", "CEILING", "WALL_FACE", "COUCH", "DOOR_FRAME", "WINDOW_FRAME", "GLOBAL_MESH"};

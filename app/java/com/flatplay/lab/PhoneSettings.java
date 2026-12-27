@@ -38,7 +38,7 @@ final class PhoneSettings {
     boolean oneHand;         // the whole screen moves the better one
     int finger;      // what one does where the hands are on the screen: Profile.MOVES_HAND and so on
     float slow;
-    private final boolean handsOnly;
+    private final boolean handsOnly, inRoom;
     private final int usualRoom;
     private boolean told;
     private boolean plain;             // the profile alone counts, while it is being changed
@@ -49,13 +49,14 @@ final class PhoneSettings {
         game = GameContext.game();
         // Unity's and Unreal's say this only when they mean it. Godot's often do, and take controllers.
         handsOnly = needs("oculus.software.handtracking") && !game.has("libgodot_android.so");
+        // Meta's kits write that a game can do without where it plays both ways.
+        inRoom = needs(CAMERAS);
+        usualRoom = inRoom || GameContext.asksForRoom() ? 2 : names(CAMERAS) ? 1 : 0;
+        renew();
+        renewRoom();
         // The last one is a game that ended when it was told of no room (scene.cpp): it gets one from now on.
         File missed = new File(context.getDataDir(), "marks.missed");
         if (missed.delete()) store.edit().putInt("roomLevel", 2).apply();
-        // Meta's kits write that a game can do without where it plays both ways.
-        usualRoom = needs(CAMERAS) || GameContext.asksForRoom() ? 2 : names(CAMERAS) ? 1 : 0;
-        renew();
-        renewRoom();
         profile = load();
         read();
     }
@@ -66,7 +67,7 @@ final class PhoneSettings {
         store.edit().clear().apply();
         appData = context.getDataDir();
         game = null;
-        handsOnly = false;
+        handsOnly = inRoom = false;
         usualRoom = 0;
         this.profile = profile;
         read();
@@ -350,7 +351,8 @@ final class PhoneSettings {
         PhoneRuntime.set(PhoneRuntime.SIGHTS, sights);
         PhoneRuntime.set(PhoneRuntime.MAIN_HAND, leftHanded && hands != 2 ? 0 : 1);
         if (!told && game != null) {  // a game may ask once, and count on it from then on
-            PhoneRuntime.set(PhoneRuntime.SEES_ROOM, room);
+            // One that plays both ways begins in its own world, unless the player chose the room for it.
+            PhoneRuntime.set(PhoneRuntime.SEES_ROOM, room == 2 && (inRoom || store.contains("roomLevel")) ? 3 : room);
             PhoneRuntime.set(PhoneRuntime.MARKS, GameContext.asksForMarks() ? 1 : 0);
             PhoneRuntime.set(PhoneRuntime.HEADSET, GameContext.headset());
         }

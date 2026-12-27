@@ -8,7 +8,8 @@
 namespace flat::phone {
 namespace {
 template <class... T> bool is_real(float first, T... rest) { return std::isfinite(first) && (std::isfinite(rest) && ...); }
-bool is_real(const XrPosef& p) { return is_real(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w, p.position.x, p.position.y, p.position.z); }
+bool is_real(const XrQuaternionf& q) { return is_real(q.x, q.y, q.z, q.w); }
+bool is_real(const XrPosef& p) { return is_real(p.orientation) && is_real(p.position.x, p.position.y, p.position.z); }
 
 Rect picture(const XrSwapchainSubImage& sub, const LayerImage& image, bool bottom_up) {
   const float x = float(sub.imageRect.offset.x) / image.width, y = float(sub.imageRect.offset.y) / image.height;
@@ -29,6 +30,21 @@ XrResult check(const XrSwapchainSubImage& sub, const LayerContext& context, Laye
     return XR_ERROR_SWAPCHAIN_RECT_INVALID;
   return XR_SUCCESS;
 }
+
+// The left eye of what the game drew, if it can be shown. The right one is not: only its image has to exist.
+XrResult left_eye(const XrCompositionLayerProjection& layer, const LayerContext& context, XrCompositionLayerProjectionView& view, LayerImage& image) {
+  if ((context.exact ? layer.viewCount != 2 : !layer.viewCount) || !layer.views) return XR_ERROR_VALIDATION_FAILURE;
+  LayerImage other;
+  if (context.exact && (!context.image(layer.views[1].subImage.swapchain, other) || other.faces != 1)) return XR_ERROR_LAYER_INVALID;
+  view = layer.views[0];
+  // A game that is still choosing how large its pictures are sends them without a size (Unity, while it changes its smoothing).
+  if (auto& r = view.subImage.imageRect; !context.exact && (r.extent.width <= 0 || r.extent.height <= 0) && context.image(view.subImage.swapchain, other))
+    r = {{0, 0}, {std::int32_t(other.width), std::int32_t(other.height)}};
+  if (const auto result = check(view.subImage, context, image); XR_FAILED(result)) return result;
+  // Where it was drawn from does not matter for itself: it is only looked towards.
+  if (!is_real(view.pose.orientation) || !is_real(view.fov.angleLeft, view.fov.angleRight, view.fov.angleUp, view.fov.angleDown)) return XR_ERROR_POSE_INVALID;
+  return XR_SUCCESS;
+}
 }  // namespace
 
 XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, std::vector<Draw>& out) {
@@ -41,8 +57,10 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
     if (!info.layers[i] || info.layers[i]->type != XR_TYPE_COMPOSITION_LAYER_PROJECTION) continue;
     const auto& layer = *reinterpret_cast<const XrCompositionLayerProjection*>(info.layers[i]);
     XrPosef space;
-    if (!layer.viewCount || !layer.views || !context.space(layer.space, space)) continue;
-    eye = compose(space, layer.views[0].pose);
+    XrCompositionLayerProjectionView view;
+    LayerImage image;
+    if (!context.space(layer.space, space) || XR_FAILED(left_eye(layer, context, view, image)) || !is_real(view.pose)) continue;
+    eye = compose(space, view.pose);
     placed = true;
   }
   if (!placed) context.space(XR_NULL_HANDLE, eye);  // the head
@@ -100,19 +118,11 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
     const auto in_eye = [&](const XrPosef& pose) { return compose(inverse(eye), compose(space, pose)); };
     switch (header->type) {
       case XR_TYPE_COMPOSITION_LAYER_PROJECTION: {
-        const auto& layer = *reinterpret_cast<const XrCompositionLayerProjection*>(header);
-        if ((context.exact ? layer.viewCount != 2 : !layer.viewCount) || !layer.views) return XR_ERROR_VALIDATION_FAILURE;
-        LayerImage other;
-        // The right eye is not shown: only its image has to exist.
-        if (context.exact && (!context.image(layer.views[1].subImage.swapchain, other) || other.faces != 1)) return XR_ERROR_LAYER_INVALID;
-        auto view = layer.views[0];
-        // A game that is still choosing how large its pictures are sends them without a size (Unity, while it changes its smoothing).
-        if (auto& r = view.subImage.imageRect; !context.exact && (r.extent.width <= 0 || r.extent.height <= 0) && context.image(view.subImage.swapchain, other))
-          r = {{0, 0}, {std::int32_t(other.width), std::int32_t(other.height)}};
-        if (const auto result = use(view.subImage); XR_FAILED(result)) return result;
-        if (!is_real(view.pose) || !is_real(view.fov.angleLeft, view.fov.angleRight, view.fov.angleUp, view.fov.angleDown)) return XR_ERROR_POSE_INVALID;
+        XrCompositionLayerProjectionView view;
+        if (const auto result = left_eye(*reinterpret_cast<const XrCompositionLayerProjection*>(header), context, view, image); XR_FAILED(result)) return result;
+        use(view.subImage);
         // Each picture lies at its own directions; the eye does not move from it.
-        const auto turn = in_eye(view.pose).orientation;
+        const auto turn = in_eye({view.pose.orientation, {}}).orientation;
         const Projection f(view.fov);
         add_grid(1, 1, project, picture(view.subImage, image, bottom_up), [&](float s, float t) {
           return rotate(turn, {f.left + (f.right - f.left) * s, f.down + (f.up - f.down) * t, -1});
@@ -204,7 +214,7 @@ XrResult build_draws(const XrFrameEndInfo& info, const LayerContext& context, st
       case XR_TYPE_COMPOSITION_LAYER_CUBE_KHR: {
         const auto& layer = *reinterpret_cast<const XrCompositionLayerCubeKHR*>(header);
         if (!context.image(layer.swapchain, image) || image.faces != 6) return XR_ERROR_LAYER_INVALID;
-        if (!is_real({layer.orientation, {}})) return XR_ERROR_POSE_INVALID;
+        if (!is_real(layer.orientation)) return XR_ERROR_POSE_INVALID;
         if (layer.eyeVisibility == XR_EYE_VISIBILITY_RIGHT) return XR_SUCCESS;
         const auto turn = in_eye({layer.orientation, {}}).orientation;
         // Each side as a picture of its own, without an end: it is only looked towards.

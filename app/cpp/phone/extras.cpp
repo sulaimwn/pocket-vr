@@ -327,7 +327,7 @@ API preferences(XrSession session, XrPassthroughPreferencesMETA* out) {
   Lock lock(g_lock);
   if (!get<Session>(session)) return XR_ERROR_HANDLE_INVALID;
   if (!out) return XR_ERROR_VALIDATION_FAILURE;
-  out->flags = rig().get(Setting::sees_room) > 1.5f ? XR_PASSTHROUGH_PREFERENCE_DEFAULT_TO_ACTIVE_BIT_META : 0;
+  out->flags = rig().get(Setting::sees_room) > 2.5f ? XR_PASSTHROUGH_PREFERENCE_DEFAULT_TO_ACTIVE_BIT_META : 0;
   return XR_SUCCESS;
 }
 
