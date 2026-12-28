@@ -101,6 +101,7 @@ class VulkanImages final : public Images {
     return true;
   }
   bool copied() const { return pixels_ != nullptr; }
+  bool lingers() const override { return true; }
   // Before a frame that shows it is drawn.
   void refresh(VkCommandBuffer commands) {
     const auto next = shown_ ? (*shown_ + 1) % count() : 0;

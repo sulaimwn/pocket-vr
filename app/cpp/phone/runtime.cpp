@@ -138,6 +138,11 @@ void Session::update() {
 bool visible() { return g_visible; }
 bool screen_is_coming() { return g_comes; }
 int playing() { return g_playing; }
+void Session::leave(std::shared_ptr<Images> images) {
+  const auto now = now_ns();
+  std::erase_if(leaving, [&](const auto& one) { return now - one.first > 1'000'000'000; });
+  if (images && images->lingers()) leaving.emplace_back(now, std::move(images));
+}
 void set_playing(bool on) { g_playing = on ? ++g_sessions : 0; }
 std::int64_t Beat::period() { return std::int64_t(1e9 / rig().get(Setting::refresh_rate)); }
 std::int64_t Beat::next() {
@@ -615,7 +620,10 @@ API create_session(XrInstance handle, const XrSessionCreateInfo* info, XrSession
 API destroy_session(XrSession handle) {
   CHECK_SESSION(handle);
   std::erase_if(g_objects, [&](const auto& entry) {
-    if (std::dynamic_pointer_cast<Swapchain>(entry.second)) return true;
+    if (const auto swapchain = std::dynamic_pointer_cast<Swapchain>(entry.second)) {
+      session->leave(swapchain->images);
+      return true;
+    }
     const auto space = std::dynamic_pointer_cast<Space>(entry.second);
     return space != nullptr;
   });
@@ -633,7 +641,8 @@ API destroy_session(XrSession handle) {
   lock.unlock();
   std::lock_guard drawing(session->present);
   session->rooms.clear();
-  session->compositor.reset();
+  session->compositor.reset();  // which waits for the GPU
+  session->leaving.clear();
   return XR_SUCCESS;
 }
 API begin_session(XrSession handle, const XrSessionBeginInfo* info) {
@@ -1025,6 +1034,7 @@ API create_surface_swapchain(XrSession handle, const XrSwapchainCreateInfo* info
   if (!swapchain) return XR_ERROR_HANDLE_INVALID
 API destroy_swapchain(XrSwapchain handle) {
   CHECK_SWAPCHAIN(handle);
+  if (g_session) g_session->leave(swapchain->images);
   remove_object((std::uint64_t)(handle));
   return XR_SUCCESS;
 }

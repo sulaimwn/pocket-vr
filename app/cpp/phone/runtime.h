@@ -117,6 +117,10 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   std::shared_ptr<Instance> instance;
   std::unique_ptr<Compositor> compositor;
   std::mutex present;  // one frame is drawn at a time
+  // What the game gave back, and when. Unity does that as the player leaves, with its last frame still being drawn; a headset has them
+  // a little longer, too.
+  std::vector<std::pair<std::int64_t, std::shared_ptr<Images>>> leaving;
+  void leave(std::shared_ptr<Images> images);
   XrSessionState state = XR_SESSION_STATE_IDLE;
   bool running = false, exiting = false;
   std::int64_t waits = 0;  // since when the game asks for events and has none but that it is idle

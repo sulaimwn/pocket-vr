@@ -44,6 +44,8 @@ class Images {
   virtual bool prepare() { return true; }
   // The game finished with an image, on its own rendering thread.
   virtual void released(std::uint32_t /*index*/) {}
+  // Whether the GPU may still draw on them after the game has given them back, with nobody but us to keep them until then.
+  virtual bool lingers() const { return false; }
 };
 // What a picture, and what lies under it, is multiplied with when it is laid over: the picture's own opacity, or what that leaves.
 enum class Share : std::uint8_t { none, all, opacity, rest };
