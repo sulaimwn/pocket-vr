@@ -554,10 +554,10 @@ def game(apk, data, flat=False):
     if ended() or bad: return
     # The player leaves it, for a call maybe, and comes back.
     sh("input keyevent KEYCODE_HOME"); time.sleep(8)
-    orders(); time.sleep(3)
     if ended():
-        time.sleep(5); keep("back")
+        keep("away")
         return bad.append("it ended while the player was away")
+    orders(); time.sleep(3)
     if not tap_text("Continue"): bad.append("the library does not offer to go back to it")
     else:
         end = time.monotonic() + 90
