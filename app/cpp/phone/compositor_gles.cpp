@@ -108,12 +108,31 @@ struct Context {
   EGLConfig config = nullptr;
   EGLContext context = EGL_NO_CONTEXT;
   EGLSurface idle = EGL_NO_SURFACE;  // when there is no window
+  EGLContext game = EGL_NO_CONTEXT;  // the one that it shares with
   std::mutex mutex;                  // one thread at a time has it current
   ~Context() {
     if (idle != EGL_NO_SURFACE) eglDestroySurface(display, idle);
     if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
   }
 };
+
+std::shared_ptr<Context> share_with(EGLDisplay display, EGLConfig config, EGLContext game) {
+  auto context = std::make_shared<Context>();
+  context->display = display, context->config = config, context->game = game;
+  const EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  context->context = eglCreateContext(display, config, game, version);
+  if (context->context == EGL_NO_CONTEXT) {  // a game that turned error checks off shares only with one that did too
+    const EGLint silent[]{EGL_CONTEXT_CLIENT_VERSION, 3, 0x31B3 /* EGL_CONTEXT_OPENGL_NO_ERROR_KHR */, EGL_TRUE, EGL_NONE};
+    context->context = eglCreateContext(display, config, game, silent);
+  }
+  if (context->context == EGL_NO_CONTEXT) {
+    PHONE_WARN("could not share the game's OpenGL ES context: 0x%x", eglGetError());
+    return nullptr;
+  }
+  const EGLint size[]{EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+  context->idle = eglCreatePbufferSurface(display, config, size);
+  return context;
+}
 
 class GlesImages final : public Images {
  public:
@@ -226,8 +245,9 @@ class GlesImages final : public Images {
       return;
     }
     if (pixels_) {
-      if (!pixels_->read(points_.data())) return;
       const bool first = !names_[0];
+      if (pixels_->read(points_.data())) filled_ = true;
+      else if (!first || !filled_) return;
       if (first) glGenTextures(1, names_.data());
       glBindTexture(GL_TEXTURE_2D, names_[0]);
       if (first) glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width_, height_);
@@ -245,6 +265,18 @@ class GlesImages final : public Images {
     glWaitSync(fences_[index], 0, GL_TIMEOUT_IGNORED);
     glDeleteSync(fences_[index]);
     fences_[index] = nullptr;
+  }
+  // Whether the context that is current here, the game's, has these textures. True without one, as nobody can tell.
+  bool seen() const {
+    return eglGetCurrentContext() == EGL_NO_CONTEXT || std::ranges::all_of(names_, [](GLuint name) { return glIsTexture(name) == GL_TRUE; });
+  }
+  // Whether they can be drawn with this context. A picture of our own comes along to a new one.
+  bool belongs(const std::shared_ptr<Context>& context) {
+    if (context_ == context) return true;
+    if (!pixels_) return false;
+    names_[0] = 0;
+    context_ = context;
+    return true;
   }
   GLenum target() const {
     return source_ ? GL_TEXTURE_EXTERNAL_OES : cube_ ? GL_TEXTURE_CUBE_MAP : array_ ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
@@ -268,6 +300,7 @@ class GlesImages final : public Images {
   float turn_[16]{};
   bool array_, cube_, encode_, theirs_ = false;
   std::unique_ptr<Pixels> pixels_;
+  bool filled_ = false;
   GLsizei width_ = 0, height_ = 0;
   std::vector<std::byte> points_;
 };
@@ -277,15 +310,7 @@ class GlesCompositor final : public Compositor {
   explicit GlesCompositor(std::shared_ptr<Context> context) : context_(std::move(context)) {}
   ~GlesCompositor() override {
     std::lock_guard lock(context_->mutex);
-    {
-      Scope scope(context_->display, context_->idle, context_->context);
-      if (scope) {
-        for (auto& program : programs_) glDeleteProgram(program.name);
-        glDeleteBuffers(1, &buffer_);
-        glDeleteVertexArrays(1, &vertices_);
-        glDeleteSamplers(1, &sampler_);
-      }
-    }
+    clear();
     drop_window();
   }
   bool init() {
@@ -321,6 +346,8 @@ class GlesCompositor final : public Compositor {
     if (info.sampleCount != 1) PHONE_LOG("a picture with %u samples a point is made with one", info.sampleCount);
     auto images = std::make_shared<GlesImages>(context_, info, count);
     if (!images->create(info)) return XR_ERROR_RUNTIME_FAILURE;
+    if (!images->seen() && forsaken())
+      if (auto moved = follow(info, count)) images = std::move(moved);
     out = std::move(images);
     return XR_SUCCESS;
   }
@@ -338,6 +365,7 @@ class GlesCompositor final : public Compositor {
   }
 
   void present(std::span<const Draw> draws) override {
+    std::lock_guard staying(moving_);
     std::lock_guard lock(context_->mutex);
     const auto now = screen().current();
     if (now.generation != generation_) {
@@ -374,6 +402,7 @@ class GlesCompositor final : public Compositor {
     glBindSampler(0, sampler_);
     for (const auto& draw : draws) {
       auto& images = static_cast<GlesImages&>(*draw.images);
+      if (!images.belongs(context_)) continue;
       images.wait(draw.index);
       auto& program = programs_[images.kind()];
       if (images.empty() || (!program.name && !link(program, images.kind()))) continue;
@@ -448,12 +477,53 @@ class GlesCompositor final : public Compositor {
   }
 
  private:
+  // With the context's mutex held.
+  void clear() {
+    Scope scope(context_->display, context_->idle, context_->context);
+    if (scope) {
+      for (auto& program : programs_) glDeleteProgram(program.name);
+      glDeleteBuffers(1, &buffer_);
+      glDeleteVertexArrays(1, &vertices_);
+      glDeleteSamplers(1, &sampler_);
+    }
+    programs_ = {};
+    vertices_ = buffer_ = sampler_ = 0;
+  }
+  // Whether the game has given up the context that ours shares with. A new one may have got the old one's address.
+  bool forsaken() const {
+    if (eglGetCurrentDisplay() != context_->display) return false;
+    if (eglGetCurrentContext() == context_->game) return true;
+    EGLint version = 0;
+    const bool lives = eglQueryContext(context_->display, context_->game, EGL_CONTEXT_CLIENT_VERSION, &version);
+    if (!lives) eglGetError();  // it is not the game's
+    return !lives;
+  }
+  // Quake 3's ports begin their graphics anew when they know the size of a headset's pictures, with VR already running: what is made
+  // for the old context is not there for the new one. Null, and nothing has changed, when that does not help.
+  std::shared_ptr<GlesImages> follow(const XrSwapchainCreateInfo& info, std::uint32_t count) {
+    auto context = share_with(context_->display, context_->config, eglGetCurrentContext());
+    if (!context) return nullptr;
+    auto images = std::make_shared<GlesImages>(context, info, count);
+    if (!images->create(info) || !images->seen()) return nullptr;
+    std::lock_guard moving(moving_);
+    {
+      const auto old = context_;
+      std::lock_guard lock(old->mutex);
+      clear();
+    }
+    context_ = std::move(context);
+    warned_ = false;
+    PHONE_LOG("the game began its graphics anew: so does the screen");
+    if (!init()) PHONE_WARN("nothing can be drawn on the screen any more");
+    return images;
+  }
   void drop_window() {
     if (surface_ != EGL_NO_SURFACE) eglDestroySurface(context_->display, surface_);
     surface_ = EGL_NO_SURFACE;
   }
 
   std::shared_ptr<Context> context_;
+  std::mutex moving_;  // to another context, not while a frame is drawn; taken before the context's own
   std::array<Program, kKinds> programs_;
   GLuint vertices_ = 0, buffer_ = 0, sampler_ = 0;
   EGLSurface surface_ = EGL_NO_SURFACE;
@@ -566,38 +636,27 @@ std::unique_ptr<SurfacePixels> make_surface_pixels(std::uint32_t width, std::uin
 
 std::span<const std::int64_t> gles_formats() { return kFormats; }
 std::unique_ptr<Compositor> make_gles_compositor(const XrGraphicsBindingOpenGLESAndroidKHR& binding) {
-  auto context = std::make_shared<Context>();
-  context->display = binding.display;
+  EGLConfig config = nullptr;
   const EGLint wanted[]{EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
                         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
   std::array<EGLConfig, 64> configs{};
   EGLint count = 0;
   eglChooseConfig(binding.display, wanted, configs.data(), EGLint(configs.size()), &count);
   // eglChooseConfig puts the deepest colours first: take plain 8-bit ones without depth where there are any.
-  for (int plain = 1; plain >= 0 && !context->config; --plain)
-    for (EGLint i = 0; i < count && !context->config; ++i) {
+  for (int plain = 1; plain >= 0 && !config; --plain)
+    for (EGLint i = 0; i < count && !config; ++i) {
       EGLint red = 0, depth = 0, samples = 0;
       eglGetConfigAttrib(binding.display, configs[i], EGL_RED_SIZE, &red);
       eglGetConfigAttrib(binding.display, configs[i], EGL_DEPTH_SIZE, &depth);
       eglGetConfigAttrib(binding.display, configs[i], EGL_SAMPLES, &samples);
-      if (red == 8 && samples == 0 && (!plain || depth == 0)) context->config = configs[i];
+      if (red == 8 && samples == 0 && (!plain || depth == 0)) config = configs[i];
     }
-  if (!context->config) {
+  if (!config) {
     PHONE_WARN("no EGL configuration can draw on the screen");
     return nullptr;
   }
-  const EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-  context->context = eglCreateContext(binding.display, context->config, binding.context, version);
-  if (context->context == EGL_NO_CONTEXT) {  // a game that turned error checks off shares only with one that did too
-    const EGLint silent[]{EGL_CONTEXT_CLIENT_VERSION, 3, 0x31B3 /* EGL_CONTEXT_OPENGL_NO_ERROR_KHR */, EGL_TRUE, EGL_NONE};
-    context->context = eglCreateContext(binding.display, context->config, binding.context, silent);
-  }
-  if (context->context == EGL_NO_CONTEXT) {
-    PHONE_WARN("could not share the game's OpenGL ES context: 0x%x", eglGetError());
-    return nullptr;
-  }
-  const EGLint size[]{EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-  context->idle = eglCreatePbufferSurface(binding.display, context->config, size);
+  auto context = share_with(binding.display, config, binding.context);
+  if (!context) return nullptr;
   auto out = std::make_unique<GlesCompositor>(std::move(context));
   if (!out->init()) return nullptr;
   return out;
