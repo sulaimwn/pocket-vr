@@ -121,6 +121,10 @@ struct Session : Object, std::enable_shared_from_this<Session> {
   // a little longer, too.
   std::vector<std::pair<std::int64_t, std::shared_ptr<Images>>> leaving;
   void leave(std::shared_ptr<Images> images);
+  // Spaces that the game has done away with, by their handles. Unity may make its floor anew in every frame, and shows the picture that its
+  // other thread draws in the one before.
+  struct Gone { std::int64_t since; XrSpace handle; std::shared_ptr<Space> space; };
+  std::vector<Gone> gone;
   XrSessionState state = XR_SESSION_STATE_IDLE;
   bool running = false, exiting = false;
   std::int64_t waits = 0;  // since when the game asks for events and has none but that it is idle

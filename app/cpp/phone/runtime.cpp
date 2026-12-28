@@ -818,12 +818,14 @@ XrResult finish_frame(XrSession handle, const XrFrameEndInfo* info) {
            swapchain->info.faceCount};
     return true;
   };
-  context.space = [time = info->displayTime](XrSpace handle, XrPosef& out) {
+  context.space = [&session, time = info->displayTime](XrSpace handle, XrPosef& out) {
     if (handle == XR_NULL_HANDLE) {
       out = rig_at(time).head;
       return false;
     }
-    const auto space = get<Space>(handle);
+    auto space = get<Space>(handle);
+    if (!space)
+      if (const auto last = std::ranges::find(session->gone, handle, &Session::Gone::handle); last != session->gone.end()) space = last->space;
     if (!space) return false;
     const auto at = locate(*space, time);
     out = at.pose;
@@ -901,7 +903,7 @@ API create_reference_space(XrSession handle, const XrReferenceSpaceCreateInfo* i
   if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
   // A headset maker's own space, seen in games made with its tools: its numbers
   // are far above OpenXR's own. Those spaces start on the floor, as the stage does.
-  const bool makers = int(info->referenceSpaceType) >= 1'000'000'000;
+  const bool makers = int(info->referenceSpaceType) >= 1'000'000'000 && info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
   if (makers) PHONE_LOG("the game asked for reference space %d: it gets the stage", int(info->referenceSpaceType));
   else if (std::ranges::find(kReferences, info->referenceSpaceType) == kReferences.end())
     return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
@@ -978,6 +980,11 @@ API destroy_space(XrSpace handle) {
   const auto space = get<Space>(handle);
   if (!space) return XR_ERROR_HANDLE_INVALID;
   if (space->entity && stays(*space->entity)) return XR_SUCCESS;
+  if (g_session) {
+    const auto now = now_ns();
+    std::erase_if(g_session->gone, [&](const auto& one) { return now - one.since > 2'000'000'000; });
+    g_session->gone.push_back({now, handle, space});
+  }
   remove_object((std::uint64_t)(handle));
   return XR_SUCCESS;
 }
