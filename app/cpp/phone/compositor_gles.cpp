@@ -9,6 +9,7 @@
 #include <android/native_window.h>
 #include <android/surface_texture.h>
 #include <android/surface_texture_jni.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -109,6 +110,7 @@ struct Context {
   EGLContext context = EGL_NO_CONTEXT;
   EGLSurface idle = EGL_NO_SURFACE;  // when there is no window
   EGLContext game = EGL_NO_CONTEXT;  // the one that it shares with
+  pid_t thread = 0;                  // the thread that had that one current then
   std::mutex mutex;                  // one thread at a time has it current
   ~Context() {
     if (idle != EGL_NO_SURFACE) eglDestroySurface(display, idle);
@@ -119,6 +121,7 @@ struct Context {
 std::shared_ptr<Context> share_with(EGLDisplay display, EGLConfig config, EGLContext game) {
   auto context = std::make_shared<Context>();
   context->display = display, context->config = config, context->game = game;
+  if (eglGetCurrentContext() == game) context->thread = gettid();
   const EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
   context->context = eglCreateContext(display, config, game, version);
   if (context->context == EGL_NO_CONTEXT) {  // a game that turned error checks off shares only with one that did too
@@ -489,10 +492,11 @@ class GlesCompositor final : public Compositor {
     programs_ = {};
     vertices_ = buffer_ = sampler_ = 0;
   }
-  // Whether the game has given up the context that ours shares with. A new one may have got the old one's address.
+  // Whether the game has given up the context that ours shares with. A new one may have got the old one's address, and SDL's games leave the
+  // old one lying about: then the thread that had it has another. A second thread with a context of its own says nothing.
   bool forsaken() const {
     if (eglGetCurrentDisplay() != context_->display) return false;
-    if (eglGetCurrentContext() == context_->game) return true;
+    if (eglGetCurrentContext() == context_->game || gettid() == context_->thread) return true;
     EGLint version = 0;
     const bool lives = eglQueryContext(context_->display, context_->game, EGL_CONTEXT_CLIENT_VERSION, &version);
     if (!lives) eglGetError();  // it is not the game's
