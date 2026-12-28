@@ -158,6 +158,14 @@ Eyes eyes(double at) {
   for (int i = 0; i < 2; ++i) out.eye[i] = {projection_matrix(), view_matrix(compose(out.head.pose, {{0, 0, 0, 1}, {i * kEyeDistance, 0, 0}}))};
   return out;
 }
+// For a game that has left VR and goes on asking: nobody is tracked, and nothing is turned. Zeros alone have no length to divide by,
+// and a game that reckons on with what is no number may never come back out of a loop (RTCW, when the player took a call).
+Eyes nobody() {
+  Eyes out{};
+  out.head.pose = kIdentity;
+  for (auto& eye : out.eye) eye = {projection_matrix(), view_matrix(kIdentity)};
+  return out;
+}
 
 // --- Images --------------------------------------------------------------------------
 // The compositor works beside the game's own context or device, whenever that is first known.
@@ -772,7 +780,7 @@ VRAPI(void) vrapi_SubmitFrame(Mobile* mobile, const OldFrame* frame) {
 }
 
 // --- The head ---------------------------------------------------------------------------
-VRAPI(Eyes) vrapi_GetPredictedTracking2(Mobile* mobile, double time) { return valid(mobile) ? eyes(time) : Eyes{}; }
+VRAPI(Eyes) vrapi_GetPredictedTracking2(Mobile* mobile, double time) { return valid(mobile) ? eyes(time) : nobody(); }
 VRAPI(Tracking) vrapi_GetPredictedTracking(Mobile* mobile, double time) {
   const auto all = vrapi_GetPredictedTracking2(mobile, time);
   return {all.status, all.head};
