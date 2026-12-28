@@ -40,10 +40,10 @@ final class Trouble {
         return null;
     }
 
-    // A copy that also asks Meta's shop is mostly one that was changed to get a yes. That is no mod to be helped along.
+    // A copy that answers in place of Meta's shop is no mod to be helped along. Every other one is, whatever libraries the game has.
     private static String ofFrida(Game game) {
-        if (game.has("libovrplatformloader.so"))
-            return " Somebody changed this copy of it: it carries a tool called Frida, which often breaks on newer Androids. The game as its maker published it may work.";
+        if (game.answersForShop())
+            return " This copy was changed to answer in place of Meta's shop, and Pocket VR doesn't help with that. The game as its maker published it may work.";
         String version = game.frida();
         // The makers know of it: frida-java-bridge, 422 on GitHub.
         String newest = Build.VERSION.SDK_INT < 37 ? "." : ", but not with version 7.1.0 of its part for Java (frida-java-bridge), which crashes on Android 17: 7.0.13 does not.";

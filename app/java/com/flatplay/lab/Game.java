@@ -175,14 +175,24 @@ final class Game {
 
     /** Whether it holds the game up until a program on a computer has found it, as it does unless its settings say otherwise. */
     boolean waitsForComputer() {
+        if (!carriesFrida()) return false;
+        String says = settings();
+        return !says.contains("\"script") && !says.contains("\"resume\"");
+    }
+
+    /** Whether the Frida in it is set up to answer in place of Meta's shop: its settings name the library that asks there. That the game has
+     *  this library says nothing, most games from the shop do, and a mod for one of them is a mod like any other. */
+    boolean answersForShop() { return carriesFrida() && settings().toLowerCase(java.util.Locale.ROOT).contains("ovrplatform"); }
+
+    /** What the Frida in it is told to do, a text beside its library; "" without one. */
+    private String settings() {
         File gadget = gadget();
-        if (gadget == null) return false;
+        if (gadget == null) return "";
         String name = gadget.getName();
         try {
-            String says = new String(Files.readAllBytes(new File(libraries(), name.substring(0, name.length() - 3) + ".config.so").toPath()), StandardCharsets.UTF_8);
-            return !says.contains("\"script") && !says.contains("\"resume\"");
+            return new String(Files.readAllBytes(new File(libraries(), name.substring(0, name.length() - 3) + ".config.so").toPath()), StandardCharsets.UTF_8);
         } catch (IOException none) {
-            return true;
+            return "";
         }
     }
 

@@ -480,8 +480,17 @@ public final class ProfileTest {
         check(game.waitsForComputer(), "one that listens waits");
         Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"listen\", \"on_load\": \"resume\"}}".getBytes(StandardCharsets.UTF_8));
         check(!game.waitsForComputer(), "or not, if it says so");
-        gadget.delete();
+        // A mod for a game from Meta's shop is one like any other. Only what the Frida is set up for tells the other kind.
+        File shop = new File(home, "lib/libovrplatformloader.so");
+        shop.createNewFile();
+        check(!game.answersForShop(), "a mod for a game that has Meta's library");
+        Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"script\", \"path\": \"libs.so\", \"parameters\": {\"patch_ovrplatformloader\": \"1\"}}}".getBytes(StandardCharsets.UTF_8));
+        check(game.answersForShop(), "one that answers for the shop");
         settings.delete();
+        check(!game.answersForShop() && game.waitsForComputer() == game.carriesFrida(), "one without settings");
+        gadget.delete();
+        check(!game.answersForShop(), "Meta's library alone");
+        shop.delete();
         same(game.frida(), "", "none");
     }
 
