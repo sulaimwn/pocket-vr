@@ -85,6 +85,7 @@ using Function = decltype(eglGetProcAddress(nullptr));
 
 // GL_OVR_multiview_multisampled_render_to_texture for a driver that has GL_OVR_multiview alone.
 constexpr const char *kSmoothViews = "GL_OVR_multiview_multisampled_render_to_texture", *kTimer = "GL_EXT_disjoint_timer_query";
+constexpr const char* kSmooth = "GL_EXT_multisampled_render_to_texture";
 
 // setprop debug.flatplay.gl 1: what the driver has against the game's calls, each thing once.
 void GL_APIENTRY complaint(GLenum, GLenum type, GLuint, GLenum, GLsizei, const GLchar* words, const void*) {
@@ -134,6 +135,8 @@ const Offer& offer() {  // for a thread with a context
       PHONE_LOG("OpenGL ES draws both eyes at once only without smoothing: so does the game");
       o.plain_views = true;
       o.names.emplace_back(kSmoothViews);
+      // It builds on this one. Unity 6 trips over the one without the other, and draws nothing.
+      if (!std::ranges::contains(o.names, kSmooth)) o.names.emplace_back(kSmooth);
       // Whoever measures time while drawing both eyes at once has every draw refused by such a driver.
       std::erase(o.names, kTimer);
     } else if (!packs) return Offer{};
@@ -165,6 +168,17 @@ void GL_APIENTRY smooth_views(GLenum target, GLenum attachment, GLuint texture, 
   static const auto plain = PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC(eglGetProcAddress("glFramebufferTextureMultiviewOVR"));
   if (stands_in() && offer().plain_views && plain) plain(target, attachment, texture, level, first, count);
   else if (smooth) smooth(target, attachment, texture, level, samples, first, count);
+}
+// The same for one eye, by names looked up in the library. Whether the driver can is asked when they are called.
+void GL_APIENTRY smooth_storage(GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height) {
+  static const auto smooth = PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC(eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
+  static const bool can = smooth && renders_multisampled();
+  can ? smooth(target, samples, format, width, height) : plain_storage(target, samples, format, width, height);
+}
+void GL_APIENTRY smooth_texture(GLenum target, GLenum attachment, GLenum kind, GLuint texture, GLint level, GLsizei samples) {
+  static const auto smooth = PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC(eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
+  static const bool can = smooth && renders_multisampled();
+  can ? smooth(target, attachment, kind, texture, level, samples) : plain_texture(target, attachment, kind, texture, level, samples);
 }
 // Qualcomm's compiler, which a headset has, lets pass what others refuse by the letter of the language: whole numbers
 // handed from corner to point without "flat" (Unreal's), a pixel's shader that never says how fine its numbers are, and
@@ -320,7 +334,11 @@ Function get_proc_address(const char* name) {
   return plain;
 }
 void* engine_symbol(void* library, const char* name) {
-  const auto ours = name && !std::strcmp(name, "eglGetProcAddress") ? Function(get_proc_address) : chosen(name);
+  const auto ours = !name                                                          ? nullptr
+                    : !std::strcmp(name, "eglGetProcAddress")                    ? Function(get_proc_address)
+                    : !std::strcmp(name, "glRenderbufferStorageMultisampleEXT")  ? Function(smooth_storage)
+                    : !std::strcmp(name, "glFramebufferTexture2DMultisampleEXT") ? Function(smooth_texture)
+                                                                                 : chosen(name);
   if (ours) return reinterpret_cast<void*>(ours);
   if (void* const tried = chosen_vulkan(name)) return tried;
   [[clang::musttail]] return dlsym(library, name);  // which looks at who calls it, for the next of a name after them
