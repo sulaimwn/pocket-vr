@@ -81,7 +81,7 @@ public final class GameFactory extends AppComponentFactory {
         return app;
     }
     private Application games(ClassLoader loader) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
-        if (game.carriesFrida()) try {
+        if (game.carriesMod()) try {
             Class.forName(Shell.class.getName(), true, loader).getMethod("first", File.class).invoke(null, data);
         } catch (ReflectiveOperationException | LinkageError e) {
             Report.failure("the game's mod begins before its files are found", e);

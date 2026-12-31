@@ -41,13 +41,10 @@ final class Trouble {
     }
 
     // A copy that answers in place of Meta's shop is no mod to be helped along. Every other one is, whatever libraries the game has.
-    private static String ofFrida(Game game) {
+    private static String ofMod(Game game) {
         if (game.answersForShop())
             return " This copy was changed to answer in place of Meta's shop, and Pocket VR doesn't help with that. The game as its maker published it may work.";
-        String version = game.frida();
-        // The makers know of it: frida-java-bridge, 422 on GitHub.
-        String newest = Build.VERSION.SDK_INT < 37 ? "." : ", but not with version 7.1.0 of its part for Java (frida-java-bridge), which crashes on Android 17: 7.0.13 does not.";
-        return " It has a mod in it that is made with Frida" + (version.isEmpty() ? "" : " " + version) + ". One that is older than the phone's Android often crashes there. The mod may work when it is made again with the newest Frida" + newest;
+        return " It has a mod in it. One made with tools older than the phone's Android often crashes there. The mod may work when it is made again with newer ones.";
     }
 
     /** Null when there is nothing to tell. */
@@ -77,9 +74,9 @@ final class Trouble {
                     : game.label + " closed itself before it showed a picture. Some games need files of their own on the phone first, such as the levels of the game they are made for.";
         if (report.contains("the game stopped with an error") || why == ApplicationExitInfo.REASON_CRASH
                 || why == ApplicationExitInfo.REASON_CRASH_NATIVE || why == ApplicationExitInfo.REASON_SIGNALED && CRASHES.contains(end.getStatus()))
-            return game.label + " crashed." + (game.carriesFrida() ? ofFrida(game) : "");
+            return game.label + " crashed." + (game.carriesMod() ? ofMod(game) : "");
         if (why == ApplicationExitInfo.REASON_ANR)
-            return game.label + " stopped answering, so Android closed it." + (game.waitsForComputer() ? " The Frida in it waits for a program on a computer before the game may begin." : "");
+            return game.label + " stopped answering, so Android closed it." + (game.waitsForComputer() ? " The mod in it waits for a program on a computer before the game may begin." : "");
         if (why == ApplicationExitInfo.REASON_LOW_MEMORY) return "Android closed " + game.label + " because it needed the memory.";
         return null;
     }

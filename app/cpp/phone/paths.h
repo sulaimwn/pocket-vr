@@ -47,7 +47,7 @@ void adapt_paths(const GameLibrary&);
 // The same for Android's libraries behind Java's own files and Java code: a game's Java half writes such places by hand as well.
 void adapt_java_paths(const GameLibrary&);
 
-// All this comes when a library is loaded, before anything calls it. A few are at work while Android still loads them: Frida, which mods are
+// All this comes when a library is loaded, before anything calls it. A few are at work while Android still loads them: the tool that mods are
 // made with, runs the mod's script then. A game that has one in it gets a library of ours first (ahead.cpp), whose calls for files Android
 // puts before its own ones for all that comes later.
 void lead_ahead();

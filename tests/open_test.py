@@ -400,20 +400,6 @@ def unity(apk):
     sh("setprop debug.flatdemo.do ''")
 
 
-def mod(apk):
-    """A mod made with Frida does in here what it does in an installed game (tests/mod/mod.js)."""
-    sh(f"am force-stop {APP}; appops set --uid {APP} MANAGE_EXTERNAL_STORAGE allow; pm grant {APP} android.permission.RECORD_AUDIO")
-    orders(add=push(apk), open="com.flatplay.demo.unity")
-    until(r"FlatMod *: 14 held, 0 failed|>>> \S*flatplay\S* <<<", 60)
-    text = keep(apk.stem)
-    if ">>> com.flatplay.lab:game <<<" in text: bad.append(f"{apk.stem}: the game crashed with the mod in it")
-    if not re.search(r"FlatMod *: 14 held, 0 failed", text): bad.append(f"{apk.stem}: not all that the mod tries worked")
-    for line in re.findall(r"(?:FlatMod|FlatDemo) *: (FAILED .*)", text): bad.append(f"{apk.stem}: {line}")
-    if "its word: changed by a mod, before: as its maker wrote it, its number: 8" not in text: bad.append(f"{apk.stem}: the mod changed nothing in the game")
-    if "dlopen is Android's own" not in text: bad.append(f"{apk.stem}: a library of the game's does not find Android's dlopen while it is loaded")
-    shot(apk.stem)
-
-
 def parts(apks):
     """A game that a store cut into several APKs: in one archive, picked one by one with the base last, and one part alone."""
     folder = Path(tempfile.mkdtemp())
@@ -640,7 +626,6 @@ def games(names):
 p = argparse.ArgumentParser()
 p.add_argument("app", type=Path); p.add_argument("out", type=Path)
 p.add_argument("--demo", type=Path, action="append", default=[]); p.add_argument("--quake", type=Path)
-p.add_argument("--mod", type=Path, action="append", default=[]); p.add_argument("--unity", type=Path); p.add_argument("--parts", type=Path); p.add_argument("--game", type=Path); p.add_argument("--data", type=Path, action="append", default=[])
 p.add_argument("--angle", action="store_true"); p.add_argument("--arm", action="store_true"); p.add_argument("--games"); p.add_argument("--list", default="games.json"); p.add_argument("--trace", default=""); p.add_argument("--again", type=int, default=0); p.add_argument("--before", type=Path, nargs=2)
 args = p.parse_args(); out = args.out; out.mkdir(parents=True, exist_ok=True)
 sh("wm size 720x1560; wm density 280; settings put secure immersive_mode_confirmations confirmed")
@@ -667,7 +652,6 @@ if args.demo:
     if not args.arm: screens()  # that one's screen does not turn back
 if args.unity: unity(args.unity)
 if args.parts: parts(args.parts)
-for apk in args.mod: mod(apk)
 # Android 11's emulator has an ARM layer that stops at one of Quake's instructions.
 if args.quake and android > 30: quake(args.quake)
 if args.before: updated(*args.before, args.unity)

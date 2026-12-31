@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a mod changes in native code (tests/mod): the library that a mod's maker has load Frida, and a function of the game's own.
+// A library of the stand-in game's own, with a function of its own.
 #include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>

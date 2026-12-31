@@ -456,12 +456,12 @@ public final class ProfileTest {
         new File(home, "game.apk").createNewFile();
         Game.write(home, "a.b", "A", "a.b.C", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, false, true, false, false);
         Game game = Game.read(home);
-        check(game.arms && game.complete && !game.carriesFrida(), "a game without libraries");
+        check(game.arms && game.complete && !game.carriesMod(), "a game without libraries");
         new File(home, "lib").mkdirs();
-        String[][] all = {{"libunity.so"}, {"libother.config.so"}, {"libodd.config.so", "libodd.so"}, {"libfrida-gadget.so"}};
+        String[][] all = {{"libunity.so"}, {"libother.config.so"}, {"libodd.config.so", "libodd.so"}, {"libmod-gadget.so"}};
         for (int i = 0; i < all.length; i++) {
             for (String library : all[i]) new File(home, "lib/" + library).createNewFile();
-            check(game.carriesFrida() == i > 1, "a changed copy: " + String.join(", ", all[i]));
+            check(game.carriesMod() == i > 1, "a changed copy: " + String.join(", ", all[i]));
             check(game.waitsForComputer() == i > 1, "it waits for a computer: " + String.join(", ", all[i]));
             check(game.headset() == 0, "a game sees the headset it is made for");
             game.setHeadset(3);
@@ -470,28 +470,25 @@ public final class ProfileTest {
             check(game.headset() == 0, "and its own again");
             for (String library : all[i]) new File(home, "lib/" + library).delete();
         }
-        // Which one it is, told by a word on its own; there are others like it for other things.
         File gadget = new File(home, "lib/libodd.so"), settings = new File(home, "lib/libodd.config.so");
-        Files.write(gadget.toPath(), "\0\00014.0.0\0x16.9.9\00016.7.19\0Frida/\00016.7.200\0ends here with nothing more".getBytes(StandardCharsets.ISO_8859_1));
+        gadget.createNewFile();
         Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"script\", \"path\": \"libmod.js.so\"}}".getBytes(StandardCharsets.UTF_8));
-        same(game.frida(), "16.7.19", "the version of the Frida in it");
         check(!game.waitsForComputer(), "one with a script begins by itself");
         Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"listen\", \"on_load\": \"wait\"}}".getBytes(StandardCharsets.UTF_8));
         check(game.waitsForComputer(), "one that listens waits");
         Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"listen\", \"on_load\": \"resume\"}}".getBytes(StandardCharsets.UTF_8));
         check(!game.waitsForComputer(), "or not, if it says so");
-        // A mod for a game from Meta's shop is one like any other. Only what the Frida is set up for tells the other kind.
+        // A mod for a game from Meta's shop is one like any other. Only what the mod is set up for tells the other kind.
         File shop = new File(home, "lib/libovrplatformloader.so");
         shop.createNewFile();
         check(!game.answersForShop(), "a mod for a game that has Meta's library");
         Files.write(settings.toPath(), "{\"interaction\": {\"type\": \"script\", \"path\": \"libs.so\", \"parameters\": {\"patch_ovrplatformloader\": \"1\"}}}".getBytes(StandardCharsets.UTF_8));
         check(game.answersForShop(), "one that answers for the shop");
         settings.delete();
-        check(!game.answersForShop() && game.waitsForComputer() == game.carriesFrida(), "one without settings");
+        check(!game.answersForShop() && game.waitsForComputer() == game.carriesMod(), "one without settings");
         gadget.delete();
         check(!game.answersForShop(), "Meta's library alone");
         shop.delete();
-        same(game.frida(), "", "none");
     }
 
     /** Whose a data file is, by its place in an archive or a folder. */

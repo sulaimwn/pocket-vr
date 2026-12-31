@@ -46,7 +46,6 @@ To update, install the new APK over the old one. Pocket VR keeps its own copy of
 | Games that use Meta's friends or rankings | Open without them |
 | Games split into several APKs | Open; pick all of their files together, or the `.apks`, `.xapk` or `.zip` they came in |
 | Free remakes of old games | Open with their own set-up screen, which asks for the disc or files you have |
-| Games with a mod in them made with [Frida](https://frida.re) | Open, and the mod works, if its Frida knows your phone's Android |
 
 Not every game of these kinds opens or plays well yet.
 

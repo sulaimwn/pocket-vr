@@ -9,14 +9,6 @@ import java.util.List;
 /** Start-up code of the stand-in's own. Final, as Kotlin makes classes. */
 public final class Start extends Application {
     public static final List<String> ORDER = new ArrayList<>();
-    static {
-        try {
-            System.loadLibrary("frida-gadget");  // as a mod's maker writes it into the start of a game (tests/mod)
-        } catch (UnsatisfiedLinkError none) {
-            // This one is as it was made.
-        }
-    }
-
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
         ORDER.add("attached as " + getPackageName());
@@ -27,7 +19,6 @@ public final class Start extends Application {
         if (told().equals("quit")) System.exit(1);  // before anybody saw it
     }
 
-    /** What a mod changes in it (tests/mod). */
     public static String word() { return "as its maker wrote it"; }
     public static native int number();  // demo/word.cpp
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // libahead.so: Android's calls for files under their own names, which its linker puts before Android's own for all that a game loads after
 // this (-z global). Each goes on to where paths.cpp says (lead_ahead). Nothing else may be shown here, and nothing here may use one of them.
-// Frida, for which this is, looks a name up as if the library asked in which it finds `open`: that is this one then, so Android's linker
+// The tool that mods are made with, for which this is, looks a name up as if the library asked in which it finds `open`: that is this one then, so Android's linker
 // goes through what this one needs, which is all that a game may use of Android (CMakeLists.txt).
 #include <jni.h>
 

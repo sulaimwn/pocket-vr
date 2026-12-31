@@ -128,63 +128,30 @@ final class Game {
     boolean leadsUnreal() { return isUnreal() && !names.containsKey("libUE4.so") && !names.containsKey("libUnreal.so"); }
     File data() { return new File(home, "data"); }
 
-    /** The library of Frida in it, a tool that gets between a program and the system, which mods are made with; null in most games. It may
-     *  have another name, but its settings lie beside it. */
+    /** The library that a mod brings to get between the game and the system; null in most games. It may have any name, but its settings
+     *  lie beside it. */
     private File gadget() {
         String[] all = libraries().list();
         if (all == null) return null;
         for (String library : all) if (library.endsWith(".config.so") && has(library.substring(0, library.length() - 10) + ".so"))
             return new File(libraries(), library.substring(0, library.length() - 10) + ".so");
-        for (String library : all) if (library.contains("frida")) return new File(libraries(), library);
+        for (String library : all) if (library.endsWith("gadget.so")) return new File(libraries(), library);
         return null;
     }
-    boolean carriesFrida() { return gadget() != null; }
-
-    /** Which Frida that is, as its library says; "" when it does not. A file of up to 40 MB is read for it. */
-    String frida() {
-        File gadget = gadget();
-        if (gadget == null) return "";
-        String best = "";
-        int most = 0;
-        byte[] part = new byte[1 << 20];
-        try (InputStream in = new FileInputStream(gadget)) {
-            // Words like "16.7.19" on their own. There are some for other things, which are lower.
-            for (int kept = 0, n; (n = in.read(part, kept, part.length - kept)) > 0; ) {
-                int end = kept + n;
-                for (int at = 0; at + 12 <= end; at++) {
-                    if (part[at] != 0 || part[at + 1] != '1' || part[at + 3] != '.') continue;
-                    int length = 0;
-                    while (length < 11 && part[at + 1 + length] != 0) length++;
-                    String word = new String(part, at + 1, length, StandardCharsets.ISO_8859_1);
-                    if (!VERSION.matcher(word).matches()) continue;
-                    String[] numbers = word.split("\\.");
-                    int number = Integer.parseInt(numbers[0]) * 10000 + Integer.parseInt(numbers[1]) * 100 + Integer.parseInt(numbers[2]);
-                    if (number <= most) continue;
-                    most = number;
-                    best = word;
-                }
-                kept = Math.min(12, end);  // one may lie across
-                System.arraycopy(part, end - kept, part, 0, kept);
-            }
-        } catch (IOException unknown) {
-            // Then it is told without.
-        }
-        return best;
-    }
-    private static final Pattern VERSION = Pattern.compile("1[2-9]\\.\\d{1,2}\\.\\d{1,2}");
+    boolean carriesMod() { return gadget() != null; }
 
     /** Whether it holds the game up until a program on a computer has found it, as it does unless its settings say otherwise. */
     boolean waitsForComputer() {
-        if (!carriesFrida()) return false;
+        if (!carriesMod()) return false;
         String says = settings();
         return !says.contains("\"script") && !says.contains("\"resume\"");
     }
 
-    /** Whether the Frida in it is set up to answer in place of Meta's shop: its settings name the library that asks there. That the game has
+    /** Whether the mod in it is set up to answer in place of Meta's shop: its settings name the library that asks there. That the game has
      *  this library says nothing, most games from the shop do, and a mod for one of them is a mod like any other. */
-    boolean answersForShop() { return carriesFrida() && settings().toLowerCase(java.util.Locale.ROOT).contains("ovrplatform"); }
+    boolean answersForShop() { return carriesMod() && settings().toLowerCase(java.util.Locale.ROOT).contains("ovrplatform"); }
 
-    /** What the Frida in it is told to do, a text beside its library; "" without one. */
+    /** What the mod in it is told to do, a text beside its library; "" without one. */
     private String settings() {
         File gadget = gadget();
         if (gadget == null) return "";
